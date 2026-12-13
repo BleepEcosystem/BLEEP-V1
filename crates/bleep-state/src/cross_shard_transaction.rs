@@ -388,7 +388,7 @@ impl CrossShardTransactionLifecycle {
 /// Prepare phase vote from a shard
 ///
 /// SAFETY: Signed by shard validators, proves shard state is locked
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrepareVote {
     /// Transaction ID
     pub transaction_id: TransactionId,

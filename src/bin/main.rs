@@ -611,6 +611,33 @@ fn registered_proposer_signing_key(
     Ok(registered_key)
 }
 
+fn pbft_committee_snapshot(
+    active_validators: &[&ValidatorIdentity],
+) -> Result<(Vec<(String, Vec<u8>)>, Vec<(String, u128)>), String> {
+    let active_validators = active_validators
+        .iter()
+        .filter(|validator| validator.can_participate())
+        .collect::<Vec<_>>();
+    let keys = active_validators
+        .iter()
+        .map(|validator| {
+            hex::decode(&validator.signing_key_id)
+                .map(|key| (validator.id.clone(), key))
+                .map_err(|error| {
+                    format!(
+                        "Invalid active validator signing key {}: {error}",
+                        validator.id
+                    )
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let stakes = active_validators
+        .iter()
+        .map(|validator| (validator.id.clone(), validator.effective_stake()))
+        .collect();
+    Ok((keys, stakes))
+}
+
 struct TxPoolSigCache {
     tx_pool: Arc<TransactionPool>,
 }
@@ -2416,20 +2443,14 @@ async fn run() -> Result<(), Box<dyn Error>> {
         p2p_node.peer_count()
     );
 
-    let pbft_validator_keys = validator_registry
-        .lock()
-        .get_active_validators()
-        .into_iter()
-        .filter(|validator| validator.can_participate())
-        .map(|validator| {
-            hex::decode(&validator.signing_key_id)
-                .map(|public_key| (validator.id.clone(), public_key))
-                .map_err(|e| format!("Invalid active validator signing key {}: {e}", validator.id))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let live_pbft_finality = Arc::new(bleep_consensus::LivePbftFinality::new(
+    let (pbft_validator_keys, pbft_validator_stakes) = {
+        let registry = validator_registry.lock();
+        pbft_committee_snapshot(&registry.get_active_validators())?
+    };
+    let live_pbft_finality = Arc::new(bleep_consensus::LivePbftFinality::new_with_stakes(
         local_validator_id.clone(),
         pbft_validator_keys,
+        pbft_validator_stakes,
         sphincs_sk.clone(),
         sphincs_pk.clone(),
         Some(Arc::clone(&p2p_node)),
@@ -3193,18 +3214,12 @@ async fn run() -> Result<(), Box<dyn Error>> {
                         if block.index != local_height.saturating_add(1) {
                             continue;
                         }
-                        let committee_keys = inbound_validators
-                            .lock()
-                            .get_active_validators()
-                            .into_iter()
-                            .filter(|validator| validator.can_participate())
-                            .map(|validator| {
-                                hex::decode(&validator.signing_key_id)
-                                    .map(|key| (validator.id.clone(), key))
-                            })
-                            .collect::<Result<Vec<_>, _>>();
-                        let committee_keys = match committee_keys {
-                            Ok(keys) => keys,
+                        let committee_snapshot = {
+                            let registry = inbound_validators.lock();
+                            pbft_committee_snapshot(&registry.get_active_validators())
+                        };
+                        let (committee_keys, committee_stakes) = match committee_snapshot {
+                            Ok(committee) => committee,
                             Err(error) => {
                                 warn!(
                                     "[InboundBlockHandler] Invalid committee during block sync: {}",
@@ -3213,17 +3228,13 @@ async fn run() -> Result<(), Box<dyn Error>> {
                                 continue;
                             }
                         };
-                        let committee_stakes: Vec<(String, u128)> = inbound_validators
-                            .lock()
-                            .get_active_validators()
-                            .into_iter()
-                            .filter(|validator| validator.can_participate())
-                            .map(|validator| (validator.id.clone(), validator.effective_stake()))
-                            .collect();
-                        if !inbound_pbft_finality.matches_committee(&committee_keys) {
-                            if let Err(error) =
-                                inbound_pbft_finality.sync_committee(committee_keys.clone())
-                            {
+                        if !inbound_pbft_finality
+                            .matches_committee_with_stakes(&committee_keys, &committee_stakes)
+                        {
+                            if let Err(error) = inbound_pbft_finality.sync_committee_with_stakes(
+                                committee_keys.clone(),
+                                committee_stakes.clone(),
+                            ) {
                                 warn!(
                                     "[InboundBlockHandler] PBFT committee sync failed during block sync: {}",
                                     error
@@ -3267,32 +3278,31 @@ async fn run() -> Result<(), Box<dyn Error>> {
                         &msg.message_type,
                         MessageType::Custom(name) if name == bleep_consensus::PBFT_MESSAGE_TYPE
                     ) {
-                        let committee_keys = inbound_validators
-                            .lock()
-                            .get_active_validators()
-                            .into_iter()
-                            .filter(|validator| validator.can_participate())
-                            .map(|validator| {
-                                hex::decode(&validator.signing_key_id)
-                                    .map(|key| (validator.id.clone(), key))
-                            })
-                            .collect::<Result<Vec<_>, _>>();
-                        let committee_keys = match committee_keys {
-                            Ok(keys) => keys,
+                        let committee_snapshot = {
+                            let registry = inbound_validators.lock();
+                            pbft_committee_snapshot(&registry.get_active_validators())
+                        };
+                        let (committee_keys, committee_stakes) = match committee_snapshot {
+                            Ok(committee) => committee,
                             Err(e) => {
                                 warn!("[InboundBlockHandler] Invalid PBFT committee key: {}", e);
                                 continue;
                             }
                         };
-                        if !inbound_pbft_finality.matches_committee(&committee_keys) {
-                            if let Err(e) =
-                                inbound_pbft_finality.sync_committee(committee_keys.clone())
-                            {
+                        if !inbound_pbft_finality
+                            .matches_committee_with_stakes(&committee_keys, &committee_stakes)
+                        {
+                            if let Err(e) = inbound_pbft_finality.sync_committee_with_stakes(
+                                committee_keys.clone(),
+                                committee_stakes.clone(),
+                            ) {
                                 warn!("[InboundBlockHandler] PBFT committee sync failed: {}", e);
                                 continue;
                             }
                         }
-                        if !inbound_pbft_finality.matches_committee(&committee_keys) {
+                        if !inbound_pbft_finality
+                            .matches_committee_with_stakes(&committee_keys, &committee_stakes)
+                        {
                             warn!(
                                 "[InboundBlockHandler] Ignoring PBFT message for a stale committee"
                             );

@@ -521,15 +521,20 @@ impl BlockProducer {
                 .iter()
                 .map(|(_, public_key)| public_key.clone())
                 .collect::<Vec<_>>();
+            let committee_stakes: Vec<(String, u128)> = active_identities
+                .iter()
+                .map(|validator| (validator.id.clone(), validator.effective_stake()))
+                .collect();
             let Some(finality) = self.pbft_finality.as_ref() else {
                 return Err(
                     "Live PBFT committee does not match the active validator registry".into(),
                 );
             };
-            if !finality.matches_committee(&committee_keys) {
-                finality.sync_committee(committee_keys.clone())?;
+            if !finality.matches_committee_with_stakes(&committee_keys, &committee_stakes) {
+                finality
+                    .sync_committee_with_stakes(committee_keys.clone(), committee_stakes.clone())?;
             }
-            if !finality.matches_committee(&committee_keys) {
+            if !finality.matches_committee_with_stakes(&committee_keys, &committee_stakes) {
                 return Err(
                     "Live PBFT committee does not match the active validator registry".into(),
                 );
@@ -1313,7 +1318,7 @@ mod real_transaction_benchmark {
     use bleep_crypto::tx_signer::{generate_tx_keypair, sign_tx_payload};
 
     #[tokio::test]
-    async fn admitted_transaction_is_executed_finalized_and_removed_from_mempool() {
+    async fn independent_transactions_match_sequential_state_reference() {
         let (sender_pk, sender_sk) = generate_tx_keypair();
         let sender = bleep_crypto::derive_account_address(&sender_pk);
         let receiver = "BLEEP1lifecycle-recipient";
@@ -1337,15 +1342,58 @@ mod real_transaction_benchmark {
             nonce: 0,
             signature,
         };
+        let (sender2_pk, sender2_sk) = generate_tx_keypair();
+        let sender2 = bleep_crypto::derive_account_address(&sender2_pk);
+        let receiver2 = "BLEEP1lifecycle-recipient-2";
+        let payload2 = bleep_crypto::tx_signer::tx_payload_v2(
+            chain_id, &sender2, receiver2, amount, fee, timestamp, 0,
+        );
+        let mut signature2 = sender2_pk;
+        signature2.extend(sign_tx_payload(&payload2, &sender2_sk).expect("sign transfer"));
+        let transaction2 = ZKTransaction {
+            version: 2,
+            chain_id: chain_id.to_string(),
+            sender: sender2.clone(),
+            receiver: receiver2.to_string(),
+            amount,
+            fee,
+            timestamp,
+            nonce: 0,
+            signature: signature2,
+        };
 
         let state = Arc::new(PLMutex::new(StateManager::new()));
         state
             .lock()
             .set_balance(&sender, 1_000)
             .expect("fund sender");
+        state
+            .lock()
+            .set_balance(&sender2, 1_000)
+            .expect("fund second sender");
         let tx_pool = TransactionPool::new_with_state(10, chain_id, Some(Arc::clone(&state)));
         assert!(tx_pool.add_transaction(transaction.clone()).await);
-        assert_eq!(tx_pool.pool_size().await, 1);
+        assert!(tx_pool.add_transaction(transaction2.clone()).await);
+        assert_eq!(tx_pool.pool_size().await, 2);
+        let checkpoint = state.lock().checkpoint();
+        let mut sequential_reference = StateManager::new();
+        sequential_reference.restore_checkpoint(checkpoint);
+        assert!(sequential_reference.apply_transfer_with_fee(
+            &sender,
+            receiver,
+            u128::from(amount),
+            u128::from(fee),
+            0,
+            timestamp,
+        ));
+        assert!(sequential_reference.apply_transfer_with_fee(
+            &sender2,
+            receiver2,
+            u128::from(amount),
+            u128::from(fee),
+            0,
+            timestamp,
+        ));
 
         let (validator_pk, validator_sk) = generate_tx_keypair();
         let validator_id = hex::encode(&validator_pk[..8]);
@@ -1394,7 +1442,7 @@ mod real_transaction_benchmark {
             .expect("produce and finalize block")
             .expect("single validator is selected as proposer");
         assert_eq!(finalized.height, 1);
-        assert_eq!(finalized.tx_count, 1);
+        assert_eq!(finalized.tx_count, 2);
         assert_eq!(tx_pool.pool_size().await, 0);
 
         let chain = blockchain.read().expect("read canonical chain");
@@ -1430,7 +1478,7 @@ mod real_transaction_benchmark {
             ),
             "conventional transaction authentication must reject a block with a valid STARK"
         );
-        assert_eq!(block.transactions.len(), 1);
+        assert_eq!(block.transactions.len(), 2);
         assert_eq!(
             hex::encode(block.transactions[0].tx_hash()),
             transaction.get_hash()
@@ -1440,6 +1488,11 @@ mod real_transaction_benchmark {
             block.shard_state_root,
             hex::encode(state.lock().state_root())
         );
+        assert_eq!(
+            block.shard_state_root,
+            hex::encode(sequential_reference.state_root()),
+            "parallel VM batches must preserve sequential state-root semantics"
+        );
         drop(chain);
 
         let state = state.lock();
@@ -1447,13 +1500,20 @@ mod real_transaction_benchmark {
         assert_eq!(state.get_nonce(&sender), 1);
         assert_eq!(state.get_balance(&sender), 899);
         assert_eq!(state.get_balance(receiver), u128::from(amount));
+        assert_eq!(state.get_nonce(&sender2), 1);
+        assert_eq!(state.get_balance(&sender2), 899);
+        assert_eq!(state.get_balance(receiver2), u128::from(amount));
         assert_eq!(
             state.get_balance("bleep:treasury:transaction-fees"),
-            u128::from(fee)
+            2 * u128::from(fee)
         );
         drop(state);
         assert!(
             !tx_pool.add_transaction(transaction).await,
+            "a finalized nonce cannot be replayed"
+        );
+        assert!(
+            !tx_pool.add_transaction(transaction2).await,
             "a finalized nonce cannot be replayed"
         );
     }

@@ -33,12 +33,18 @@ const GOSSIP_TICK: Duration = Duration::from_millis(200);
 const MAX_PRIORITY_BURST: usize = 16;
 
 fn configured_eager_fanout(peer_count: usize) -> usize {
-    let configured = std::env::var("BLEEP_GOSSIP_EAGER_FANOUT")
-        .ok()
+    eager_fanout(
+        peer_count,
+        std::env::var("BLEEP_GOSSIP_EAGER_FANOUT").ok().as_deref(),
+    )
+}
+
+fn eager_fanout(peer_count: usize, configured: Option<&str>) -> usize {
+    let configured = configured
         .and_then(|value| value.parse::<usize>().ok())
         .filter(|value| *value > 0)
         .unwrap_or(EAGER_FANOUT);
-    configured.min(peer_count.max(1))
+    configured.min(peer_count)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -379,5 +385,15 @@ mod tests {
         }
         let seen_size = g.seen.lock().len();
         assert!(seen_size <= SEEN_CACHE_CAPACITY);
+    }
+
+    #[test]
+    fn eager_fanout_is_bounded_by_available_peers_and_rejects_invalid_values() {
+        assert_eq!(eager_fanout(0, Some("8")), 0);
+        assert_eq!(eager_fanout(3, Some("8")), 3);
+        assert_eq!(eager_fanout(12, Some("4")), 4);
+        assert_eq!(eager_fanout(12, Some("0")), EAGER_FANOUT);
+        assert_eq!(eager_fanout(12, Some("invalid")), EAGER_FANOUT);
+        assert_eq!(eager_fanout(12, None), EAGER_FANOUT);
     }
 }

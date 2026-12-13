@@ -15,6 +15,8 @@ use crate::cross_shard_transaction::{
 };
 use crate::shard_registry::ShardId;
 use log::{info, warn};
+use pqcrypto_sphincsplus::sphincsshake256fsimple;
+use pqcrypto_traits::sign::PublicKey as _;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -94,9 +96,26 @@ impl TwoPhaseCommitCoordinator {
             return Err("Vote is for different transaction".to_string());
         }
 
+        if !self.transaction.involved_shards.contains(&vote.shard_id) {
+            return Err("Vote is from a shard not involved in this transaction".to_string());
+        }
+        if vote.vote_height < self.start_height || vote.vote_height > self.timeout_height {
+            return Err("Vote height is outside the transaction's coordination window".to_string());
+        }
+
         // Verify vote signature
         if shard_public_keys.is_empty() || !vote.verify_signature(shard_public_keys) {
             return Err("Vote signature invalid".to_string());
+        }
+
+        if let Some(previous_vote) = self.lifecycle.prepare_votes.get(&vote.shard_id) {
+            if previous_vote == &vote {
+                return self.evaluate_prepare_responses();
+            }
+            return Err(format!(
+                "Conflicting prepare vote from shard {:?}",
+                vote.shard_id
+            ));
         }
 
         // Record the vote
@@ -173,6 +192,14 @@ impl TwoPhaseCommitCoordinator {
             if !receipts.contains_key(shard) {
                 return Err(format!("Missing receipt from shard {:?}", shard));
             }
+        }
+
+        if receipts.iter().any(|(shard, receipt)| {
+            receipt.shard_id != *shard
+                || receipt.transaction_id != self.transaction.id
+                || !self.transaction.involved_shards.contains(shard)
+        }) {
+            return Err("Receipt set contains a mismatched or uninvolved shard".to_string());
         }
 
         // Verify all receipts are successful
@@ -269,6 +296,9 @@ pub struct CoordinatorManager {
     /// Terminal transactions (transaction_id -> snapshot)
     terminal_transactions: BTreeMap<TransactionId, CoordinatorStateSnapshot>,
 
+    /// Trusted validator keys for each shard, installed from the active registry.
+    shard_validator_keys: BTreeMap<ShardId, Vec<Vec<u8>>>,
+
     /// Current block height
     pub current_height: u64,
 }
@@ -285,8 +315,46 @@ impl CoordinatorManager {
         CoordinatorManager {
             coordinators: BTreeMap::new(),
             terminal_transactions: BTreeMap::new(),
+            shard_validator_keys: BTreeMap::new(),
             current_height: 0,
         }
+    }
+
+    /// Install the active validator-key snapshot for a shard.
+    ///
+    /// Key rotation is rejected while any active transaction involves this
+    /// shard so a transaction cannot change trust roots mid-coordination.
+    pub fn set_shard_validator_keys(
+        &mut self,
+        shard_id: ShardId,
+        public_keys: Vec<Vec<u8>>,
+    ) -> Result<(), String> {
+        if public_keys.is_empty() {
+            return Err(format!(
+                "Shard {:?} validator set cannot be empty",
+                shard_id
+            ));
+        }
+        let mut unique_keys = std::collections::HashSet::with_capacity(public_keys.len());
+        for key in &public_keys {
+            sphincsshake256fsimple::PublicKey::from_bytes(key).map_err(|error| {
+                format!("Invalid validator key for shard {:?}: {error:?}", shard_id)
+            })?;
+            if !unique_keys.insert(key.as_slice()) {
+                return Err(format!("Duplicate validator key for shard {:?}", shard_id));
+            }
+        }
+        if self.coordinators.values().any(|coordinator| {
+            !coordinator.is_terminal()
+                && coordinator.transaction.involved_shards.contains(&shard_id)
+        }) {
+            return Err(format!(
+                "Cannot change validator keys for shard {:?} while transactions are active",
+                shard_id
+            ));
+        }
+        self.shard_validator_keys.insert(shard_id, public_keys);
+        Ok(())
     }
 
     /// Register a new transaction for 2PC
@@ -319,12 +387,22 @@ impl CoordinatorManager {
         transaction_id: TransactionId,
         vote: PrepareVote,
     ) -> Result<CommitDecision, String> {
+        let public_keys = self
+            .shard_validator_keys
+            .get(&vote.shard_id)
+            .cloned()
+            .ok_or_else(|| {
+                format!(
+                    "No trusted validator keys registered for shard {:?}",
+                    vote.shard_id
+                )
+            })?;
         let coordinator = self
             .coordinators
             .get_mut(&transaction_id)
             .ok_or("Transaction not found")?;
 
-        coordinator.receive_prepare_vote(vote)
+        coordinator.receive_prepare_vote_with_keys(vote, &public_keys)
     }
 
     /// Get a coordinator by transaction ID
@@ -401,7 +479,28 @@ impl CoordinatorManager {
 mod tests {
     use super::*;
     use crate::shard_registry::EpochId;
+    use pqcrypto_sphincsplus::sphincsshake256fsimple;
+    use pqcrypto_traits::sign::SecretKey as _;
     use std::collections::BTreeSet;
+
+    fn signed_vote(
+        transaction_id: TransactionId,
+        shard_id: ShardId,
+        can_commit: bool,
+        secret_key: &[u8],
+    ) -> PrepareVote {
+        let mut vote = PrepareVote {
+            transaction_id,
+            shard_id,
+            can_commit,
+            lock_id: None,
+            rejection_reason: None,
+            signature: Vec::new(),
+            vote_height: 10,
+        };
+        vote.sign(secret_key).expect("vote should be signed");
+        vote
+    }
 
     #[test]
     fn test_coordinator_creation() {
@@ -464,5 +563,72 @@ mod tests {
         // Transaction should be archived
         assert!(manager.terminal_transactions.contains_key(&tx_id));
         assert_eq!(manager.active_count(), 0);
+    }
+
+    #[test]
+    fn manager_accepts_votes_only_from_registered_shard_validators() {
+        let (key0, secret0) = sphincsshake256fsimple::keypair();
+        let (key1, secret1) = sphincsshake256fsimple::keypair();
+        let mut manager = CoordinatorManager::new();
+        manager
+            .set_shard_validator_keys(ShardId(0), vec![key0.as_bytes().to_vec()])
+            .unwrap();
+        manager
+            .set_shard_validator_keys(ShardId(1), vec![key1.as_bytes().to_vec()])
+            .unwrap();
+
+        let shards = [ShardId(0), ShardId(1)].into_iter().collect();
+        let tx = CrossShardTransaction::new(vec![8, 9], shards, EpochId(5), 43).unwrap();
+        let tx_id = tx.id;
+        manager.register_transaction(tx, 150).unwrap();
+
+        let first = signed_vote(tx_id, ShardId(0), true, secret0.as_bytes());
+        assert!(matches!(
+            manager.process_prepare_vote(tx_id, first.clone()).unwrap(),
+            CommitDecision::AwaitingPrepareVotes
+        ));
+        assert!(matches!(
+            manager.process_prepare_vote(tx_id, first).unwrap(),
+            CommitDecision::AwaitingPrepareVotes
+        ));
+
+        let second = signed_vote(tx_id, ShardId(1), true, secret1.as_bytes());
+        assert!(matches!(
+            manager.process_prepare_vote(tx_id, second).unwrap(),
+            CommitDecision::CommitTransaction
+        ));
+    }
+
+    #[test]
+    fn manager_rejects_untrusted_and_uninvolved_prepare_votes() {
+        let (key0, secret0) = sphincsshake256fsimple::keypair();
+        let (key2, secret2) = sphincsshake256fsimple::keypair();
+        let mut manager = CoordinatorManager::new();
+        manager
+            .set_shard_validator_keys(ShardId(0), vec![key0.as_bytes().to_vec()])
+            .unwrap();
+
+        let shards = [ShardId(0)].into_iter().collect();
+        let tx = CrossShardTransaction::new(vec![1], shards, EpochId(1), 1).unwrap();
+        let tx_id = tx.id;
+        manager.register_transaction(tx, 20).unwrap();
+
+        let unknown = signed_vote(tx_id, ShardId(0), true, secret2.as_bytes());
+        assert!(manager.process_prepare_vote(tx_id, unknown).is_err());
+        let uninvolved = signed_vote(tx_id, ShardId(2), true, secret2.as_bytes());
+        assert!(manager.process_prepare_vote(tx_id, uninvolved).is_err());
+        let mut expired = signed_vote(tx_id, ShardId(0), true, secret0.as_bytes());
+        expired.vote_height = 21;
+        expired.sign(secret0.as_bytes()).unwrap();
+        assert!(manager.process_prepare_vote(tx_id, expired).is_err());
+        assert!(manager
+            .set_shard_validator_keys(ShardId(0), vec![key2.as_bytes().to_vec()])
+            .is_err());
+
+        let valid = signed_vote(tx_id, ShardId(0), true, secret0.as_bytes());
+        assert!(matches!(
+            manager.process_prepare_vote(tx_id, valid).unwrap(),
+            CommitDecision::CommitTransaction
+        ));
     }
 }

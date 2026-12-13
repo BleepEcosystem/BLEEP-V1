@@ -41,6 +41,7 @@ struct TxResult {
     submission_id: Option<String>,
     inclusion_hash: String,
     send_time_unix_ms: u128,
+    observer_rpc: String,
     scheduled_offset_ms: u128,
     send_offset_ms: u128,
     dispatch_lag_ms: u128,
@@ -57,12 +58,14 @@ struct TxResult {
 
 struct Summary {
     offered_tps: u64,
+    observer_rpc: String,
     attempted: usize,
     accepted: usize,
     rejected: usize,
     transport_errors: usize,
     included: usize,
     not_included: usize,
+    presign_duration_ms: u128,
     measurement_duration_ms: u128,
     p50_ms: Option<u128>,
     p99_ms: Option<u128>,
@@ -386,6 +389,7 @@ fn explorer_block_tx_heights(block: &Value) -> Result<HashMap<&str, u64>> {
 async fn run_load(
     client: &reqwest::Client,
     rpc_endpoints: &[String],
+    observer_rpc: &str,
     token: &str,
     offered_tps: u64,
     duration_secs: u64,
@@ -394,11 +398,14 @@ async fn run_load(
     senders: &[Sender],
     settle_timeout: u64,
 ) -> Result<(Vec<TxResult>, Summary)> {
-    let rpc = rpc_endpoints
-        .first()
-        .map(String::as_str)
-        .with_context(|| "at least one RPC endpoint is required")?;
-    let nonces = sender_nonces(client, rpc, senders).await?;
+    if rpc_endpoints.is_empty() {
+        bail!("at least one RPC endpoint is required");
+    }
+    let observer_rpc = observer_rpc.trim_end_matches('/');
+    if observer_rpc.is_empty() {
+        bail!("canonical observer RPC endpoint must not be empty");
+    }
+    let nonces = sender_nonces(client, observer_rpc, senders).await?;
     let presign_started = Instant::now();
     let prepared = presign(
         offered_tps,
@@ -411,7 +418,7 @@ async fn run_load(
     let replay_window = env("BLEEP_TPS_REPLAY_WINDOW_SECS", "30")
         .parse::<u64>()
         .context("BLEEP_TPS_REPLAY_WINDOW_SECS must be a positive integer")?;
-    let height_at_start = health_height(client, rpc).await?;
+    let height_at_start = health_height(client, observer_rpc).await?;
     let presign_duration = presign_started.elapsed();
     if presign_duration
         + Duration::from_secs(duration_secs)
@@ -429,7 +436,7 @@ async fn run_load(
     let latest_height = Arc::new(AtomicU64::new(height_at_start));
     let monitor_height = Arc::clone(&latest_height);
     let monitor_client = client.clone();
-    let monitor_rpc = rpc.to_string();
+    let monitor_rpc = observer_rpc.to_string();
     let (stop_monitor, mut stop_receiver) = tokio::sync::oneshot::channel::<()>();
     let monitor = tokio::spawn(async move {
         loop {
@@ -512,6 +519,7 @@ async fn run_load(
                         submission_id: response_id.clone().or(Some(submission_id)),
                         inclusion_hash: response_id.unwrap_or(inclusion_hash),
                         send_time_unix_ms: sent_at,
+                        observer_rpc: observer_rpc.to_string(),
                         scheduled_offset_ms,
                         send_offset_ms,
                         dispatch_lag_ms: send_offset_ms.saturating_sub(scheduled_offset_ms),
@@ -548,7 +556,9 @@ async fn run_load(
         while last_scanned_height < tip {
             last_scanned_height += 1;
             let response = client
-                .get(format!("{rpc}/rpc/explorer/block/{last_scanned_height}"))
+                .get(format!(
+                    "{observer_rpc}/rpc/explorer/block/{last_scanned_height}"
+                ))
                 .send()
                 .await;
             let Ok(response) = response else {
@@ -619,12 +629,14 @@ async fn run_load(
     let measurement_duration = measurement_started.elapsed();
     let summary = Summary {
         offered_tps,
+        observer_rpc: observer_rpc.to_string(),
         attempted,
         accepted,
         rejected,
         transport_errors,
         included,
         not_included: accepted - included,
+        presign_duration_ms: presign_duration.as_millis(),
         measurement_duration_ms: measurement_duration.as_millis(),
         p50_ms: percentile(&mut p50_values, 50),
         p99_ms: percentile(&mut p99_values, 99),
@@ -656,6 +668,18 @@ fn output_paths() -> (PathBuf, PathBuf) {
     )
 }
 
+fn resolve_observer_rpc(configured: Option<&str>, endpoints: &[String]) -> Result<String> {
+    let observer = match configured {
+        Some(observer) if !observer.trim().is_empty() => observer.trim(),
+        Some(_) => bail!("BLEEP_TPS_OBSERVER_RPC must not be empty"),
+        None => endpoints
+            .first()
+            .map(String::as_str)
+            .context("BLEEP_RPC must contain at least one endpoint")?,
+    };
+    Ok(observer.trim_end_matches('/').to_string())
+}
+
 fn summary_csv(summaries: &[Summary]) -> String {
     let knee = summaries.iter().find(|summary| {
         summary.observed_tps < summary.offered_tps as f64 * 0.9
@@ -663,14 +687,15 @@ fn summary_csv(summaries: &[Summary]) -> String {
             || summary.transport_errors as f64 / summary.attempted as f64 > 0.01
     });
     let mut csv = String::from(
-        "offered_tps,attempted,accepted,rejected,rejection_rate_percent,transport_errors,included,not_included,measurement_duration_ms,observed_tps,p50_inclusion_ms,p99_inclusion_ms,p99_dispatch_lag_ms,knee_candidate\n",
+        "offered_tps,observer_rpc,attempted,accepted,rejected,rejection_rate_percent,transport_errors,included,not_included,presign_duration_ms,measurement_duration_ms,observed_tps,p50_inclusion_ms,p99_inclusion_ms,p99_dispatch_lag_ms,knee_candidate\n",
     );
     for summary in summaries {
         let rejection_rate = summary.rejected as f64 * 100.0 / summary.attempted as f64;
         let is_knee = knee.is_some_and(|candidate| candidate.offered_tps == summary.offered_tps);
         csv.push_str(&format!(
-            "{},{},{},{},{:.2},{},{},{},{},{:.2},{},{},{},{}\n",
+            "{},{},{},{},{},{:.2},{},{},{},{},{},{:.2},{},{},{},{}\n",
             summary.offered_tps,
+            csv_escape(&summary.observer_rpc),
             summary.attempted,
             summary.accepted,
             summary.rejected,
@@ -678,6 +703,7 @@ fn summary_csv(summaries: &[Summary]) -> String {
             summary.transport_errors,
             summary.included,
             summary.not_included,
+            summary.presign_duration_ms,
             summary.measurement_duration_ms,
             summary.observed_tps,
             summary
@@ -695,6 +721,10 @@ fn summary_csv(summaries: &[Summary]) -> String {
     csv
 }
 
+fn csv_escape(value: &str) -> String {
+    format!("\"{}\"", value.replace('"', "\"\""))
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let rpc_endpoints = env("BLEEP_RPC", "http://127.0.0.1:8545")
@@ -706,6 +736,10 @@ async fn main() -> Result<()> {
         .first()
         .cloned()
         .context("BLEEP_RPC must contain at least one endpoint")?;
+    let observer_rpc = resolve_observer_rpc(
+        std::env::var("BLEEP_TPS_OBSERVER_RPC").ok().as_deref(),
+        &rpc_endpoints,
+    )?;
     let sender_file = PathBuf::from(required_env("BLEEP_TPS_SENDERS")?);
     let sender_count = parse_positive::<usize>(
         "BLEEP_TPS_SENDER_COUNT",
@@ -748,6 +782,7 @@ async fn main() -> Result<()> {
         let (results, summary) = run_load(
             &client,
             &rpc_endpoints,
+            &observer_rpc,
             &token,
             offered_tps,
             duration_secs,
@@ -841,6 +876,24 @@ mod tests {
     }
 
     #[test]
+    fn observer_defaults_to_first_rpc_or_uses_explicit_canonical_endpoint() {
+        let endpoints = vec![
+            "http://node-a:8545".to_string(),
+            "http://node-b:8545".to_string(),
+        ];
+        assert_eq!(
+            resolve_observer_rpc(None, &endpoints).unwrap(),
+            "http://node-a:8545"
+        );
+        assert_eq!(
+            resolve_observer_rpc(Some(" http://observer:8545/ "), &endpoints).unwrap(),
+            "http://observer:8545"
+        );
+        assert!(resolve_observer_rpc(Some(" "), &endpoints).is_err());
+        assert!(resolve_observer_rpc(None, &[]).is_err());
+    }
+
+    #[test]
     fn presigns_valid_transactions_across_distinct_senders() {
         let senders = (0..2)
             .map(|_| {
@@ -913,12 +966,14 @@ mod tests {
     fn summary_csv_reports_the_measured_duration() {
         let summary = Summary {
             offered_tps: 10,
+            observer_rpc: "http://observer:8545".into(),
             attempted: 10,
             accepted: 10,
             rejected: 0,
             transport_errors: 0,
             included: 10,
             not_included: 0,
+            presign_duration_ms: 0,
             measurement_duration_ms: 100_000,
             p50_ms: Some(50_000),
             p99_ms: Some(90_000),
