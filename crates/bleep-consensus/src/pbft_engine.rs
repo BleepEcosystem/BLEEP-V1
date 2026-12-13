@@ -20,9 +20,14 @@ use pqcrypto_sphincsplus::sphincsshake256fsimple;
 use pqcrypto_traits::sign::{DetachedSignature as _, PublicKey as _, SecretKey as _};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    fs::{self, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::sync::Notify;
 
 const PBFT_VOTE_DOMAIN: &[u8] = b"BLEEP:PBFT:VOTE:V1\0";
@@ -281,6 +286,10 @@ pub struct LivePbftFinality {
     local_public_key: Vec<u8>,
     p2p: Option<Arc<P2PNode>>,
     engine: Arc<Mutex<PbftConsensusEngine>>,
+    prepare_locks: Arc<Mutex<HashMap<u64, String>>>,
+    prepare_lock_journal: Mutex<Option<PathBuf>>,
+    prepared_proposals: Arc<Mutex<HashMap<u64, Block>>>,
+    prepared_proposal_journal: Mutex<Option<PathBuf>>,
     local_prepare_sent: Arc<Mutex<HashSet<u64>>>,
     local_commit_sent: Arc<Mutex<HashSet<u64>>>,
     pending_votes: Arc<Mutex<HashMap<(u64, String), PendingPbftVotes>>>,
@@ -350,11 +359,117 @@ impl LivePbftFinality {
             local_public_key,
             p2p,
             engine: Arc::new(Mutex::new(engine)),
+            prepare_locks: Arc::new(Mutex::new(HashMap::new())),
+            prepare_lock_journal: Mutex::new(None),
+            prepared_proposals: Arc::new(Mutex::new(HashMap::new())),
+            prepared_proposal_journal: Mutex::new(None),
             local_prepare_sent: Arc::new(Mutex::new(HashSet::new())),
             local_commit_sent: Arc::new(Mutex::new(HashSet::new())),
             pending_votes: Arc::new(Mutex::new(HashMap::new())),
             finalized: Notify::new(),
         })
+    }
+
+    /// Restore durable local prepare locks before accepting PBFT traffic.
+    ///
+    /// A node must never prepare a conflicting block at a height after a
+    /// restart. This journal records each local prepare before its vote is sent.
+    pub fn configure_prepare_lock_journal(&self, path: impl AsRef<Path>) -> Result<(), String> {
+        let path = path.as_ref().to_path_buf();
+        let mut locks = HashMap::new();
+        match fs::read(&path) {
+            Ok(contents) => {
+                for (line_number, line) in contents.split(|byte| *byte == b'\n').enumerate() {
+                    if line.is_empty() {
+                        continue;
+                    }
+                    let record: PrepareLockRecord =
+                        serde_json::from_slice(line).map_err(|error| {
+                            format!(
+                                "Invalid PBFT prepare-lock journal {} at line {}: {error}",
+                                path.display(),
+                                line_number + 1
+                            )
+                        })?;
+                    if !matches!(hex::decode(&record.block_hash), Ok(hash) if hash.len() == 32) {
+                        return Err(format!(
+                            "Invalid block hash in PBFT prepare-lock journal {} at line {}",
+                            path.display(),
+                            line_number + 1
+                        ));
+                    }
+                    if locks
+                        .insert(record.height, record.block_hash.clone())
+                        .is_some_and(|existing| existing != record.block_hash)
+                    {
+                        return Err(format!(
+                            "Conflicting PBFT prepare locks in journal {} at height {}",
+                            path.display(),
+                            record.height
+                        ));
+                    }
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!(
+                    "Failed reading PBFT prepare-lock journal {}: {error}",
+                    path.display()
+                ));
+            }
+        }
+        let proposal_path = path.with_extension("proposal.json");
+        let mut prepared_proposals = HashMap::new();
+        match fs::read(&proposal_path) {
+            Ok(contents) => {
+                let record: PreparedProposalRecord =
+                    serde_json::from_slice(&contents).map_err(|error| {
+                        format!(
+                            "Invalid PBFT prepared-proposal file {}: {error}",
+                            proposal_path.display()
+                        )
+                    })?;
+                let block_hash = record.block.compute_hash();
+                if record.height != record.block.index {
+                    return Err(format!(
+                        "Prepared PBFT proposal height does not match its block in {}",
+                        proposal_path.display()
+                    ));
+                }
+                match locks.get(&record.height) {
+                    Some(locked_hash) if locked_hash == &block_hash => {
+                        prepared_proposals.insert(record.height, record.block);
+                    }
+                    Some(_) => {
+                        return Err(format!(
+                            "Prepared PBFT proposal conflicts with the prepare-lock journal {}",
+                            proposal_path.display()
+                        ));
+                    }
+                    None => {}
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!(
+                    "Failed reading PBFT prepared-proposal file {}: {error}",
+                    proposal_path.display()
+                ));
+            }
+        }
+        *self.prepare_locks.lock() = locks;
+        *self.prepared_proposals.lock() = prepared_proposals;
+        *self.prepare_lock_journal.lock() = Some(path);
+        *self.prepared_proposal_journal.lock() = Some(proposal_path);
+        Ok(())
+    }
+
+    pub fn has_prepare_lock(&self, height: u64) -> bool {
+        self.prepare_locks.lock().contains_key(&height)
+    }
+
+    pub fn prepared_proposal(&self, height: u64) -> Option<Block> {
+        self.prepared_proposals.lock().get(&height).cloned()
     }
 
     pub fn validator_count(&self) -> usize {
@@ -623,6 +738,17 @@ impl LivePbftFinality {
         validator_keys: &[(String, Vec<u8>)],
         validator_stakes: &[(String, u128)],
     ) -> Result<(), String> {
+        if self
+            .prepare_locks
+            .lock()
+            .get(&block.index)
+            .is_some_and(|locked_hash| locked_hash != &certificate.block_hash)
+        {
+            return Err(format!(
+                "PBFT certificate conflicts with the local prepare lock at height {}",
+                block.index
+            ));
+        }
         let mut engine = self.engine.lock();
         if engine.total_validators != validator_keys.len()
             || validator_keys.iter().any(|(id, key)| {
@@ -671,19 +797,19 @@ impl LivePbftFinality {
     }
 
     /// Wait until a verified commit quorum finalizes this exact candidate.
-    /// An uncommitted candidate is abandoned after the PBFT view timeout.
+    /// An unprepared candidate is abandoned after the timeout. A locally
+    /// prepared candidate remains locked because there is no view-change proof
+    /// permitting a safe replacement.
     pub async fn wait_for_finality(&self, height: u64, block_hash: &str) -> Result<(), String> {
         if self.is_finalized(height, block_hash) {
             return Ok(());
         }
-        let started_at = self
-            .engine
+        self.engine
             .lock()
             .proposal_started_at
             .get(&height)
             .copied()
             .ok_or_else(|| format!("No PBFT proposal recorded at height {height}"))?;
-        let remaining = PBFT_VIEW_TIMEOUT.saturating_sub(started_at.elapsed());
         let wait_for_commit = async {
             loop {
                 let notified = self.finalized.notified();
@@ -693,10 +819,12 @@ impl LivePbftFinality {
                 notified.await;
             }
         };
-        match tokio::time::timeout(remaining, wait_for_commit).await {
+        match tokio::time::timeout(PBFT_VIEW_TIMEOUT, wait_for_commit).await {
             Ok(result) => result,
             Err(_) => {
-                self.abandon_proposal(height)?;
+                if !self.prepare_locks.lock().contains_key(&height) {
+                    self.abandon_proposal(height)?;
+                }
                 Err(format!(
                     "PBFT proposal at height {height} timed out after {:?}",
                     PBFT_VIEW_TIMEOUT
@@ -713,6 +841,11 @@ impl LivePbftFinality {
         if engine.block_state(height) == Some(PbftBlockState::Committed) {
             return Err(format!(
                 "Cannot abandon committed PBFT proposal at height {height}"
+            ));
+        }
+        if self.prepare_locks.lock().contains_key(&height) {
+            return Err(format!(
+                "Cannot abandon locally prepared PBFT proposal at height {height}"
             ));
         }
         clear_proposal_state(&mut engine, height);
@@ -799,6 +932,7 @@ impl LivePbftFinality {
         let local_prepare_sent = Arc::clone(&self.local_prepare_sent);
         let local_commit_sent = Arc::clone(&self.local_commit_sent);
         let pending_votes = Arc::clone(&self.pending_votes);
+        let prepare_locks = Arc::clone(&self.prepare_locks);
         runtime.spawn(async move {
             tokio::time::sleep_until(tokio::time::Instant::from_std(
                 started_at + PBFT_VIEW_TIMEOUT,
@@ -808,7 +942,8 @@ impl LivePbftFinality {
             let is_same_uncommitted_proposal = engine.block_hashes.get(&height)
                 == Some(&block_hash)
                 && engine.proposal_started_at.get(&height) == Some(&started_at)
-                && engine.block_state(height) != Some(PbftBlockState::Committed);
+                && engine.block_state(height) != Some(PbftBlockState::Committed)
+                && !prepare_locks.lock().contains_key(&height);
             if is_same_uncommitted_proposal {
                 clear_proposal_state(&mut engine, height);
                 local_prepare_sent.lock().remove(&height);
@@ -826,7 +961,9 @@ impl LivePbftFinality {
             .get(&height)
             .is_some_and(|started_at| started_at.elapsed() >= PBFT_VIEW_TIMEOUT);
         if expired {
-            self.abandon_proposal(height)?;
+            if !self.prepare_locks.lock().contains_key(&height) {
+                self.abandon_proposal(height)?;
+            }
         }
         Ok(())
     }
@@ -835,6 +972,17 @@ impl LivePbftFinality {
         self.expire_stalled_proposal(block.index)?;
         let mut engine = self.engine.lock();
         let block_hash = block.compute_hash();
+        if self
+            .prepare_locks
+            .lock()
+            .get(&block.index)
+            .is_some_and(|locked_hash| locked_hash != &block_hash)
+        {
+            return Err(format!(
+                "Conflicting PBFT proposal at height {} violates the local prepare lock",
+                block.index
+            ));
+        }
         if let Some(existing_hash) = engine.block_hashes.get(&block.index) {
             if existing_hash != &block_hash {
                 return Err(format!(
@@ -847,6 +995,10 @@ impl LivePbftFinality {
         engine
             .pre_prepare(block.index, block)
             .map_err(|e| e.to_string())?;
+        let mut prepared_proposals = self.prepared_proposals.lock();
+        prepared_proposals.retain(|height, _| *height >= block.index.saturating_sub(1));
+        prepared_proposals.insert(block.index, block.clone());
+        drop(prepared_proposals);
         let started_at = engine.proposal_started_at[&block.index];
         drop(engine);
         self.schedule_view_timeout(block.index, block_hash, started_at);
@@ -854,10 +1006,6 @@ impl LivePbftFinality {
     }
 
     fn send_local_vote(&self, phase: PbftPhase, height: u64) -> Result<(), String> {
-        if phase == PbftPhase::Prepare && !self.local_prepare_sent.lock().insert(height) {
-            return Ok(());
-        }
-
         let block_hash = self
             .engine
             .lock()
@@ -865,6 +1013,12 @@ impl LivePbftFinality {
             .get(&height)
             .cloned()
             .ok_or_else(|| format!("No PBFT proposal recorded at height {height}"))?;
+        if phase == PbftPhase::Prepare {
+            self.persist_prepare_lock(height, &block_hash)?;
+            if !self.local_prepare_sent.lock().insert(height) {
+                return Ok(());
+            }
+        }
         let message = pbft_vote_message(phase, height, &block_hash, &self.local_validator_id);
         let secret_key = sphincsshake256fsimple::SecretKey::from_bytes(&self.local_secret_key)
             .map_err(|e| format!("Invalid local PBFT secret key: {e:?}"))?;
@@ -904,6 +1058,82 @@ impl LivePbftFinality {
         Ok(())
     }
 
+    fn persist_prepare_lock(&self, height: u64, block_hash: &str) -> Result<(), String> {
+        let mut locks = self.prepare_locks.lock();
+        if let Some(existing) = locks.get(&height) {
+            return if existing == block_hash {
+                Ok(())
+            } else {
+                Err(format!(
+                    "Refusing conflicting PBFT prepare vote at height {height}"
+                ))
+            };
+        }
+
+        let block = self
+            .prepared_proposals
+            .lock()
+            .get(&height)
+            .cloned()
+            .ok_or_else(|| format!("No prepared block available to persist at height {height}"))?;
+        if block.compute_hash() != block_hash {
+            return Err(format!(
+                "Prepared block hash changed before persisting height {height}"
+            ));
+        }
+
+        if let Some(path) = self.prepared_proposal_journal.lock().as_ref() {
+            persist_prepared_proposal(path, height, &block)?;
+        }
+
+        if let Some(path) = self.prepare_lock_journal.lock().as_ref() {
+            if let Some(parent) = path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+            {
+                fs::create_dir_all(parent).map_err(|error| {
+                    format!(
+                        "Failed creating PBFT prepare-lock journal directory {}: {error}",
+                        parent.display()
+                    )
+                })?;
+            }
+            let mut options = OpenOptions::new();
+            options.create(true).append(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut file = options.open(path).map_err(|error| {
+                format!(
+                    "Failed opening PBFT prepare-lock journal {}: {error}",
+                    path.display()
+                )
+            })?;
+            let mut record = serde_json::to_vec(&PrepareLockRecord {
+                height,
+                block_hash: block_hash.to_string(),
+            })
+            .map_err(|error| format!("Failed encoding PBFT prepare lock: {error}"))?;
+            record.push(b'\n');
+            file.write_all(&record).map_err(|error| {
+                format!(
+                    "Failed writing PBFT prepare-lock journal {}: {error}",
+                    path.display()
+                )
+            })?;
+            file.sync_data().map_err(|error| {
+                format!(
+                    "Failed syncing PBFT prepare-lock journal {}: {error}",
+                    path.display()
+                )
+            })?;
+        }
+        locks.insert(height, block_hash.to_string());
+        Ok(())
+    }
+
     fn start_local_commit_if_prepared(&self, height: u64) -> Result<(), String> {
         if self.engine.lock().block_state(height) != Some(PbftBlockState::Prepared) {
             return Ok(());
@@ -929,6 +1159,83 @@ impl LivePbftFinality {
         }
         Ok(())
     }
+}
+
+#[derive(Serialize, Deserialize)]
+struct PrepareLockRecord {
+    height: u64,
+    block_hash: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PreparedProposalRecord {
+    height: u64,
+    block: Block,
+}
+
+fn persist_prepared_proposal(path: &Path, height: u64, block: &Block) -> Result<(), String> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent).map_err(|error| {
+            format!(
+                "Failed creating prepared-proposal directory {}: {error}",
+                parent.display()
+            )
+        })?;
+    }
+    let temp_path = path.with_extension("tmp");
+    let record = serde_json::to_vec(&PreparedProposalRecord {
+        height,
+        block: block.clone(),
+    })
+    .map_err(|error| format!("Failed encoding prepared PBFT proposal: {error}"))?;
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temp_path).map_err(|error| {
+        format!(
+            "Failed opening prepared PBFT proposal {}: {error}",
+            temp_path.display()
+        )
+    })?;
+    file.write_all(&record).map_err(|error| {
+        format!(
+            "Failed writing prepared PBFT proposal {}: {error}",
+            temp_path.display()
+        )
+    })?;
+    file.sync_all().map_err(|error| {
+        format!(
+            "Failed syncing prepared PBFT proposal {}: {error}",
+            temp_path.display()
+        )
+    })?;
+    fs::rename(&temp_path, path).map_err(|error| {
+        format!(
+            "Failed installing prepared PBFT proposal {}: {error}",
+            path.display()
+        )
+    })?;
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::File::open(parent)
+            .and_then(|directory| directory.sync_all())
+            .map_err(|error| {
+                format!(
+                    "Failed syncing prepared-proposal directory {}: {error}",
+                    parent.display()
+                )
+            })?;
+    }
+    Ok(())
 }
 
 fn clear_proposal_state(engine: &mut PbftConsensusEngine, height: u64) {
@@ -2028,7 +2335,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rejected_proposal_can_be_replaced_and_finalized_at_same_height() {
+    async fn locally_prepared_proposal_cannot_be_replaced_at_same_height() {
         let (engine, secret_keys) = engine_with_keys(&["v1", "v2", "v3"]);
         let validator_keys: Vec<_> = engine
             .validator_pubkeys
@@ -2054,9 +2361,8 @@ mod tests {
             finality.engine.lock().block_state(1),
             Some(PbftBlockState::Proposed)
         );
-        finality.abandon_proposal(1).unwrap();
-        assert!(finality.engine.lock().block_state(1).is_none());
-        assert!(!finality.local_prepare_sent.lock().contains(&1));
+        assert!(finality.abandon_proposal(1).is_err());
+        assert!(finality.local_prepare_sent.lock().contains(&1));
 
         let mut replacement = signed_block(&engine, &secret_keys, 1, "genesis");
         replacement.timestamp = 2;
@@ -2064,51 +2370,22 @@ mod tests {
             .sign_block_with_pk(&secret_keys["v1"], &engine.validator_pubkeys["v1"])
             .unwrap();
         let replacement_hash = replacement.compute_hash();
-        finality.propose(&replacement).unwrap();
+        assert!(finality.propose(&replacement).is_err());
+        assert_eq!(
+            finality.engine.lock().block_hashes.get(&1),
+            Some(&rejected.compute_hash())
+        );
 
-        for validator_id in ["v2", "v3"] {
-            let message = pbft_vote_message(PbftPhase::Prepare, 1, &replacement_hash, validator_id);
-            let secret_key =
-                sphincsshake256fsimple::SecretKey::from_bytes(&secret_keys[validator_id]).unwrap();
-            let signature = sphincsshake256fsimple::detached_sign(&message, &secret_key)
-                .as_bytes()
-                .to_vec();
-            finality
-                .receive_vote(
-                    PbftPhase::Prepare,
-                    1,
-                    &replacement_hash,
-                    validator_id,
-                    &signature,
-                )
-                .unwrap();
-        }
-        for validator_id in ["v2", "v3"] {
-            let message = pbft_vote_message(PbftPhase::Commit, 1, &replacement_hash, validator_id);
-            let secret_key =
-                sphincsshake256fsimple::SecretKey::from_bytes(&secret_keys[validator_id]).unwrap();
-            let signature = sphincsshake256fsimple::detached_sign(&message, &secret_key)
-                .as_bytes()
-                .to_vec();
-            finality
-                .receive_vote(
-                    PbftPhase::Commit,
-                    1,
-                    &replacement_hash,
-                    validator_id,
-                    &signature,
-                )
-                .unwrap();
-        }
-        finality
-            .wait_for_finality(1, &replacement_hash)
-            .await
-            .unwrap();
-        assert!(finality.is_finalized(1, &replacement_hash));
+        finality.receive_proposal(&rejected).unwrap();
+        assert_eq!(
+            finality.engine.lock().block_hashes.get(&1),
+            Some(&rejected.compute_hash())
+        );
+        assert_ne!(replacement_hash, rejected.compute_hash());
     }
 
     #[tokio::test]
-    async fn stalled_proposal_is_abandoned_after_view_timeout() {
+    async fn locally_prepared_proposal_remains_locked_after_view_timeout() {
         let (engine, secret_keys) = engine_with_keys(&["v1", "v2", "v3"]);
         let validator_keys: Vec<_> = engine
             .validator_pubkeys
@@ -2127,8 +2404,11 @@ mod tests {
         let stalled = signed_block(&engine, &secret_keys, 1, "genesis");
         finality.receive_proposal(&stalled).unwrap();
         tokio::time::sleep(PBFT_VIEW_TIMEOUT + Duration::from_millis(100)).await;
-        assert!(finality.engine.lock().block_state(1).is_none());
-        assert!(!finality.local_prepare_sent.lock().contains(&1));
+        assert_eq!(
+            finality.engine.lock().block_state(1),
+            Some(PbftBlockState::Proposed)
+        );
+        assert!(finality.local_prepare_sent.lock().contains(&1));
 
         let stalled_hash = stalled.compute_hash();
         finality.propose(&stalled).unwrap();
@@ -2136,18 +2416,67 @@ mod tests {
             finality.engine.lock().block_hashes.get(&1),
             Some(&stalled_hash)
         );
-        finality.abandon_proposal(1).unwrap();
+        assert!(finality.abandon_proposal(1).is_err());
 
         let mut replacement = signed_block(&engine, &secret_keys, 1, "genesis");
         replacement.timestamp = replacement.timestamp.saturating_add(1);
         replacement
             .sign_block_with_pk(&secret_keys["v1"], &engine.validator_pubkeys["v1"])
             .unwrap();
-        finality.receive_proposal(&replacement).unwrap();
+        assert!(finality.receive_proposal(&replacement).is_err());
         assert_eq!(
             finality.engine.lock().block_hashes.get(&1),
-            Some(&replacement.compute_hash())
+            Some(&stalled_hash)
         );
+    }
+
+    #[test]
+    fn prepare_lock_journal_prevents_conflicting_vote_after_restart() {
+        let (engine, secret_keys) = engine_with_keys(&["v1", "v2", "v3"]);
+        let validator_keys: Vec<_> = engine
+            .validator_pubkeys
+            .iter()
+            .map(|(id, key)| (id.clone(), key.clone()))
+            .collect();
+        let journal = std::env::temp_dir().join(format!(
+            "bleep-pbft-lock-{}-{}.jsonl",
+            std::process::id(),
+            Instant::now().elapsed().as_nanos()
+        ));
+        let proposal_path = journal.with_extension("proposal.json");
+        let make_finality = || {
+            LivePbftFinality::new(
+                "v1".into(),
+                validator_keys.clone(),
+                secret_keys["v1"].clone(),
+                engine.validator_pubkeys["v1"].clone(),
+                None,
+            )
+            .unwrap()
+        };
+        let finality = make_finality();
+        finality.configure_prepare_lock_journal(&journal).unwrap();
+        let proposal = signed_block(&engine, &secret_keys, 1, "genesis");
+        finality.receive_proposal(&proposal).unwrap();
+
+        let recovered = make_finality();
+        recovered.configure_prepare_lock_journal(&journal).unwrap();
+        assert_eq!(
+            recovered
+                .prepared_proposal(1)
+                .map(|block| block.compute_hash()),
+            Some(proposal.compute_hash())
+        );
+        let mut conflicting = signed_block(&engine, &secret_keys, 1, "genesis");
+        conflicting.timestamp = conflicting.timestamp.saturating_add(1);
+        conflicting
+            .sign_block_with_pk(&secret_keys["v1"], &engine.validator_pubkeys["v1"])
+            .unwrap();
+        assert!(recovered.receive_proposal(&conflicting).is_err());
+        assert!(recovered.receive_proposal(&proposal).is_ok());
+
+        std::fs::remove_file(journal).unwrap();
+        std::fs::remove_file(proposal_path).unwrap();
     }
 
     #[test]

@@ -450,7 +450,7 @@ impl BlockProducer {
                 bounded_count
             );
         }
-        let tx_count = pending.len();
+        let mut tx_count = pending.len();
 
         // ── 2: Read chain tip ─────────────────────────────────────────────────
         let (next_height, prev_hash) = {
@@ -577,6 +577,46 @@ impl BlockProducer {
             validator_keys
         } else {
             return Err("Epoch validator set is unavailable; refusing to produce a block".into());
+        };
+
+        let finality = self
+            .pbft_finality
+            .as_ref()
+            .ok_or_else(|| "PBFT finality is unavailable; refusing to commit".to_string())?;
+        let locked_proposal = if finality.has_prepare_lock(next_height) {
+            let block = finality.prepared_proposal(next_height).ok_or_else(|| {
+                format!(
+                    "PBFT prepare lock at height {next_height} has no recoverable proposal payload"
+                )
+            })?;
+            if block
+                .validator_signature
+                .get(..self.config.validator_pk.len())
+                != Some(self.config.validator_pk.as_slice())
+            {
+                return Err(format!(
+                    "PBFT prepare lock at height {next_height} is not this validator's proposal"
+                ));
+            }
+            pending = block
+                .transactions
+                .iter()
+                .map(|tx| ZKTransaction {
+                    version: tx.version,
+                    chain_id: tx.chain_id.clone(),
+                    sender: tx.sender.clone(),
+                    receiver: tx.receiver.clone(),
+                    amount: tx.amount,
+                    fee: tx.fee,
+                    timestamp: tx.timestamp,
+                    nonce: tx.nonce,
+                    signature: tx.signature.clone(),
+                })
+                .collect();
+            tx_count = pending.len();
+            Some(block)
+        } else {
+            None
         };
 
         // ── 3: Epoch ──────────────────────────────────────────────────────────
@@ -819,12 +859,23 @@ impl BlockProducer {
             }
         }
 
+        if locked_proposal.is_some() && block_txs.len() != pending.len() {
+            return Err(format!(
+                "Prepared PBFT proposal at height {next_height} no longer validates against canonical state"
+            ));
+        }
+
         // Remove all failed transactions from pool to prevent recurring failures
         for failed_tx_id in &failed_tx_ids {
             self.tx_pool.remove_confirmed(failed_tx_id).await;
         }
 
         if should_skip_block(pending.len(), block_txs.len()) {
+            if locked_proposal.is_some() {
+                return Err(format!(
+                    "Prepared PBFT proposal at height {next_height} contains no valid transactions"
+                ));
+            }
             info!(
                 "[BlockProducer] All pending transactions failed; no block produced at height {}",
                 next_height
@@ -836,19 +887,6 @@ impl BlockProducer {
         let state_root = self.state.lock().state_root();
 
         // ── 6: Build block ────────────────────────────────────────────────────
-        let mut block = Block::with_consensus_and_sharding(
-            next_height,
-            block_txs.clone(),
-            prev_hash,
-            epoch_id,
-            ConsensusMode::PosNormal,
-            self.config.protocol_version,
-            hex::encode(&state_root[..16]), // shard_registry_root = first 16 bytes of state root
-            0,                              // shard_id: main chain
-            hex::encode(state_root),        // shard_state_root = full state root
-        );
-        block.chain_id = self.config.chain_id.clone();
-
         // ── 7a: Compute sig_commitment_root from raw signatures ───────────────
         // Must happen BEFORE signing so the commitment is bound into the
         // SPHINCS+ block signature (via compute_hash) and the STARK proof.
@@ -859,46 +897,87 @@ impl BlockProducer {
         } else {
             bleep_sig_availability::compute_sig_commitment(&raw_sigs)
         };
-        block.sig_commitment_root = sal_commitment_root;
+        let (block, prove_time_ms) = if let Some(prepared) = locked_proposal {
+            let encoded_saved =
+                bincode::serde::encode_to_vec(&prepared.transactions, bincode::config::standard())
+                    .map_err(|error| {
+                        format!("Prepared block transaction encoding failed: {error}")
+                    })?;
+            let encoded_replayed =
+                bincode::serde::encode_to_vec(&block_txs, bincode::config::standard())
+                    .map_err(|error| format!("Replayed transaction encoding failed: {error}"))?;
+            if prepared.index != next_height
+                || prepared.previous_hash != prev_hash
+                || prepared.chain_id != self.config.chain_id
+                || prepared.protocol_version != self.config.protocol_version
+                || prepared.shard_state_root != hex::encode(state_root)
+                || prepared.sig_commitment_root != sal_commitment_root
+                || encoded_saved != encoded_replayed
+            {
+                return Err(format!(
+                    "Prepared PBFT proposal at height {next_height} does not match replayed canonical state"
+                ));
+            }
+            if !prepared.verify_zkp() {
+                return Err(format!(
+                    "Recovered PBFT proposal at height {next_height} has an invalid STARK proof"
+                ));
+            }
+            let local_vrf_public_key =
+                PoSConsensusEngine::derive_vrf_public_key(&self.config.validator_sk)?;
+            PoSConsensusEngine::verify_block_vrf(&prepared, &local_vrf_public_key).map_err(
+                |error| format!("Recovered block {next_height} VRF verification failed: {error}"),
+            )?;
+            (prepared, 0)
+        } else {
+            let mut block = Block::with_consensus_and_sharding(
+                next_height,
+                block_txs.clone(),
+                prev_hash,
+                epoch_id,
+                ConsensusMode::PosNormal,
+                self.config.protocol_version,
+                hex::encode(&state_root[..16]),
+                0,
+                hex::encode(state_root),
+            );
+            block.chain_id = self.config.chain_id.clone();
+            block.sig_commitment_root = sal_commitment_root;
 
-        let (vrf_output, vrf_proof) = PoSConsensusEngine::create_vrf_proof(
-            &self.config.validator_sk,
-            next_height,
-            &block.previous_hash,
-        )
-        .map_err(|error| format!("Block {next_height} VRF generation failed: {error}"))?;
-        block.zk_proof =
-            PoSConsensusEngine::encode_vrf_stark_envelope(&vrf_output, &vrf_proof, &[]);
-
-        // Every non-genesis block must carry a real SPHINCS+ signature.
-        block
-            .sign_block_with_pk(&self.config.validator_sk, &self.config.validator_pk)
-            .map_err(|e| format!("Block {} signing failed: {}", next_height, e))?;
-
-        // Every produced block, including empty blocks, must carry an extended
-        // STARK. There is no Fiat-Shamir or legacy proof downgrade path.
-        let (sal_proof_bytes, prove_time_ms) = Self::generate_extended_proof(
-            &block,
-            self.blocks_per_epoch,
-            &self.config.validator_pk,
-            &self.config.validator_sk,
-            sal_commitment_root,
-            &sal_sig_hashes,
-        )
-        .map_err(|e| format!("Block {} STARK generation failed: {}", next_height, e))?;
-        block.zk_proof = PoSConsensusEngine::encode_vrf_stark_envelope(
-            &vrf_output,
-            &vrf_proof,
-            &sal_proof_bytes,
-        );
-
-        if !block.verify_zkp() {
-            return Err(format!("Block {} STARK verification failed", next_height));
-        }
-        let local_vrf_public_key =
-            PoSConsensusEngine::derive_vrf_public_key(&self.config.validator_sk)?;
-        PoSConsensusEngine::verify_block_vrf(&block, &local_vrf_public_key)
-            .map_err(|error| format!("Block {next_height} VRF verification failed: {error}"))?;
+            let (vrf_output, vrf_proof) = PoSConsensusEngine::create_vrf_proof(
+                &self.config.validator_sk,
+                next_height,
+                &block.previous_hash,
+            )
+            .map_err(|error| format!("Block {next_height} VRF generation failed: {error}"))?;
+            block.zk_proof =
+                PoSConsensusEngine::encode_vrf_stark_envelope(&vrf_output, &vrf_proof, &[]);
+            block
+                .sign_block_with_pk(&self.config.validator_sk, &self.config.validator_pk)
+                .map_err(|e| format!("Block {} signing failed: {}", next_height, e))?;
+            let (sal_proof_bytes, prove_time_ms) = Self::generate_extended_proof(
+                &block,
+                self.blocks_per_epoch,
+                &self.config.validator_pk,
+                &self.config.validator_sk,
+                sal_commitment_root,
+                &sal_sig_hashes,
+            )
+            .map_err(|e| format!("Block {} STARK generation failed: {}", next_height, e))?;
+            block.zk_proof = PoSConsensusEngine::encode_vrf_stark_envelope(
+                &vrf_output,
+                &vrf_proof,
+                &sal_proof_bytes,
+            );
+            if !block.verify_zkp() {
+                return Err(format!("Block {} STARK verification failed", next_height));
+            }
+            let local_vrf_public_key =
+                PoSConsensusEngine::derive_vrf_public_key(&self.config.validator_sk)?;
+            PoSConsensusEngine::verify_block_vrf(&block, &local_vrf_public_key)
+                .map_err(|error| format!("Block {next_height} VRF verification failed: {error}"))?;
+            (block, prove_time_ms)
+        };
 
         // Prepare the authenticated gossip payload before committing state so
         // serialization failure cannot leave an unbroadcast committed block.
@@ -914,10 +993,6 @@ impl BlockProducer {
         }
 
         // ── 9: Authenticated PBFT prevote/prepare and precommit/commit ────────
-        let finality = self
-            .pbft_finality
-            .as_ref()
-            .ok_or_else(|| "PBFT finality is unavailable; refusing to commit".to_string())?;
         let block_hash = block.compute_hash();
         loop {
             if finality.is_finalized(next_height, &block_hash) {

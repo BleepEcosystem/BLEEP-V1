@@ -2455,6 +2455,8 @@ async fn run() -> Result<(), Box<dyn Error>> {
         sphincs_pk.clone(),
         Some(Arc::clone(&p2p_node)),
     )?);
+    live_pbft_finality
+        .configure_prepare_lock_journal(Path::new(&state_dir).join("pbft-prepare-locks.jsonl"))?;
     info!(
         "  ✅ PBFT vote transport active for {} validator(s)",
         live_pbft_finality.validator_count()

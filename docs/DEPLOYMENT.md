@@ -50,6 +50,17 @@ The current block producer is capped at 24 transactions per block and PBFT
 proposals use binary encoding with a reserved frame-size margin. All validators
 in a private network must run the same PBFT wire-protocol version.
 
+Each node persists its local PBFT prepare-vote locks in
+`$BLEEP_STATE_DIR/pbft-prepare-locks.jsonl` and the latest prepared block in
+`$BLEEP_STATE_DIR/pbft-prepare-locks.proposal.json`. Preserve both files with
+the node's state during backup and restart; startup fails on malformed or
+conflicting persisted data. A validator will not abandon a proposal after
+preparing it, including after a timeout or restart. The prepared block is
+replayed from canonical state after restart so the same proposal can resume.
+Automatic PBFT view change is not implemented: if the selected proposer fails
+before finality, the same proposal must resume for progress. Do not delete or
+edit either file to force a new proposal.
+
 For the Protocol V2 PBFT tag `BLEEP_PBFT_V2`, perform a coordinated halt and
 binary upgrade for every validator. Do not mix Protocol V1 and V2 validators
 on the same chain. Capture and verify the chain data directory, validator
