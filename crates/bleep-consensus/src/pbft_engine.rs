@@ -152,6 +152,61 @@ impl PbftFinalityCertificate {
         }
         Ok(())
     }
+
+    /// Verify both the PBFT validator-count quorum and stake-weighted finality.
+    pub fn verify_weighted(
+        &self,
+        block: &Block,
+        validator_keys: &[(String, Vec<u8>)],
+        validator_stakes: &[(String, u128)],
+    ) -> Result<(), String> {
+        self.verify(block, validator_keys)?;
+        if validator_stakes.len() != validator_keys.len() {
+            return Err("PBFT committee stake snapshot does not match validator keys".into());
+        }
+
+        let mut stakes = HashMap::new();
+        let mut total = 0u128;
+        for (id, stake) in validator_stakes {
+            if *stake == 0 {
+                return Err(format!("PBFT validator {id} has zero voting stake"));
+            }
+            if stakes.insert(id.as_str(), *stake).is_some() {
+                return Err(format!(
+                    "PBFT stake snapshot contains duplicate signer {id}"
+                ));
+            }
+            total = total
+                .checked_add(*stake)
+                .ok_or_else(|| "PBFT committee stake overflow".to_string())?;
+        }
+
+        let mut seen = HashSet::new();
+        let mut signed = 0u128;
+        for vote in &self.commit_signatures {
+            if !seen.insert(vote.validator_id.as_str()) {
+                return Err(format!(
+                    "PBFT certificate contains duplicate signer {}",
+                    vote.validator_id
+                ));
+            }
+            signed = signed
+                .checked_add(*stakes.get(vote.validator_id.as_str()).ok_or_else(|| {
+                    format!(
+                        "PBFT signer {} has no stake in the active committee",
+                        vote.validator_id
+                    )
+                })?)
+                .ok_or_else(|| "PBFT signed stake overflow".to_string())?;
+        }
+        let threshold = (total * 2) / 3;
+        if signed <= threshold {
+            return Err(format!(
+                "PBFT stake quorum not met: signed {signed}, threshold > {threshold}"
+            ));
+        }
+        Ok(())
+    }
 }
 
 fn pbft_committee_hash(validator_keys: &[(String, Vec<u8>)]) -> Result<[u8; 32], String> {
@@ -467,6 +522,27 @@ impl LivePbftFinality {
         validator_keys: &[(String, Vec<u8>)],
     ) -> Result<(), String> {
         certificate.verify(block, validator_keys)?;
+        self.accept_verified_certificate(block, certificate, validator_keys)
+    }
+
+    /// Import a certificate only after both validator-count and stake quorums pass.
+    pub fn accept_weighted_finality_certificate(
+        &self,
+        block: &Block,
+        certificate: PbftFinalityCertificate,
+        validator_keys: &[(String, Vec<u8>)],
+        validator_stakes: &[(String, u128)],
+    ) -> Result<(), String> {
+        certificate.verify_weighted(block, validator_keys, validator_stakes)?;
+        self.accept_verified_certificate(block, certificate, validator_keys)
+    }
+
+    fn accept_verified_certificate(
+        &self,
+        block: &Block,
+        certificate: PbftFinalityCertificate,
+        validator_keys: &[(String, Vec<u8>)],
+    ) -> Result<(), String> {
         let mut engine = self.engine.lock();
         if engine.total_validators != validator_keys.len()
             || validator_keys.iter().any(|(id, key)| {

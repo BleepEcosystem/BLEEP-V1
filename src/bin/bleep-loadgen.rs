@@ -47,6 +47,7 @@ struct TxResult {
     height_at_send: u64,
     response_time_ms: u128,
     http_status: Option<u16>,
+    rpc_endpoint: Option<String>,
     response: String,
     accepted: bool,
     inclusion_height: Option<u64>,
@@ -384,7 +385,7 @@ fn explorer_block_tx_heights(block: &Value) -> Result<HashMap<&str, u64>> {
 
 async fn run_load(
     client: &reqwest::Client,
-    rpc: &str,
+    rpc_endpoints: &[String],
     token: &str,
     offered_tps: u64,
     duration_secs: u64,
@@ -393,6 +394,10 @@ async fn run_load(
     senders: &[Sender],
     settle_timeout: u64,
 ) -> Result<(Vec<TxResult>, Summary)> {
+    let rpc = rpc_endpoints
+        .first()
+        .map(String::as_str)
+        .with_context(|| "at least one RPC endpoint is required")?;
     let nonces = sender_nonces(client, rpc, senders).await?;
     let presign_started = Instant::now();
     let prepared = presign(
@@ -442,11 +447,12 @@ async fn run_load(
     let start = Instant::now() + Duration::from_millis(100);
     let measurement_started = start;
     let max_in_flight = prepared.len().min(MAX_IN_FLIGHT_REQUESTS);
+    let rpc_endpoints = Arc::new(rpc_endpoints.to_vec());
     let results = stream::iter(prepared.into_iter().enumerate())
         .map(
             |(index, (transaction, sender, submission_id, inclusion_hash))| {
                 let client = client.clone();
-                let endpoint = format!("{rpc}/rpc/tx");
+                let endpoints = Arc::clone(&rpc_endpoints);
                 let token = token.to_string();
                 let height = Arc::clone(&latest_height);
                 async move {
@@ -459,8 +465,12 @@ async fn run_load(
                     let scheduled_offset_ms = offset_ns as u128 / 1_000_000;
                     let send_instant = Instant::now();
                     let height_at_send = height.load(Ordering::Relaxed);
+                    let endpoint = format!(
+                        "{}/rpc/tx",
+                        endpoints[index % endpoints.len()].trim_end_matches('/')
+                    );
                     let result = client
-                        .post(endpoint)
+                        .post(&endpoint)
                         .bearer_auth(token)
                         .header(reqwest::header::CONTENT_TYPE, "application/json")
                         .body(transaction)
@@ -508,6 +518,7 @@ async fn run_load(
                         height_at_send,
                         response_time_ms,
                         http_status,
+                        rpc_endpoint: Some(endpoint),
                         response: body,
                         accepted,
                         inclusion_height: None,
@@ -686,9 +697,15 @@ fn summary_csv(summaries: &[Summary]) -> String {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let rpc = env("BLEEP_RPC", "http://127.0.0.1:8545")
-        .trim_end_matches('/')
-        .to_string();
+    let rpc_endpoints = env("BLEEP_RPC", "http://127.0.0.1:8545")
+        .split(',')
+        .map(|rpc| rpc.trim().trim_end_matches('/').to_string())
+        .filter(|rpc| !rpc.is_empty())
+        .collect::<Vec<_>>();
+    let rpc = rpc_endpoints
+        .first()
+        .cloned()
+        .context("BLEEP_RPC must contain at least one endpoint")?;
     let sender_file = PathBuf::from(required_env("BLEEP_TPS_SENDERS")?);
     let sender_count = parse_positive::<usize>(
         "BLEEP_TPS_SENDER_COUNT",
@@ -730,7 +747,7 @@ async fn main() -> Result<()> {
         );
         let (results, summary) = run_load(
             &client,
-            &rpc,
+            &rpc_endpoints,
             &token,
             offered_tps,
             duration_secs,

@@ -3213,6 +3213,13 @@ async fn run() -> Result<(), Box<dyn Error>> {
                                 continue;
                             }
                         };
+                        let committee_stakes: Vec<(String, u128)> = inbound_validators
+                            .lock()
+                            .get_active_validators()
+                            .into_iter()
+                            .filter(|validator| validator.can_participate())
+                            .map(|validator| (validator.id.clone(), validator.effective_stake()))
+                            .collect();
                         if !inbound_pbft_finality.matches_committee(&committee_keys) {
                             if let Err(error) =
                                 inbound_pbft_finality.sync_committee(committee_keys.clone())
@@ -3224,11 +3231,14 @@ async fn run() -> Result<(), Box<dyn Error>> {
                                 continue;
                             }
                         }
-                        if let Err(error) = inbound_pbft_finality.accept_finality_certificate(
-                            &block,
-                            certificate,
-                            &committee_keys,
-                        ) {
+                        if let Err(error) = inbound_pbft_finality
+                            .accept_weighted_finality_certificate(
+                                &block,
+                                certificate,
+                                &committee_keys,
+                                &committee_stakes,
+                            )
+                        {
                             warn!(
                                 "[InboundBlockHandler] Block sync certificate rejected at height {}: {}",
                                                   block.index, error

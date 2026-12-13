@@ -80,13 +80,22 @@ impl TwoPhaseCommitCoordinator {
     ///
     /// SAFETY: Verify vote signature before accepting
     pub fn receive_prepare_vote(&mut self, vote: PrepareVote) -> Result<CommitDecision, String> {
+        self.receive_prepare_vote_with_keys(vote, &[])
+    }
+
+    /// Process a prepare vote with the registered shard validator public keys.
+    pub fn receive_prepare_vote_with_keys(
+        &mut self,
+        vote: PrepareVote,
+        shard_public_keys: &[Vec<u8>],
+    ) -> Result<CommitDecision, String> {
         // Verify vote is for this transaction
         if vote.transaction_id != self.transaction.id {
             return Err("Vote is for different transaction".to_string());
         }
 
         // Verify vote signature
-        if !vote.verify_signature(&[]) {
+        if shard_public_keys.is_empty() || !vote.verify_signature(shard_public_keys) {
             return Err("Vote signature invalid".to_string());
         }
 

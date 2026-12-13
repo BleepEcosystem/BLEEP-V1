@@ -30,7 +30,7 @@ impl P2PNode {
     }
 
     /// Broadcast a message to all connected peers
-    pub fn broadcast(&mut self, msg: P2PMessage) -> Result<(), Box<dyn std::error::Error>> {
+    pub fn broadcast(&self, msg: P2PMessage) -> Result<(), Box<dyn std::error::Error>> {
         if self.active_peers.is_empty() {
             return Ok(()); // No peers to broadcast to
         }

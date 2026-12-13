@@ -587,6 +587,10 @@ impl BlockProducer {
         let mut vm_results: Vec<(usize, u64, bool)> = Vec::with_capacity(tx_count);
         // (pending_index, gas, vm_accepted)
 
+        let mut normal_batch: Vec<(usize, Intent)> = Vec::new();
+        let mut batch_accounts: std::collections::HashSet<[u8; 32]> =
+            std::collections::HashSet::new();
+
         for (idx, zt) in pending.iter().enumerate() {
             let block_tx = Transaction {
                 version: zt.version,
@@ -633,23 +637,52 @@ impl BlockProducer {
                 BLEEP_CHAIN_ID,
             );
 
-            // Single VM call — collect gas and accepted status together.
-            let (gas, accepted) = match self.executor.execute(&intent).await {
-                Ok(o) => {
-                    let gas = o.bleep_gas;
-                    let accepted = o.success();
-                    (gas, accepted)
+            if batch_accounts.contains(&from_bytes) || batch_accounts.contains(&to_bytes) {
+                let batch_results = futures::future::join_all(normal_batch.iter().map(
+                    |(batch_idx, batch_intent)| async move {
+                        (*batch_idx, self.executor.execute(batch_intent).await)
+                    },
+                ))
+                .await;
+                for (batch_idx, outcome) in batch_results {
+                    match outcome {
+                        Ok(outcome) => {
+                            vm_results.push((batch_idx, outcome.bleep_gas, outcome.success()))
+                        }
+                        Err(error) => {
+                            warn!("[BlockProducer] VM error tx {}: {:?}", batch_idx, error);
+                            vm_results.push((batch_idx, 0, false));
+                        }
+                    }
                 }
-                Err(e) => {
-                    warn!(
-                        "[BlockProducer] VM error tx {}→{}: {:?}",
-                        zt.sender, zt.receiver, e
-                    );
-                    (0, false)
-                }
-            };
-            vm_results.push((idx, gas, accepted));
+                normal_batch.clear();
+                batch_accounts.clear();
+            }
+            batch_accounts.insert(from_bytes);
+            batch_accounts.insert(to_bytes);
+            normal_batch.push((idx, intent));
         }
+
+        if !normal_batch.is_empty() {
+            let batch_results = futures::future::join_all(normal_batch.iter().map(
+                |(batch_idx, batch_intent)| async move {
+                    (*batch_idx, self.executor.execute(batch_intent).await)
+                },
+            ))
+            .await;
+            for (batch_idx, outcome) in batch_results {
+                match outcome {
+                    Ok(outcome) => {
+                        vm_results.push((batch_idx, outcome.bleep_gas, outcome.success()))
+                    }
+                    Err(error) => {
+                        warn!("[BlockProducer] VM error tx {}: {:?}", batch_idx, error);
+                        vm_results.push((batch_idx, 0, false));
+                    }
+                }
+            }
+        }
+        vm_results.sort_by_key(|(idx, _, _)| *idx);
 
         // Phase B: acquire state lock (sync), apply accepted txs
         let mut block_txs: Vec<Transaction> = Vec::with_capacity(tx_count);
