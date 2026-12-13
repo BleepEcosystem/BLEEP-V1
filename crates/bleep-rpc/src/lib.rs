@@ -548,9 +548,6 @@ async fn admit_rpc_transaction(
             Err(_) => {
                 st.tx_backpressure_total
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let queue_depth = st
-                    .verify_queue_depth
-                    .load(std::sync::atomic::Ordering::Relaxed);
                 return TxAdmissionOutcome {
                     tx_id,
                     status: "admission_backpressure",
@@ -1284,6 +1281,7 @@ pub fn rpc_routes_with_state(
                 {
                     Ok(decoded) => decoded,
                     Err(error) => {
+                        log::warn!("Rejected binary transaction: invalid bincode payload: {error}");
                         let resp = warp::reply::json(&TxAdmissionResult {
                             tx_id: "rejected".into(),
                             status: "invalid_binary_transaction",

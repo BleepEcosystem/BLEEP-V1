@@ -690,14 +690,6 @@ struct TxPoolSigCache {
     tx_pool: Arc<TransactionPool>,
 }
 
-impl TxPoolSigCache {
-    fn transactions(&self) -> Vec<bleep_core::transaction::ZKTransaction> {
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(self.tx_pool.get_transactions())
-        })
-    }
-}
-
 impl MempoolSigCache for TxPoolSigCache {
     fn get_sig(&self, sig_hash: &[u8; 32]) -> Option<Vec<u8>> {
         self.tx_pool.get_sig(sig_hash)
@@ -2886,20 +2878,20 @@ async fn run() -> Result<(), Box<dyn Error>> {
         move |ctx| {
             let state = Arc::clone(&checkpoint_state);
             async move {
-                let snapshot = state
+                match state
                     .lock()
                     .create_snapshot_with_retention(checkpoint_retain)
-                    .unwrap_or_else(|error| {
-                        critical_storage_failure(
-                            "scheduled state snapshot persistence failed",
-                            error,
-                        )
-                    });
-                info!(
-                    "[State] Checkpoint saved at height={} path={}",
-                    ctx.block_height,
-                    snapshot.display()
-                );
+                {
+                    Ok(snapshot) => info!(
+                        "[State] Checkpoint saved at height={} path={}",
+                        ctx.block_height,
+                        snapshot.display()
+                    ),
+                    Err(error) => critical_storage_failure(
+                        "scheduled state snapshot persistence failed",
+                        error,
+                    ),
+                }
                 Ok(())
             }
         },
@@ -4101,6 +4093,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                                         "inbound canonical block persistence failed",
                                         error,
                                     );
+                                    false
                                 }
                                 Err(e) => {
                                     warn!(

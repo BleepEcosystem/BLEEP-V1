@@ -34,6 +34,7 @@ pub struct TransactionPool {
     max_bytes: usize,
     state: Option<Arc<StateMutex<StateManager>>>,
     pool_bytes: AtomicUsize,
+    sig_cache: StateMutex<HashMap<[u8; 32], Vec<u8>>>,
 }
 
 fn pool_size_bytes(transactions: &[ZKTransaction]) -> usize {
@@ -87,6 +88,7 @@ impl TransactionPool {
             max_bytes: configured_bytes,
             state,
             pool_bytes: AtomicUsize::new(0),
+            sig_cache: StateMutex::new(HashMap::new()),
         })
     }
 
@@ -258,16 +260,42 @@ impl TransactionPool {
         let insert_at = pool
             .binary_search_by(|existing| compare_fee_priority(existing, &transaction).reverse())
             .unwrap_or_else(|index| index);
-        pool.insert(insert_at, transaction);
+        let sig_hash = bleep_sig_availability::hash_sig(&transaction.signature);
+        pool.insert(insert_at, transaction.clone());
         self.pool_bytes
             .fetch_add(transaction_bytes, Ordering::Relaxed);
         seen.insert(tx_hash);
+        self.sig_cache
+            .lock()
+            .insert(sig_hash, transaction.signature);
         log::debug!(
             "[TxPool] Admitted tx — pool {}/{}",
             pool.len(),
             self.max_size
         );
         true
+    }
+
+    /// Admit a transaction that the RPC layer has already verified.
+    ///
+    /// The pool still performs all internal format, state, nonce, duplicate,
+    /// and capacity checks to keep every admission path fail-closed.
+    pub async fn add_transaction_verified(&self, transaction: ZKTransaction) -> bool {
+        self.add_transaction(transaction).await
+    }
+
+    /// Retrieve a pending SPHINCS+ signature by its commitment hash.
+    pub fn get_sig(&self, sig_hash: &[u8; 32]) -> Option<Vec<u8>> {
+        self.sig_cache.lock().get(sig_hash).cloned()
+    }
+
+    /// Retrieve the public key embedded in a pending transaction signature.
+    pub fn get_signer_pk(&self, sig_hash: &[u8; 32]) -> Option<Vec<u8>> {
+        const SPHINCS_PK_LEN: usize = 64;
+        self.sig_cache
+            .lock()
+            .get(sig_hash)
+            .and_then(|signature| signature.get(..SPHINCS_PK_LEN).map(<[u8]>::to_vec))
     }
 
     pub async fn restore_pending_transactions(&self) -> Result<(usize, usize), String> {
@@ -362,6 +390,7 @@ impl TransactionPool {
         pool.clear();
         self.pool_bytes.store(0, Ordering::Relaxed);
         self.seen_hashes.lock().await.clear();
+        self.sig_cache.lock().clear();
     }
 
     /// Remove transactions older than the supplied age.
@@ -384,6 +413,13 @@ impl TransactionPool {
         pool.retain(|tx| tx.timestamp <= now && now.saturating_sub(tx.timestamp) <= max_age_secs);
         self.pool_bytes
             .store(pool_size_bytes(&pool), Ordering::Relaxed);
+        let active_sig_hashes: HashSet<_> = pool
+            .iter()
+            .map(|tx| bleep_sig_availability::hash_sig(&tx.signature))
+            .collect();
+        self.sig_cache
+            .lock()
+            .retain(|sig_hash, _| active_sig_hashes.contains(sig_hash));
         let active_hashes: HashSet<_> = pool.iter().map(transaction_payload_hash).collect();
         self.seen_hashes
             .lock()
@@ -441,6 +477,13 @@ impl TransactionPool {
         pool.retain(|tx| tx.get_hash() != tx_id);
         self.pool_bytes
             .store(pool_size_bytes(&pool), Ordering::Relaxed);
+        let active_sig_hashes: HashSet<_> = pool
+            .iter()
+            .map(|tx| bleep_sig_availability::hash_sig(&tx.signature))
+            .collect();
+        self.sig_cache
+            .lock()
+            .retain(|sig_hash, _| active_sig_hashes.contains(sig_hash));
         let active_hashes: HashSet<_> = pool.iter().map(transaction_payload_hash).collect();
         self.seen_hashes
             .lock()
