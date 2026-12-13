@@ -122,10 +122,14 @@ use base64::{engine::general_purpose, Engine as _};
 use bleep_rpc::{rpc_routes_with_state, RpcState};
 
 const GOSSIP_RELAY_CACHE_CAPACITY: usize = 16_384;
-const MAX_PENDING_BLOCK_GOSSIP: usize = 16;
+const DEFAULT_PENDING_BLOCK_GOSSIP: usize = 16;
 const MAX_BLOCK_SYNC_AHEAD: u64 = 10_000;
 const BLOCK_SYNC_REQUEST_TYPE: &str = "BLEEP_BLOCK_SYNC_REQUEST_V2";
 const BLOCK_SYNC_RESPONSE_TYPE: &str = "BLEEP_BLOCK_SYNC_RESPONSE_V2";
+const BLOCK_SYNC_REQUEST_V3_TYPE: &str = "BLEEP_BLOCK_SYNC_REQUEST_V3";
+const BLOCK_SYNC_RESPONSE_V3_TYPE: &str = "BLEEP_BLOCK_SYNC_RESPONSE_V3";
+const SYNC_MAX_BATCH: u64 = 64;
+const SYNC_MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const BLOCK_SYNC_SERVE_INTERVAL: Duration = Duration::from_millis(500);
 
 fn block_sync_retry_delay(attempt: u32) -> Duration {
@@ -146,6 +150,43 @@ struct BlockSyncResponse {
     tip_height: u64,
     block: Option<Block>,
     certificate: Option<bleep_consensus::PbftFinalityCertificate>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct BlockSyncRangeRequest {
+    from_height: u64,
+    to_height: u64,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct BlockSyncRangeRecord {
+    block: Block,
+    certificate: Option<bleep_consensus::PbftFinalityCertificate>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct BlockSyncRangeResponse {
+    highest_known_height: u64,
+    records: Vec<BlockSyncRangeRecord>,
+}
+
+fn sync_ranges_enabled() -> bool {
+    std::env::var("BLEEP_ENABLE_SYNC_RANGES")
+        .ok()
+        .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+}
+
+fn request_canonical_range(p2p: &P2PNode, from_height: u64, to_height: u64) -> Result<(), String> {
+    let payload = serde_json::to_vec(&BlockSyncRangeRequest {
+        from_height,
+        to_height,
+    })
+    .map_err(|error| format!("Block sync range request serialization failed: {error}"))?;
+    p2p.broadcast(
+        MessageType::Custom(BLOCK_SYNC_REQUEST_V3_TYPE.to_string()),
+        payload,
+    );
+    Ok(())
 }
 
 fn request_canonical_block(p2p: &P2PNode, height: u64) -> Result<(), String> {
@@ -173,7 +214,15 @@ fn buffer_pending_block_gossip(
     if pending.contains_key(&key) {
         return true;
     }
-    if pending.len() >= MAX_PENDING_BLOCK_GOSSIP {
+    let max_pending = if std::env::var("BLEEP_ENABLE_SYNC_RANGES")
+        .ok()
+        .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+    {
+        256
+    } else {
+        DEFAULT_PENDING_BLOCK_GOSSIP
+    };
+    if pending.len() >= max_pending {
         return false;
     }
     pending.insert(key, PendingBlockGossip { peer_id, message });
@@ -254,9 +303,8 @@ struct CommittedBlockEffects {
     blocks_per_epoch: u64,
 }
 
-fn critical_storage_failure(context: &str, error: impl std::fmt::Display) -> ! {
-    tracing::error!(target: "bleep::critical", "CRITICAL: {context}: {error}");
-    std::process::exit(1);
+fn critical_storage_failure(context: &str, error: impl std::fmt::Display) {
+    tracing::error!(target: "bleep::critical", "CRITICAL_STORAGE: {context}: {error}");
 }
 
 fn disk_usage_percent(free_bytes: u64, total_bytes: u64) -> u64 {
@@ -652,21 +700,11 @@ impl TxPoolSigCache {
 
 impl MempoolSigCache for TxPoolSigCache {
     fn get_sig(&self, sig_hash: &[u8; 32]) -> Option<Vec<u8>> {
-        self.transactions().into_iter().find_map(|tx| {
-            let candidate = bleep_sig_availability::hash_sig(&tx.signature);
-            (candidate == *sig_hash).then_some(tx.signature)
-        })
+        self.tx_pool.get_sig(sig_hash)
     }
 
     fn get_signer_pk(&self, sig_hash: &[u8; 32]) -> Option<Vec<u8>> {
-        self.transactions().into_iter().find_map(|tx| {
-            let candidate = bleep_sig_availability::hash_sig(&tx.signature);
-            if candidate == *sig_hash {
-                Some(tx.signature[..64].to_vec())
-            } else {
-                None
-            }
-        })
+        self.tx_pool.get_signer_pk(sig_hash)
     }
 }
 
@@ -769,7 +807,7 @@ mod pending_block_gossip_tests {
     #[test]
     fn pending_block_buffer_is_bounded_and_prunes_canonical_entries() {
         let mut pending = HashMap::new();
-        for index in 1..=MAX_PENDING_BLOCK_GOSSIP as u64 {
+        for index in 1..=DEFAULT_PENDING_BLOCK_GOSSIP as u64 {
             let (peer_id, message, block) = block_message(index);
             assert!(buffer_pending_block_gossip(
                 &mut pending,
@@ -787,10 +825,10 @@ mod pending_block_gossip_tests {
         ));
 
         assert!(collect_ready_pending_blocks(&mut pending, 0, |_, _| false).is_empty());
-        assert_eq!(pending.len(), MAX_PENDING_BLOCK_GOSSIP);
+        assert_eq!(pending.len(), DEFAULT_PENDING_BLOCK_GOSSIP);
         assert!(collect_ready_pending_blocks(
             &mut pending,
-            MAX_PENDING_BLOCK_GOSSIP as u64,
+            DEFAULT_PENDING_BLOCK_GOSSIP as u64,
             |_, _| { false }
         )
         .is_empty());
@@ -2437,6 +2475,24 @@ async fn run() -> Result<(), Box<dyn Error>> {
         p2p_config.bootstrap_peers.len()
     );
     let (p2p_node, p2p_handle) = P2PNode::start(p2p_config).await?;
+    if std::env::var("BLEEP_P2P_IDENTITY_FROM_VALIDATOR")
+        .ok()
+        .is_none_or(|value| {
+            value == "1" || value.eq_ignore_ascii_case("true") || value.eq_ignore_ascii_case("on")
+        })
+    {
+        let mut registry = validator_registry.lock();
+        if let Some(validator) = registry.get_mut(&local_validator_id) {
+            validator.p2p_node_id = Some(p2p_node.node_id.to_string());
+        }
+        drop(registry);
+        if let Err(error) = persist_validator_registry(&state, &validator_registry) {
+            warn!(
+                "Failed persisting validator P2P identity binding: {}",
+                error
+            );
+        }
+    }
     info!(
         "  ✅ P2P node {} | peers: {}",
         p2p_node.node_id,
@@ -2793,6 +2849,15 @@ async fn run() -> Result<(), Box<dyn Error>> {
     ));
 
     let mempool = Arc::clone(&tx_pool);
+    let replay_window_secs = std::env::var("BLEEP_TX_REPLAY_WINDOW_SECS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(14_400);
+    let pool_ttl_secs = std::env::var("BLEEP_MEMPOOL_TTL_SECS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(replay_window_secs.saturating_add(900))
+        .max(replay_window_secs.saturating_add(900));
     scheduler.registry.register(RegisteredTask::interval(
         "mempool_prune",
         TaskKind::Maintenance,
@@ -2802,7 +2867,9 @@ async fn run() -> Result<(), Box<dyn Error>> {
         move |_| {
             let mempool = Arc::clone(&mempool);
             async move {
-                mempool.prune_expired(chrono::Duration::minutes(10)).await;
+                mempool
+                    .prune_expired(chrono::Duration::seconds(pool_ttl_secs as i64))
+                    .await;
                 Ok(())
             }
         },
@@ -2988,8 +3055,23 @@ async fn run() -> Result<(), Box<dyn Error>> {
                             })
                         {
                             let missing_height = local_height.saturating_add(1);
-                            if let Err(error) =
+                            let range_to = if sync_target_known {
+                                missing_height
+                                    .saturating_add(SYNC_MAX_BATCH)
+                                    .min(sync_target_height)
+                            } else {
+                                missing_height.saturating_add(SYNC_MAX_BATCH - 1)
+                            };
+                            let request_result = if sync_ranges_enabled() {
+                                request_canonical_range(
+                                    &inbound_p2p_node,
+                                    missing_height,
+                                    range_to.max(missing_height),
+                                )
+                            } else {
                                 request_canonical_block(&inbound_p2p_node, missing_height)
+                            };
+                            if let Err(error) = request_result
                             {
                                 warn!("[InboundBlockHandler] {error}");
                             } else {
@@ -3056,6 +3138,84 @@ async fn run() -> Result<(), Box<dyn Error>> {
 
                     if msg.message_type == MessageType::SigAvailability {
                         sal_bridge.handle_inbound_message(msg);
+                        continue;
+                    }
+
+                    if matches!(
+                        &msg.message_type,
+                        MessageType::Custom(name) if name == BLOCK_SYNC_REQUEST_V3_TYPE
+                    ) {
+                        let request: BlockSyncRangeRequest =
+                            match serde_json::from_slice(&msg.payload) {
+                                Ok(request) => request,
+                                Err(error) => {
+                                    warn!(
+                                    "[InboundBlockHandler] Invalid block sync range request: {}",
+                                    error
+                                );
+                                    continue;
+                                }
+                            };
+                        if request.from_height > request.to_height {
+                            continue;
+                        }
+                        let to_height = request
+                            .to_height
+                            .min(request.from_height.saturating_add(SYNC_MAX_BATCH - 1));
+                        let mut records = Vec::new();
+                        let mut response_bytes = 0usize;
+                        let tip_height = inbound_blockchain
+                            .read()
+                            .unwrap()
+                            .latest_block()
+                            .map(|block| block.index)
+                            .unwrap_or(0);
+                        for height in request.from_height..=to_height {
+                            let block = inbound_blockchain
+                                .read()
+                                .unwrap()
+                                .get_block_by_index(height);
+                            let Some(block) = block else {
+                                break;
+                            };
+                            let certificate = inbound_state
+                                .lock()
+                                .canonical_block_finality_certificate(height)
+                                .ok()
+                                .flatten()
+                                .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+                            let record = BlockSyncRangeRecord { block, certificate };
+                            let encoded_size =
+                                bincode::serde::encode_to_vec(&record, bincode::config::standard())
+                                    .map(|bytes| bytes.len())
+                                    .unwrap_or(usize::MAX);
+                            if !records.is_empty()
+                                && response_bytes.saturating_add(encoded_size)
+                                    > SYNC_MAX_RESPONSE_BYTES
+                            {
+                                break;
+                            }
+                            response_bytes = response_bytes.saturating_add(encoded_size);
+                            records.push(record);
+                            if response_bytes >= SYNC_MAX_RESPONSE_BYTES {
+                                break;
+                            }
+                        }
+                        let response = BlockSyncRangeResponse {
+                            highest_known_height: tip_height,
+                            records,
+                        };
+                        if let Ok(payload) =
+                            bincode::serde::encode_to_vec(&response, bincode::config::standard())
+                        {
+                            let _ = inbound_p2p_node
+                                .send_to_peer(
+                                    &peer_id,
+                                    MessageType::Custom(BLOCK_SYNC_RESPONSE_V3_TYPE.to_string()),
+                                    payload,
+                                )
+                                .await;
+                        }
                         continue;
                     }
 
@@ -3148,6 +3308,104 @@ async fn run() -> Result<(), Box<dyn Error>> {
                             warn!(
                                 "[InboundBlockHandler] Failed sending block sync response to {peer_id}: {error}"
                             );
+                        }
+                        continue;
+                    }
+
+                    if matches!(
+                        &msg.message_type,
+                        MessageType::Custom(name) if name == BLOCK_SYNC_RESPONSE_V3_TYPE
+                    ) {
+                        let response: BlockSyncRangeResponse =
+                            match bincode::serde::decode_from_slice(
+                                &msg.payload,
+                                bincode::config::standard(),
+                            ) {
+                                Ok((response, consumed)) if consumed == msg.payload.len() => {
+                                    response
+                                }
+                                Ok(_) => {
+                                    warn!("[InboundBlockHandler] Block sync range response has trailing bytes");
+                                    continue;
+                                }
+                                Err(error) => {
+                                    warn!("[InboundBlockHandler] Invalid block sync range response: {}", error);
+                                    continue;
+                                }
+                            };
+                        let local_height = inbound_blockchain
+                            .read()
+                            .unwrap()
+                            .latest_block()
+                            .map(|block| block.index)
+                            .unwrap_or(0);
+                        sync_target_height = sync_target_height.max(response.highest_known_height);
+                        sync_target_known = true;
+                        let committee_snapshot = {
+                            let registry = inbound_validators.lock();
+                            pbft_committee_snapshot(&registry.get_active_validators())
+                        };
+                        let (committee_keys, committee_stakes) = match committee_snapshot {
+                            Ok(committee) => committee,
+                            Err(error) => {
+                                warn!(
+                                    "[InboundBlockHandler] Invalid committee during range sync: {}",
+                                    error
+                                );
+                                continue;
+                            }
+                        };
+                        if !inbound_pbft_finality
+                            .matches_committee_with_stakes(&committee_keys, &committee_stakes)
+                        {
+                            if inbound_pbft_finality
+                                .sync_committee_with_stakes(
+                                    committee_keys.clone(),
+                                    committee_stakes.clone(),
+                                )
+                                .is_err()
+                            {
+                                continue;
+                            }
+                        }
+                        for record in response.records {
+                            let block = record.block;
+                            if block.index <= local_height
+                                || block.chain_id != inbound_chain_id
+                                || block
+                                    .transactions
+                                    .iter()
+                                    .any(|tx| tx.chain_id != inbound_chain_id)
+                            {
+                                continue;
+                            }
+                            if let Some(certificate) = record.certificate {
+                                if inbound_pbft_finality
+                                    .accept_weighted_finality_certificate(
+                                        &block,
+                                        certificate,
+                                        &committee_keys,
+                                        &committee_stakes,
+                                    )
+                                    .is_ok()
+                                {
+                                    if let Ok(payload) = bincode::serde::encode_to_vec(
+                                        &block,
+                                        bincode::config::standard(),
+                                    ) {
+                                        ready_blocks.push_back((
+                                            peer_id.clone(),
+                                            {
+                                                let mut ranged_msg = msg.clone();
+                                                ranged_msg.message_type = MessageType::Block;
+                                                ranged_msg.payload = payload;
+                                                ranged_msg
+                                            },
+                                            None,
+                                        ));
+                                    }
+                                }
+                            }
                         }
                         continue;
                     }

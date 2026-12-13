@@ -1,6 +1,8 @@
 name: Benchmarks
 
 on:
+  schedule:
+    - cron: "0 4 * * *"
   push:
     branches: ["main"]
   pull_request:
@@ -43,6 +45,9 @@ jobs:
             target/
           key: ${{ runner.os }}-bench-${{ hashFiles('**/Cargo.lock') }}
 
+      - name: Record benchmark host and baseline metadata
+        run: bash tools/bench/collect-host-info.sh host-info.txt
+
       - name: Run Criterion benchmarks
         run: |
           cargo bench --locked --workspace --no-fail-fast 2>&1 | tee bench-results.txt || true
@@ -52,6 +57,7 @@ jobs:
         with:
           name: criterion-benchmarks
           path: |
+            host-info.txt
             bench-results.txt
             target/criterion/
           retention-days: 30

@@ -401,8 +401,8 @@ impl BlockProducer {
 
     fn report_production_error(error: String) {
         if error.starts_with("CRITICAL_STORAGE:") {
-            error!(target: "bleep::critical", "CRITICAL: {}", error);
-            std::process::exit(1);
+            error!(target: "bleep::critical", "CRITICAL_STORAGE: {}", error);
+            return;
         }
         error!("[BlockProducer] {}", error);
     }
@@ -539,9 +539,52 @@ impl BlockProducer {
                     "Live PBFT committee does not match the active validator registry".into(),
                 );
             }
-            let selected = PoSConsensusEngine::select_proposer(
+            let view_change_enabled = std::env::var("BLEEP_ENABLE_VIEW_CHANGE")
+                .ok()
+                .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+            let round = if view_change_enabled {
+                self.pbft_finality
+                    .as_ref()
+                    .map_or(0, |finality| finality.certified_view())
+            } else {
+                0
+            };
+            let view_proposer_validators = if view_change_enabled {
+                if let Some(p2p) = self.p2p.as_ref() {
+                    let live_peer_ids: std::collections::HashSet<String> = p2p
+                        .live_healthy_peer_ids(std::time::Duration::from_secs(10))
+                        .into_iter()
+                        .map(|id| id.to_string())
+                        .collect();
+                    if !live_peer_ids.is_empty() {
+                        active_validators
+                            .iter()
+                            .filter(|validator| {
+                                active_identities
+                                    .iter()
+                                    .find(|identity| identity.id == validator.id)
+                                    .is_some_and(|identity| {
+                                        identity
+                                            .p2p_node_id
+                                            .as_ref()
+                                            .is_some_and(|node_id| live_peer_ids.contains(node_id))
+                                    })
+                            })
+                            .cloned()
+                            .collect::<Vec<_>>()
+                    } else {
+                        active_validators.clone()
+                    }
+                } else {
+                    active_validators.clone()
+                }
+            } else {
+                active_validators.clone()
+            };
+            let selected = PoSConsensusEngine::select_proposer_for_round(
                 next_height,
-                &active_validators,
+                round,
+                &view_proposer_validators,
                 &previous_randomness,
             )
             .map_err(|e| format!("Proposer selection failed at height {next_height}: {e}"))?;
@@ -551,6 +594,38 @@ impl BlockProducer {
                     *last_logged = Some(next_height);
                     self.slot_skips_total
                         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if view_change_enabled {
+                        if let Some(finality) = self.pbft_finality.as_ref() {
+                            let live_validator_ids = active_identities
+                                .iter()
+                                .filter(|identity| {
+                                    identity.p2p_node_id.as_ref().is_some_and(|node_id| {
+                                        self.p2p.as_ref().is_some_and(|p2p| {
+                                            p2p.live_healthy_peer_ids(
+                                                std::time::Duration::from_secs(10),
+                                            )
+                                            .iter()
+                                            .any(|live| live.to_string() == *node_id)
+                                        })
+                                    })
+                                })
+                                .map(|identity| identity.id.clone())
+                                .collect::<Vec<_>>();
+                            let next_round = round.saturating_add(1).min(64);
+                            if round < 64 {
+                                let _ = finality.broadcast_view_change(
+                                    next_height,
+                                    next_round,
+                                    live_validator_ids,
+                                );
+                            } else {
+                                error!(
+                                    height = next_height,
+                                    "PBFT view-change rounds exhausted at 64"
+                                );
+                            }
+                        }
+                    }
                     warn!(
                         height = next_height,
                         selected_proposer = %selected,

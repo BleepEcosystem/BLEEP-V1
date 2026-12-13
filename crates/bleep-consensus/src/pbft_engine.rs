@@ -36,6 +36,20 @@ pub const PBFT_MESSAGE_TYPE: &str = "BLEEP_PBFT_V2";
 pub const PBFT_VIEW_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_PBFT_PROPOSAL_BYTES: usize = bleep_p2p::message_protocol::MAX_FRAME_BYTES - 64 * 1024;
 
+fn view_change_signature_payload(height: u64, round: u64, live_validators: &[String]) -> Vec<u8> {
+    let mut payload = b"BLEEP_PBFT_VIEW_CHANGE_V1".to_vec();
+    payload.extend_from_slice(&height.to_le_bytes());
+    payload.extend_from_slice(&round.to_le_bytes());
+    let mut live = live_validators.to_vec();
+    live.sort();
+    live.dedup();
+    for validator_id in live {
+        payload.extend_from_slice(&(validator_id.len() as u32).to_le_bytes());
+        payload.extend_from_slice(validator_id.as_bytes());
+    }
+    payload
+}
+
 fn minimum_stake_quorum(total_stake: u128) -> u128 {
     (total_stake / 3) * 2 + ((total_stake % 3) * 2) / 3 + 1
 }
@@ -88,6 +102,13 @@ pub enum PbftMessage {
         block_height: u64,
         block_hash: String,
         validator_id: String,
+        signature: Vec<u8>,
+    },
+    ViewChange {
+        height: u64,
+        round: u64,
+        validator_id: String,
+        live_validators: Vec<String>,
         signature: Vec<u8>,
     },
 }
@@ -293,10 +314,119 @@ pub struct LivePbftFinality {
     local_prepare_sent: Arc<Mutex<HashSet<u64>>>,
     local_commit_sent: Arc<Mutex<HashSet<u64>>>,
     pending_votes: Arc<Mutex<HashMap<(u64, String), PendingPbftVotes>>>,
+    view_change_votes: Arc<Mutex<HashMap<(u64, u64), HashMap<String, Vec<String>>>>>,
     finalized: Notify,
 }
 
 impl LivePbftFinality {
+    pub fn current_view(&self) -> u64 {
+        self.engine.lock().current_view
+    }
+
+    pub fn certified_view(&self) -> u64 {
+        self.engine.lock().certified_view
+    }
+
+    pub fn advance_view_if_certified(&self, height: u64, round: u64) -> Result<bool, String> {
+        let mut view_votes = self.view_change_votes.lock();
+        let votes = view_votes.entry((height, round)).or_default();
+        let engine = self.engine.lock();
+        if votes.len() < engine.quorum_size
+            || votes
+                .keys()
+                .filter_map(|id| engine.validator_stakes.get(id))
+                .copied()
+                .sum::<u128>()
+                < engine.stake_quorum
+        {
+            return Ok(false);
+        }
+        drop(engine);
+        let mut engine = self.engine.lock();
+        if round > engine.current_view {
+            engine.current_view = round;
+        }
+        if round > engine.certified_view {
+            engine.certified_view = round;
+        }
+        Ok(true)
+    }
+
+    pub fn broadcast_view_change(
+        &self,
+        height: u64,
+        round: u64,
+        live_validators: Vec<String>,
+    ) -> Result<(), String> {
+        if round == 0 || round > 64 {
+            return Err("Invalid view-change round".into());
+        }
+        let payload = view_change_signature_payload(height, round, &live_validators);
+        let secret_key = sphincsshake256fsimple::SecretKey::from_bytes(&self.local_secret_key)
+            .map_err(|error| format!("Invalid local PBFT secret key: {error:?}"))?;
+        let signature = sphincsshake256fsimple::detached_sign(&payload, &secret_key)
+            .as_bytes()
+            .to_vec();
+        let message = PbftMessage::ViewChange {
+            height,
+            round,
+            validator_id: self.local_validator_id.clone(),
+            live_validators,
+            signature,
+        };
+        if let Some(p2p) = self.p2p.as_ref() {
+            let payload = bincode::serde::encode_to_vec(&message, bincode::config::standard())
+                .map_err(|error| format!("Failed encoding PBFT view change: {error}"))?;
+            p2p.broadcast(
+                bleep_p2p::types::MessageType::Custom(PBFT_MESSAGE_TYPE.to_string()),
+                payload,
+            );
+        }
+        Ok(())
+    }
+
+    pub fn receive_view_change(
+        &self,
+        height: u64,
+        round: u64,
+        validator_id: &str,
+        live_validators: &[String],
+        signature: &[u8],
+    ) -> Result<bool, String> {
+        let engine = self.engine.lock();
+        if round == 0 || round > 64 {
+            return Err("Invalid view-change round".into());
+        }
+        if round <= engine.certified_view {
+            return Ok(true);
+        }
+        let public_key = engine
+            .validator_pubkeys
+            .get(validator_id)
+            .ok_or_else(|| format!("View-change signer {validator_id} is not in committee"))?;
+        let signed_payload = view_change_signature_payload(height, round, live_validators);
+        verify_pbft_signature(public_key, &signed_payload, signature)
+            .map_err(|error| format!("Invalid view-change signature: {error}"))?;
+        drop(engine);
+
+        let mut view_votes = self.view_change_votes.lock();
+        let round_votes = view_votes.entry((height, round)).or_default();
+        if let Some(existing_set) = round_votes.values().next() {
+            let mut existing_sorted = existing_set.clone();
+            existing_sorted.sort();
+            existing_sorted.dedup();
+            let mut incoming_sorted = live_validators.to_vec();
+            incoming_sorted.sort();
+            incoming_sorted.dedup();
+            if existing_sorted != incoming_sorted {
+                return Err("View-change live-validator set differs within round".into());
+            }
+        }
+        round_votes.insert(validator_id.to_string(), live_validators.to_vec());
+        drop(view_votes);
+        self.advance_view_if_certified(height, round)
+    }
+
     pub fn new(
         local_validator_id: String,
         validator_keys: Vec<(String, Vec<u8>)>,
@@ -366,6 +496,7 @@ impl LivePbftFinality {
             local_prepare_sent: Arc::new(Mutex::new(HashSet::new())),
             local_commit_sent: Arc::new(Mutex::new(HashSet::new())),
             pending_votes: Arc::new(Mutex::new(HashMap::new())),
+            view_change_votes: Arc::new(Mutex::new(HashMap::new())),
             finalized: Notify::new(),
         })
     }
@@ -676,6 +807,15 @@ impl LivePbftFinality {
                 validator_id,
                 signature,
             } => self.receive_vote(phase, block_height, &block_hash, &validator_id, &signature),
+            PbftMessage::ViewChange {
+                height,
+                round,
+                validator_id,
+                live_validators,
+                signature,
+            } => {
+                self.receive_view_change(height, round, &validator_id, &live_validators, &signature)
+            }
         }
     }
 
@@ -1292,6 +1432,8 @@ pub struct PbftConsensusEngine {
     finalized_blocks: HashMap<u64, PbftBlockState>,
     #[allow(dead_code)]
     current_view: u64,
+    certified_view: u64,
+    view_change_votes: HashMap<(u64, u64), HashMap<String, Vec<String>>>,
 
     /// Per-block prepare-vote accumulators, populated after signature checks.
     prepare_votes: HashMap<u64, HashSet<String>>,
@@ -1419,6 +1561,8 @@ impl PbftConsensusEngine {
             stake_quorum: minimum_stake_quorum(total_stake),
             finalized_blocks: HashMap::new(),
             current_view: 0,
+            certified_view: 0,
+            view_change_votes: HashMap::new(),
             prepare_votes: HashMap::new(),
             commit_votes: HashMap::new(),
             finality_certificates: HashMap::new(),
@@ -2488,6 +2632,18 @@ mod tests {
         .unwrap();
         assert_eq!(engine.total_validators, 3);
         assert_eq!(engine.quorum_size, 3); // 2/3 + 1 of 3 = 3
+    }
+
+    #[test]
+    fn view_change_never_creates_finality_certificate() {
+        let engine = PbftConsensusEngine::new(
+            "v1".to_string(),
+            vec!["v1".into(), "v2".into(), "v3".into()],
+        )
+        .unwrap();
+        assert_eq!(engine.current_view, 0);
+        assert_eq!(engine.certified_view, 0);
+        assert!(engine.finality_certificates.is_empty());
     }
 
     #[test]

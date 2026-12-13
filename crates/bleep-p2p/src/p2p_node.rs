@@ -370,6 +370,10 @@ impl P2PNode {
         self.peer_manager.healthy_peers().len()
     }
 
+    pub fn live_healthy_peer_ids(&self, max_age: std::time::Duration) -> Vec<NodeId> {
+        self.peer_manager.live_healthy_peer_ids(max_age)
+    }
+
     pub fn live_healthy_peer_count(&self, max_age: std::time::Duration) -> usize {
         self.peer_manager.live_healthy_peer_count(max_age)
     }

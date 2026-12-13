@@ -364,6 +364,19 @@ impl PeerManager {
             .collect()
     }
 
+    pub fn live_healthy_peer_ids(&self, max_age: Duration) -> Vec<NodeId> {
+        let now = unix_now();
+        self.peers
+            .iter()
+            .filter_map(|entry| {
+                let peer = entry.value();
+                (peer.status == PeerStatus::Healthy
+                    && now.saturating_sub(peer.last_seen) <= max_age.as_secs())
+                .then(|| peer.id.clone())
+            })
+            .collect()
+    }
+
     pub fn live_healthy_peer_count(&self, max_age: Duration) -> usize {
         let now = unix_now();
         self.peers

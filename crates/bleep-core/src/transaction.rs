@@ -132,17 +132,33 @@ pub(crate) fn configured_pool_limits(
     requested_entries: usize,
     requested_bytes: usize,
 ) -> (usize, usize) {
-    let max_entries = configured_pool_limit(
-        "BLEEP_MEMPOOL_MAX_ENTRIES",
-        requested_entries.min(MAX_POOL_ENTRIES),
-        MAX_CONFIGURED_POOL_ENTRIES,
-    );
+    let host_ram_bytes = host_ram_bytes().unwrap_or(MAX_POOL_BYTES as u64) as usize;
+    let host_aware_bytes = (MAX_POOL_BYTES).min(host_ram_bytes / 20).max(1);
+    let base_entries = requested_entries.min(MAX_POOL_ENTRIES);
+    let base_bytes = requested_bytes.min(MAX_POOL_BYTES).min(host_aware_bytes);
+
+    let max_entries =
+        configured_pool_limit("BLEEP_MEMPOOL_MAX_ENTRIES", base_entries, MAX_POOL_ENTRIES);
     let max_bytes = configured_pool_limit(
         "BLEEP_MEMPOOL_MAX_BYTES",
-        requested_bytes.min(MAX_POOL_BYTES),
-        MAX_CONFIGURED_POOL_BYTES,
+        base_bytes,
+        host_aware_bytes.max(base_bytes),
     );
     (max_entries, max_bytes)
+}
+
+fn host_ram_bytes() -> Option<u64> {
+    std::fs::read_to_string("/proc/meminfo")
+        .ok()?
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            if name != "MemTotal" {
+                return None;
+            }
+            let kb = value.split_whitespace().next()?.parse::<u64>().ok()?;
+            Some(kb.saturating_mul(1024))
+        })
 }
 
 fn configured_pool_limit(name: &str, requested: usize, ceiling: usize) -> usize {
