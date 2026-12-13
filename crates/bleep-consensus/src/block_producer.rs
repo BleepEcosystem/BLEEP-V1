@@ -78,12 +78,12 @@ pub type CommittedBlockHandler = Arc<dyn Fn(FinalizedBlock, u128) + Send + Sync>
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 // Keep the full-signature proposal below the P2P frame budget after binary encoding.
-pub const MAX_TXS_PER_BLOCK: usize = 24;
+pub const MAX_TXS_PER_BLOCK: usize = 27;
 const PROPOSAL_FRAME_OVERHEAD_RESERVE_BYTES: usize = 320 * 1024;
 const MAX_PROPOSAL_TRANSACTION_BYTES: usize =
     MAX_PBFT_PROPOSAL_BYTES - PROPOSAL_FRAME_OVERHEAD_RESERVE_BYTES;
 const _: () = assert!(MAX_TXS_PER_BLOCK * MAX_TRANSACTION_BYTES <= MAX_PROPOSAL_TRANSACTION_BYTES);
-pub const BLOCK_INTERVAL_MS: u64 = 3_000;
+pub const BLOCK_INTERVAL_MS: u64 = 1_000;
 const INITIAL_BLOCK_DELAY_MS: u64 = 10_000;
 const BLOCKS_PER_EPOCH: u64 = 1_000;
 const PROTOCOL_VERSION: u32 = bleep_core::block::CURRENT_PROTOCOL_VERSION;
@@ -131,7 +131,7 @@ pub struct ProducerConfig {
 impl Default for ProducerConfig {
     fn default() -> Self {
         Self {
-            block_interval_secs: 3,
+            block_interval_secs: 1,
             max_txs_per_block: MAX_TXS_PER_BLOCK,
             chain_id: bleep_crypto::DEFAULT_CHAIN_ID.to_string(),
             validator_id: "genesis-validator".to_string(),
@@ -450,7 +450,7 @@ impl BlockProducer {
                 bounded_count
             );
         }
-        let tx_count = pending.len();
+        let mut tx_count = pending.len();
 
         // ── 2: Read chain tip ─────────────────────────────────────────────────
         let (next_height, prev_hash) = {
@@ -521,15 +521,20 @@ impl BlockProducer {
                 .iter()
                 .map(|(_, public_key)| public_key.clone())
                 .collect::<Vec<_>>();
+            let committee_stakes: Vec<(String, u128)> = active_identities
+                .iter()
+                .map(|validator| (validator.id.clone(), validator.effective_stake()))
+                .collect();
             let Some(finality) = self.pbft_finality.as_ref() else {
                 return Err(
                     "Live PBFT committee does not match the active validator registry".into(),
                 );
             };
-            if !finality.matches_committee(&committee_keys) {
-                finality.sync_committee(committee_keys.clone())?;
+            if !finality.matches_committee_with_stakes(&committee_keys, &committee_stakes) {
+                finality
+                    .sync_committee_with_stakes(committee_keys.clone(), committee_stakes.clone())?;
             }
-            if !finality.matches_committee(&committee_keys) {
+            if !finality.matches_committee_with_stakes(&committee_keys, &committee_stakes) {
                 return Err(
                     "Live PBFT committee does not match the active validator registry".into(),
                 );
@@ -574,6 +579,46 @@ impl BlockProducer {
             return Err("Epoch validator set is unavailable; refusing to produce a block".into());
         };
 
+        let finality = self
+            .pbft_finality
+            .as_ref()
+            .ok_or_else(|| "PBFT finality is unavailable; refusing to commit".to_string())?;
+        let locked_proposal = if finality.has_prepare_lock(next_height) {
+            let block = finality.prepared_proposal(next_height).ok_or_else(|| {
+                format!(
+                    "PBFT prepare lock at height {next_height} has no recoverable proposal payload"
+                )
+            })?;
+            if block
+                .validator_signature
+                .get(..self.config.validator_pk.len())
+                != Some(self.config.validator_pk.as_slice())
+            {
+                return Err(format!(
+                    "PBFT prepare lock at height {next_height} is not this validator's proposal"
+                ));
+            }
+            pending = block
+                .transactions
+                .iter()
+                .map(|tx| ZKTransaction {
+                    version: tx.version,
+                    chain_id: tx.chain_id.clone(),
+                    sender: tx.sender.clone(),
+                    receiver: tx.receiver.clone(),
+                    amount: tx.amount,
+                    fee: tx.fee,
+                    timestamp: tx.timestamp,
+                    nonce: tx.nonce,
+                    signature: tx.signature.clone(),
+                })
+                .collect();
+            tx_count = pending.len();
+            Some(block)
+        } else {
+            None
+        };
+
         // ── 3: Epoch ──────────────────────────────────────────────────────────
         let epoch_id = next_height / self.blocks_per_epoch;
 
@@ -586,6 +631,10 @@ impl BlockProducer {
         // Phase B (with lock): apply accepted balance changes to StateManager.
         let mut vm_results: Vec<(usize, u64, bool)> = Vec::with_capacity(tx_count);
         // (pending_index, gas, vm_accepted)
+
+        let mut normal_batch: Vec<(usize, Intent)> = Vec::new();
+        let mut batch_accounts: std::collections::HashSet<[u8; 32]> =
+            std::collections::HashSet::new();
 
         for (idx, zt) in pending.iter().enumerate() {
             let block_tx = Transaction {
@@ -633,23 +682,52 @@ impl BlockProducer {
                 BLEEP_CHAIN_ID,
             );
 
-            // Single VM call — collect gas and accepted status together.
-            let (gas, accepted) = match self.executor.execute(&intent).await {
-                Ok(o) => {
-                    let gas = o.bleep_gas;
-                    let accepted = o.success();
-                    (gas, accepted)
+            if batch_accounts.contains(&from_bytes) || batch_accounts.contains(&to_bytes) {
+                let batch_results = futures::future::join_all(normal_batch.iter().map(
+                    |(batch_idx, batch_intent)| async move {
+                        (*batch_idx, self.executor.execute(batch_intent).await)
+                    },
+                ))
+                .await;
+                for (batch_idx, outcome) in batch_results {
+                    match outcome {
+                        Ok(outcome) => {
+                            vm_results.push((batch_idx, outcome.bleep_gas, outcome.success()))
+                        }
+                        Err(error) => {
+                            warn!("[BlockProducer] VM error tx {}: {:?}", batch_idx, error);
+                            vm_results.push((batch_idx, 0, false));
+                        }
+                    }
                 }
-                Err(e) => {
-                    warn!(
-                        "[BlockProducer] VM error tx {}→{}: {:?}",
-                        zt.sender, zt.receiver, e
-                    );
-                    (0, false)
-                }
-            };
-            vm_results.push((idx, gas, accepted));
+                normal_batch.clear();
+                batch_accounts.clear();
+            }
+            batch_accounts.insert(from_bytes);
+            batch_accounts.insert(to_bytes);
+            normal_batch.push((idx, intent));
         }
+
+        if !normal_batch.is_empty() {
+            let batch_results = futures::future::join_all(normal_batch.iter().map(
+                |(batch_idx, batch_intent)| async move {
+                    (*batch_idx, self.executor.execute(batch_intent).await)
+                },
+            ))
+            .await;
+            for (batch_idx, outcome) in batch_results {
+                match outcome {
+                    Ok(outcome) => {
+                        vm_results.push((batch_idx, outcome.bleep_gas, outcome.success()))
+                    }
+                    Err(error) => {
+                        warn!("[BlockProducer] VM error tx {}: {:?}", batch_idx, error);
+                        vm_results.push((batch_idx, 0, false));
+                    }
+                }
+            }
+        }
+        vm_results.sort_by_key(|(idx, _, _)| *idx);
 
         // Phase B: acquire state lock (sync), apply accepted txs
         let mut block_txs: Vec<Transaction> = Vec::with_capacity(tx_count);
@@ -781,12 +859,23 @@ impl BlockProducer {
             }
         }
 
+        if locked_proposal.is_some() && block_txs.len() != pending.len() {
+            return Err(format!(
+                "Prepared PBFT proposal at height {next_height} no longer validates against canonical state"
+            ));
+        }
+
         // Remove all failed transactions from pool to prevent recurring failures
         for failed_tx_id in &failed_tx_ids {
             self.tx_pool.remove_confirmed(failed_tx_id).await;
         }
 
         if should_skip_block(pending.len(), block_txs.len()) {
+            if locked_proposal.is_some() {
+                return Err(format!(
+                    "Prepared PBFT proposal at height {next_height} contains no valid transactions"
+                ));
+            }
             info!(
                 "[BlockProducer] All pending transactions failed; no block produced at height {}",
                 next_height
@@ -798,19 +887,6 @@ impl BlockProducer {
         let state_root = self.state.lock().state_root();
 
         // ── 6: Build block ────────────────────────────────────────────────────
-        let mut block = Block::with_consensus_and_sharding(
-            next_height,
-            block_txs.clone(),
-            prev_hash,
-            epoch_id,
-            ConsensusMode::PosNormal,
-            self.config.protocol_version,
-            hex::encode(&state_root[..16]), // shard_registry_root = first 16 bytes of state root
-            0,                              // shard_id: main chain
-            hex::encode(state_root),        // shard_state_root = full state root
-        );
-        block.chain_id = self.config.chain_id.clone();
-
         // ── 7a: Compute sig_commitment_root from raw signatures ───────────────
         // Must happen BEFORE signing so the commitment is bound into the
         // SPHINCS+ block signature (via compute_hash) and the STARK proof.
@@ -821,46 +897,87 @@ impl BlockProducer {
         } else {
             bleep_sig_availability::compute_sig_commitment(&raw_sigs)
         };
-        block.sig_commitment_root = sal_commitment_root;
+        let (block, prove_time_ms) = if let Some(prepared) = locked_proposal {
+            let encoded_saved =
+                bincode::serde::encode_to_vec(&prepared.transactions, bincode::config::standard())
+                    .map_err(|error| {
+                        format!("Prepared block transaction encoding failed: {error}")
+                    })?;
+            let encoded_replayed =
+                bincode::serde::encode_to_vec(&block_txs, bincode::config::standard())
+                    .map_err(|error| format!("Replayed transaction encoding failed: {error}"))?;
+            if prepared.index != next_height
+                || prepared.previous_hash != prev_hash
+                || prepared.chain_id != self.config.chain_id
+                || prepared.protocol_version != self.config.protocol_version
+                || prepared.shard_state_root != hex::encode(state_root)
+                || prepared.sig_commitment_root != sal_commitment_root
+                || encoded_saved != encoded_replayed
+            {
+                return Err(format!(
+                    "Prepared PBFT proposal at height {next_height} does not match replayed canonical state"
+                ));
+            }
+            if !prepared.verify_zkp() {
+                return Err(format!(
+                    "Recovered PBFT proposal at height {next_height} has an invalid STARK proof"
+                ));
+            }
+            let local_vrf_public_key =
+                PoSConsensusEngine::derive_vrf_public_key(&self.config.validator_sk)?;
+            PoSConsensusEngine::verify_block_vrf(&prepared, &local_vrf_public_key).map_err(
+                |error| format!("Recovered block {next_height} VRF verification failed: {error}"),
+            )?;
+            (prepared, 0)
+        } else {
+            let mut block = Block::with_consensus_and_sharding(
+                next_height,
+                block_txs.clone(),
+                prev_hash,
+                epoch_id,
+                ConsensusMode::PosNormal,
+                self.config.protocol_version,
+                hex::encode(&state_root[..16]),
+                0,
+                hex::encode(state_root),
+            );
+            block.chain_id = self.config.chain_id.clone();
+            block.sig_commitment_root = sal_commitment_root;
 
-        let (vrf_output, vrf_proof) = PoSConsensusEngine::create_vrf_proof(
-            &self.config.validator_sk,
-            next_height,
-            &block.previous_hash,
-        )
-        .map_err(|error| format!("Block {next_height} VRF generation failed: {error}"))?;
-        block.zk_proof =
-            PoSConsensusEngine::encode_vrf_stark_envelope(&vrf_output, &vrf_proof, &[]);
-
-        // Every non-genesis block must carry a real SPHINCS+ signature.
-        block
-            .sign_block_with_pk(&self.config.validator_sk, &self.config.validator_pk)
-            .map_err(|e| format!("Block {} signing failed: {}", next_height, e))?;
-
-        // Every produced block, including empty blocks, must carry an extended
-        // STARK. There is no Fiat-Shamir or legacy proof downgrade path.
-        let (sal_proof_bytes, prove_time_ms) = Self::generate_extended_proof(
-            &block,
-            self.blocks_per_epoch,
-            &self.config.validator_pk,
-            &self.config.validator_sk,
-            sal_commitment_root,
-            &sal_sig_hashes,
-        )
-        .map_err(|e| format!("Block {} STARK generation failed: {}", next_height, e))?;
-        block.zk_proof = PoSConsensusEngine::encode_vrf_stark_envelope(
-            &vrf_output,
-            &vrf_proof,
-            &sal_proof_bytes,
-        );
-
-        if !block.verify_zkp() {
-            return Err(format!("Block {} STARK verification failed", next_height));
-        }
-        let local_vrf_public_key =
-            PoSConsensusEngine::derive_vrf_public_key(&self.config.validator_sk)?;
-        PoSConsensusEngine::verify_block_vrf(&block, &local_vrf_public_key)
-            .map_err(|error| format!("Block {next_height} VRF verification failed: {error}"))?;
+            let (vrf_output, vrf_proof) = PoSConsensusEngine::create_vrf_proof(
+                &self.config.validator_sk,
+                next_height,
+                &block.previous_hash,
+            )
+            .map_err(|error| format!("Block {next_height} VRF generation failed: {error}"))?;
+            block.zk_proof =
+                PoSConsensusEngine::encode_vrf_stark_envelope(&vrf_output, &vrf_proof, &[]);
+            block
+                .sign_block_with_pk(&self.config.validator_sk, &self.config.validator_pk)
+                .map_err(|e| format!("Block {} signing failed: {}", next_height, e))?;
+            let (sal_proof_bytes, prove_time_ms) = Self::generate_extended_proof(
+                &block,
+                self.blocks_per_epoch,
+                &self.config.validator_pk,
+                &self.config.validator_sk,
+                sal_commitment_root,
+                &sal_sig_hashes,
+            )
+            .map_err(|e| format!("Block {} STARK generation failed: {}", next_height, e))?;
+            block.zk_proof = PoSConsensusEngine::encode_vrf_stark_envelope(
+                &vrf_output,
+                &vrf_proof,
+                &sal_proof_bytes,
+            );
+            if !block.verify_zkp() {
+                return Err(format!("Block {} STARK verification failed", next_height));
+            }
+            let local_vrf_public_key =
+                PoSConsensusEngine::derive_vrf_public_key(&self.config.validator_sk)?;
+            PoSConsensusEngine::verify_block_vrf(&block, &local_vrf_public_key)
+                .map_err(|error| format!("Block {next_height} VRF verification failed: {error}"))?;
+            (block, prove_time_ms)
+        };
 
         // Prepare the authenticated gossip payload before committing state so
         // serialization failure cannot leave an unbroadcast committed block.
@@ -876,10 +993,6 @@ impl BlockProducer {
         }
 
         // ── 9: Authenticated PBFT prevote/prepare and precommit/commit ────────
-        let finality = self
-            .pbft_finality
-            .as_ref()
-            .ok_or_else(|| "PBFT finality is unavailable; refusing to commit".to_string())?;
         let block_hash = block.compute_hash();
         loop {
             if finality.is_finalized(next_height, &block_hash) {
@@ -1280,7 +1393,7 @@ mod real_transaction_benchmark {
     use bleep_crypto::tx_signer::{generate_tx_keypair, sign_tx_payload};
 
     #[tokio::test]
-    async fn admitted_transaction_is_executed_finalized_and_removed_from_mempool() {
+    async fn independent_transactions_match_sequential_state_reference() {
         let (sender_pk, sender_sk) = generate_tx_keypair();
         let sender = bleep_crypto::derive_account_address(&sender_pk);
         let receiver = "BLEEP1lifecycle-recipient";
@@ -1304,15 +1417,58 @@ mod real_transaction_benchmark {
             nonce: 0,
             signature,
         };
+        let (sender2_pk, sender2_sk) = generate_tx_keypair();
+        let sender2 = bleep_crypto::derive_account_address(&sender2_pk);
+        let receiver2 = "BLEEP1lifecycle-recipient-2";
+        let payload2 = bleep_crypto::tx_signer::tx_payload_v2(
+            chain_id, &sender2, receiver2, amount, fee, timestamp, 0,
+        );
+        let mut signature2 = sender2_pk;
+        signature2.extend(sign_tx_payload(&payload2, &sender2_sk).expect("sign transfer"));
+        let transaction2 = ZKTransaction {
+            version: 2,
+            chain_id: chain_id.to_string(),
+            sender: sender2.clone(),
+            receiver: receiver2.to_string(),
+            amount,
+            fee,
+            timestamp,
+            nonce: 0,
+            signature: signature2,
+        };
 
         let state = Arc::new(PLMutex::new(StateManager::new()));
         state
             .lock()
             .set_balance(&sender, 1_000)
             .expect("fund sender");
+        state
+            .lock()
+            .set_balance(&sender2, 1_000)
+            .expect("fund second sender");
         let tx_pool = TransactionPool::new_with_state(10, chain_id, Some(Arc::clone(&state)));
         assert!(tx_pool.add_transaction(transaction.clone()).await);
-        assert_eq!(tx_pool.pool_size().await, 1);
+        assert!(tx_pool.add_transaction(transaction2.clone()).await);
+        assert_eq!(tx_pool.pool_size().await, 2);
+        let checkpoint = state.lock().checkpoint();
+        let mut sequential_reference = StateManager::new();
+        sequential_reference.restore_checkpoint(checkpoint);
+        assert!(sequential_reference.apply_transfer_with_fee(
+            &sender,
+            receiver,
+            u128::from(amount),
+            u128::from(fee),
+            0,
+            timestamp,
+        ));
+        assert!(sequential_reference.apply_transfer_with_fee(
+            &sender2,
+            receiver2,
+            u128::from(amount),
+            u128::from(fee),
+            0,
+            timestamp,
+        ));
 
         let (validator_pk, validator_sk) = generate_tx_keypair();
         let validator_id = hex::encode(&validator_pk[..8]);
@@ -1361,7 +1517,7 @@ mod real_transaction_benchmark {
             .expect("produce and finalize block")
             .expect("single validator is selected as proposer");
         assert_eq!(finalized.height, 1);
-        assert_eq!(finalized.tx_count, 1);
+        assert_eq!(finalized.tx_count, 2);
         assert_eq!(tx_pool.pool_size().await, 0);
 
         let chain = blockchain.read().expect("read canonical chain");
@@ -1397,7 +1553,7 @@ mod real_transaction_benchmark {
             ),
             "conventional transaction authentication must reject a block with a valid STARK"
         );
-        assert_eq!(block.transactions.len(), 1);
+        assert_eq!(block.transactions.len(), 2);
         assert_eq!(
             hex::encode(block.transactions[0].tx_hash()),
             transaction.get_hash()
@@ -1407,6 +1563,11 @@ mod real_transaction_benchmark {
             block.shard_state_root,
             hex::encode(state.lock().state_root())
         );
+        assert_eq!(
+            block.shard_state_root,
+            hex::encode(sequential_reference.state_root()),
+            "parallel VM batches must preserve sequential state-root semantics"
+        );
         drop(chain);
 
         let state = state.lock();
@@ -1414,13 +1575,20 @@ mod real_transaction_benchmark {
         assert_eq!(state.get_nonce(&sender), 1);
         assert_eq!(state.get_balance(&sender), 899);
         assert_eq!(state.get_balance(receiver), u128::from(amount));
+        assert_eq!(state.get_nonce(&sender2), 1);
+        assert_eq!(state.get_balance(&sender2), 899);
+        assert_eq!(state.get_balance(receiver2), u128::from(amount));
         assert_eq!(
             state.get_balance("bleep:treasury:transaction-fees"),
-            u128::from(fee)
+            2 * u128::from(fee)
         );
         drop(state);
         assert!(
             !tx_pool.add_transaction(transaction).await,
+            "a finalized nonce cannot be replayed"
+        );
+        assert!(
+            !tx_pool.add_transaction(transaction2).await,
             "a finalized nonce cannot be replayed"
         );
     }

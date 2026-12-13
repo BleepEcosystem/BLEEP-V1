@@ -16,6 +16,16 @@ rejections or slow inclusion. `observed_tps` is included transactions divided
 by the full elapsed time from load dispatch through settlement (or the settle
 timeout), not merely the offered-load schedule; `measurement_duration_ms`
 records that denominator.
+Offline signing/preparation time is reported separately as
+`presign_duration_ms`; request response times and inclusion latencies remain per
+transaction. Inclusion is not a substitute for PBFT finality latency, which
+still requires node telemetry or an external finality observer.
+When `BLEEP_RPC` contains comma-separated endpoints, submissions are distributed
+round-robin. Nonce reads, height monitoring, and inclusion scans use one
+canonical observer selected by `BLEEP_TPS_OBSERVER_RPC` (defaults to the first
+`BLEEP_RPC` endpoint), rather than merging potentially divergent forks. The
+observer URL is recorded in each JSONL result and in the CSV summary; use a
+stable node whose view is authoritative for the run.
 
 The sender input must be a JSON array with at least 500 funded SPHINCS+ accounts:
 

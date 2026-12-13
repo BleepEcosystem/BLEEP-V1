@@ -5,7 +5,7 @@
 // 1. PBFT DOES NOT produce blocks independently
 // 2. PBFT finalizes blocks already produced by PoS
 // 3. PBFT cannot reorder finalized blocks
-// 4. PBFT requires 2/3 + 1 honest validators
+// 4. PBFT requires both a 2/3+1 validator-count quorum and >2/3 voting stake
 // 5. Finality is Byzantine-fault-tolerant once committed
 
 use crate::engine::{ConsensusEngine, ConsensusError};
@@ -20,9 +20,14 @@ use pqcrypto_sphincsplus::sphincsshake256fsimple;
 use pqcrypto_traits::sign::{DetachedSignature as _, PublicKey as _, SecretKey as _};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    fs::{self, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::sync::Notify;
 
 const PBFT_VOTE_DOMAIN: &[u8] = b"BLEEP:PBFT:VOTE:V1\0";
@@ -30,6 +35,10 @@ const PBFT_COMMITTEE_DOMAIN: &[u8] = b"BLEEP:PBFT:COMMITTEE:V1\0";
 pub const PBFT_MESSAGE_TYPE: &str = "BLEEP_PBFT_V2";
 pub const PBFT_VIEW_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_PBFT_PROPOSAL_BYTES: usize = bleep_p2p::message_protocol::MAX_FRAME_BYTES - 64 * 1024;
+
+fn minimum_stake_quorum(total_stake: u128) -> u128 {
+    (total_stake / 3) * 2 + ((total_stake % 3) * 2) / 3 + 1
+}
 
 /// Encode the signed payload for one prepare or commit vote.
 pub fn pbft_vote_message(
@@ -152,6 +161,67 @@ impl PbftFinalityCertificate {
         }
         Ok(())
     }
+
+    /// Verify both the PBFT validator-count quorum and stake-weighted finality.
+    pub fn verify_weighted(
+        &self,
+        block: &Block,
+        validator_keys: &[(String, Vec<u8>)],
+        validator_stakes: &[(String, u128)],
+    ) -> Result<(), String> {
+        self.verify(block, validator_keys)?;
+        if validator_stakes.len() != validator_keys.len() {
+            return Err("PBFT committee stake snapshot does not match validator keys".into());
+        }
+
+        let mut stakes = HashMap::new();
+        let mut total = 0u128;
+        for (id, stake) in validator_stakes {
+            if *stake == 0 {
+                return Err(format!("PBFT validator {id} has zero voting stake"));
+            }
+            if stakes.insert(id.as_str(), *stake).is_some() {
+                return Err(format!(
+                    "PBFT stake snapshot contains duplicate signer {id}"
+                ));
+            }
+            total = total
+                .checked_add(*stake)
+                .ok_or_else(|| "PBFT committee stake overflow".to_string())?;
+        }
+        let committee_ids: HashSet<_> = validator_keys.iter().map(|(id, _)| id.as_str()).collect();
+        if stakes.len() != committee_ids.len()
+            || stakes.keys().any(|id| !committee_ids.contains(id))
+        {
+            return Err("PBFT stake snapshot does not match the active committee".into());
+        }
+
+        let mut seen = HashSet::new();
+        let mut signed = 0u128;
+        for vote in &self.commit_signatures {
+            if !seen.insert(vote.validator_id.as_str()) {
+                return Err(format!(
+                    "PBFT certificate contains duplicate signer {}",
+                    vote.validator_id
+                ));
+            }
+            signed = signed
+                .checked_add(*stakes.get(vote.validator_id.as_str()).ok_or_else(|| {
+                    format!(
+                        "PBFT signer {} has no stake in the active committee",
+                        vote.validator_id
+                    )
+                })?)
+                .ok_or_else(|| "PBFT signed stake overflow".to_string())?;
+        }
+        let minimum_signed = (total / 3) * 2 + ((total % 3) * 2) / 3 + 1;
+        if signed < minimum_signed {
+            return Err(format!(
+                "PBFT stake quorum not met: signed {signed}, minimum required {minimum_signed}"
+            ));
+        }
+        Ok(())
+    }
 }
 
 fn pbft_committee_hash(validator_keys: &[(String, Vec<u8>)]) -> Result<[u8; 32], String> {
@@ -208,13 +278,18 @@ struct PendingPbftVotes {
 /// Live transport and quorum state for the running node.
 ///
 /// Proposal blocks are only candidates. The producer may commit one after this
-/// coordinator has authenticated a prepare quorum and a commit quorum.
+/// coordinator has authenticated both validator-count and stake quorums for
+/// prepare and commit.
 pub struct LivePbftFinality {
     local_validator_id: String,
     local_secret_key: Vec<u8>,
     local_public_key: Vec<u8>,
     p2p: Option<Arc<P2PNode>>,
     engine: Arc<Mutex<PbftConsensusEngine>>,
+    prepare_locks: Arc<Mutex<HashMap<u64, String>>>,
+    prepare_lock_journal: Mutex<Option<PathBuf>>,
+    prepared_proposals: Arc<Mutex<HashMap<u64, Block>>>,
+    prepared_proposal_journal: Mutex<Option<PathBuf>>,
     local_prepare_sent: Arc<Mutex<HashSet<u64>>>,
     local_commit_sent: Arc<Mutex<HashSet<u64>>>,
     pending_votes: Arc<Mutex<HashMap<(u64, String), PendingPbftVotes>>>,
@@ -225,6 +300,28 @@ impl LivePbftFinality {
     pub fn new(
         local_validator_id: String,
         validator_keys: Vec<(String, Vec<u8>)>,
+        local_secret_key: Vec<u8>,
+        local_public_key: Vec<u8>,
+        p2p: Option<Arc<P2PNode>>,
+    ) -> Result<Self, String> {
+        let validator_stakes = validator_keys
+            .iter()
+            .map(|(id, _)| (id.clone(), 1))
+            .collect();
+        Self::new_with_stakes(
+            local_validator_id,
+            validator_keys,
+            validator_stakes,
+            local_secret_key,
+            local_public_key,
+            p2p,
+        )
+    }
+
+    pub fn new_with_stakes(
+        local_validator_id: String,
+        validator_keys: Vec<(String, Vec<u8>)>,
+        validator_stakes: Vec<(String, u128)>,
         local_secret_key: Vec<u8>,
         local_public_key: Vec<u8>,
         p2p: Option<Arc<P2PNode>>,
@@ -249,9 +346,10 @@ impl LivePbftFinality {
         sphincsshake256fsimple::verify_detached_signature(&signature, challenge, &public_key)
             .map_err(|_| "Local PBFT secret key does not match its public key".to_string())?;
 
-        let engine = PbftConsensusEngine::new_with_validator_keys(
+        let engine = PbftConsensusEngine::new_with_validator_keys_and_stakes(
             local_validator_id.clone(),
             validator_keys,
+            validator_stakes,
         )
         .map_err(|e| format!("PBFT committee initialization failed: {e}"))?;
 
@@ -261,11 +359,117 @@ impl LivePbftFinality {
             local_public_key,
             p2p,
             engine: Arc::new(Mutex::new(engine)),
+            prepare_locks: Arc::new(Mutex::new(HashMap::new())),
+            prepare_lock_journal: Mutex::new(None),
+            prepared_proposals: Arc::new(Mutex::new(HashMap::new())),
+            prepared_proposal_journal: Mutex::new(None),
             local_prepare_sent: Arc::new(Mutex::new(HashSet::new())),
             local_commit_sent: Arc::new(Mutex::new(HashSet::new())),
             pending_votes: Arc::new(Mutex::new(HashMap::new())),
             finalized: Notify::new(),
         })
+    }
+
+    /// Restore durable local prepare locks before accepting PBFT traffic.
+    ///
+    /// A node must never prepare a conflicting block at a height after a
+    /// restart. This journal records each local prepare before its vote is sent.
+    pub fn configure_prepare_lock_journal(&self, path: impl AsRef<Path>) -> Result<(), String> {
+        let path = path.as_ref().to_path_buf();
+        let mut locks = HashMap::new();
+        match fs::read(&path) {
+            Ok(contents) => {
+                for (line_number, line) in contents.split(|byte| *byte == b'\n').enumerate() {
+                    if line.is_empty() {
+                        continue;
+                    }
+                    let record: PrepareLockRecord =
+                        serde_json::from_slice(line).map_err(|error| {
+                            format!(
+                                "Invalid PBFT prepare-lock journal {} at line {}: {error}",
+                                path.display(),
+                                line_number + 1
+                            )
+                        })?;
+                    if !matches!(hex::decode(&record.block_hash), Ok(hash) if hash.len() == 32) {
+                        return Err(format!(
+                            "Invalid block hash in PBFT prepare-lock journal {} at line {}",
+                            path.display(),
+                            line_number + 1
+                        ));
+                    }
+                    if locks
+                        .insert(record.height, record.block_hash.clone())
+                        .is_some_and(|existing| existing != record.block_hash)
+                    {
+                        return Err(format!(
+                            "Conflicting PBFT prepare locks in journal {} at height {}",
+                            path.display(),
+                            record.height
+                        ));
+                    }
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!(
+                    "Failed reading PBFT prepare-lock journal {}: {error}",
+                    path.display()
+                ));
+            }
+        }
+        let proposal_path = path.with_extension("proposal.json");
+        let mut prepared_proposals = HashMap::new();
+        match fs::read(&proposal_path) {
+            Ok(contents) => {
+                let record: PreparedProposalRecord =
+                    serde_json::from_slice(&contents).map_err(|error| {
+                        format!(
+                            "Invalid PBFT prepared-proposal file {}: {error}",
+                            proposal_path.display()
+                        )
+                    })?;
+                let block_hash = record.block.compute_hash();
+                if record.height != record.block.index {
+                    return Err(format!(
+                        "Prepared PBFT proposal height does not match its block in {}",
+                        proposal_path.display()
+                    ));
+                }
+                match locks.get(&record.height) {
+                    Some(locked_hash) if locked_hash == &block_hash => {
+                        prepared_proposals.insert(record.height, record.block);
+                    }
+                    Some(_) => {
+                        return Err(format!(
+                            "Prepared PBFT proposal conflicts with the prepare-lock journal {}",
+                            proposal_path.display()
+                        ));
+                    }
+                    None => {}
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!(
+                    "Failed reading PBFT prepared-proposal file {}: {error}",
+                    proposal_path.display()
+                ));
+            }
+        }
+        *self.prepare_locks.lock() = locks;
+        *self.prepared_proposals.lock() = prepared_proposals;
+        *self.prepare_lock_journal.lock() = Some(path);
+        *self.prepared_proposal_journal.lock() = Some(proposal_path);
+        Ok(())
+    }
+
+    pub fn has_prepare_lock(&self, height: u64) -> bool {
+        self.prepare_locks.lock().contains_key(&height)
+    }
+
+    pub fn prepared_proposal(&self, height: u64) -> Option<Block> {
+        self.prepared_proposals.lock().get(&height).cloned()
     }
 
     pub fn validator_count(&self) -> usize {
@@ -274,12 +478,36 @@ impl LivePbftFinality {
 
     pub fn matches_committee(&self, validator_keys: &[(String, Vec<u8>)]) -> bool {
         let engine = self.engine.lock();
+        let mut seen = HashSet::with_capacity(validator_keys.len());
         engine.total_validators == validator_keys.len()
             && validator_keys.iter().all(|(id, key)| {
-                engine
-                    .validator_pubkeys
-                    .get(id)
-                    .is_some_and(|known| known == key)
+                seen.insert(id.as_str())
+                    && engine
+                        .validator_pubkeys
+                        .get(id)
+                        .is_some_and(|known| known == key)
+            })
+    }
+
+    pub fn matches_committee_with_stakes(
+        &self,
+        validator_keys: &[(String, Vec<u8>)],
+        validator_stakes: &[(String, u128)],
+    ) -> bool {
+        let engine = self.engine.lock();
+        let mut seen_keys = HashSet::with_capacity(validator_keys.len());
+        let mut seen_stakes = HashSet::with_capacity(validator_stakes.len());
+        engine.total_validators == validator_keys.len()
+            && validator_keys.iter().all(|(id, key)| {
+                seen_keys.insert(id.as_str())
+                    && engine
+                        .validator_pubkeys
+                        .get(id)
+                        .is_some_and(|known| known == key)
+            })
+            && validator_stakes.len() == engine.validator_stakes.len()
+            && validator_stakes.iter().all(|(id, stake)| {
+                seen_stakes.insert(id.as_str()) && engine.validator_stakes.get(id) == Some(stake)
             })
     }
 
@@ -288,6 +516,18 @@ impl LivePbftFinality {
     /// Call whenever the active validator set changes. Without this, committee
     /// checks continue comparing the registry against the startup snapshot.
     pub fn sync_committee(&self, validator_keys: Vec<(String, Vec<u8>)>) -> Result<(), String> {
+        let stakes = validator_keys
+            .iter()
+            .map(|(id, _)| (id.clone(), 1))
+            .collect();
+        self.sync_committee_with_stakes(validator_keys, stakes)
+    }
+
+    pub fn sync_committee_with_stakes(
+        &self,
+        validator_keys: Vec<(String, Vec<u8>)>,
+        validator_stakes: Vec<(String, u128)>,
+    ) -> Result<(), String> {
         let mut engine = self.engine.lock();
         let finalized_before: HashSet<u64> = engine
             .finalized_blocks
@@ -295,7 +535,7 @@ impl LivePbftFinality {
             .filter_map(|(height, state)| (*state == PbftBlockState::Committed).then_some(*height))
             .collect();
         engine
-            .set_committee(validator_keys)
+            .set_committee_with_stakes(validator_keys, validator_stakes)
             .map_err(|e| format!("PBFT committee sync failed: {e}"))?;
         let newly_finalized = engine.finalized_blocks.iter().any(|(height, state)| {
             *state == PbftBlockState::Committed && !finalized_before.contains(height)
@@ -460,13 +700,55 @@ impl LivePbftFinality {
     }
 
     /// Import a commit certificate for a block missed while this node was offline.
+    /// It is checked against the engine's active stake snapshot.
     pub fn accept_finality_certificate(
         &self,
         block: &Block,
         certificate: PbftFinalityCertificate,
         validator_keys: &[(String, Vec<u8>)],
     ) -> Result<(), String> {
-        certificate.verify(block, validator_keys)?;
+        let validator_stakes = {
+            let engine = self.engine.lock();
+            engine
+                .validator_stakes
+                .iter()
+                .map(|(id, stake)| (id.clone(), *stake))
+                .collect::<Vec<_>>()
+        };
+        certificate.verify_weighted(block, validator_keys, &validator_stakes)?;
+        self.accept_verified_certificate(block, certificate, validator_keys, &validator_stakes)
+    }
+
+    /// Import a certificate only after both validator-count and stake quorums pass.
+    pub fn accept_weighted_finality_certificate(
+        &self,
+        block: &Block,
+        certificate: PbftFinalityCertificate,
+        validator_keys: &[(String, Vec<u8>)],
+        validator_stakes: &[(String, u128)],
+    ) -> Result<(), String> {
+        certificate.verify_weighted(block, validator_keys, validator_stakes)?;
+        self.accept_verified_certificate(block, certificate, validator_keys, validator_stakes)
+    }
+
+    fn accept_verified_certificate(
+        &self,
+        block: &Block,
+        certificate: PbftFinalityCertificate,
+        validator_keys: &[(String, Vec<u8>)],
+        validator_stakes: &[(String, u128)],
+    ) -> Result<(), String> {
+        if self
+            .prepare_locks
+            .lock()
+            .get(&block.index)
+            .is_some_and(|locked_hash| locked_hash != &certificate.block_hash)
+        {
+            return Err(format!(
+                "PBFT certificate conflicts with the local prepare lock at height {}",
+                block.index
+            ));
+        }
         let mut engine = self.engine.lock();
         if engine.total_validators != validator_keys.len()
             || validator_keys.iter().any(|(id, key)| {
@@ -475,6 +757,10 @@ impl LivePbftFinality {
                     .get(id)
                     .is_none_or(|known| known != key)
             })
+            || engine.validator_stakes.len() != validator_stakes.len()
+            || validator_stakes
+                .iter()
+                .any(|(id, stake)| engine.validator_stakes.get(id) != Some(stake))
         {
             return Err(
                 "PBFT certificate committee differs from the live consensus committee".into(),
@@ -511,19 +797,19 @@ impl LivePbftFinality {
     }
 
     /// Wait until a verified commit quorum finalizes this exact candidate.
-    /// An uncommitted candidate is abandoned after the PBFT view timeout.
+    /// An unprepared candidate is abandoned after the timeout. A locally
+    /// prepared candidate remains locked because there is no view-change proof
+    /// permitting a safe replacement.
     pub async fn wait_for_finality(&self, height: u64, block_hash: &str) -> Result<(), String> {
         if self.is_finalized(height, block_hash) {
             return Ok(());
         }
-        let started_at = self
-            .engine
+        self.engine
             .lock()
             .proposal_started_at
             .get(&height)
             .copied()
             .ok_or_else(|| format!("No PBFT proposal recorded at height {height}"))?;
-        let remaining = PBFT_VIEW_TIMEOUT.saturating_sub(started_at.elapsed());
         let wait_for_commit = async {
             loop {
                 let notified = self.finalized.notified();
@@ -533,10 +819,12 @@ impl LivePbftFinality {
                 notified.await;
             }
         };
-        match tokio::time::timeout(remaining, wait_for_commit).await {
+        match tokio::time::timeout(PBFT_VIEW_TIMEOUT, wait_for_commit).await {
             Ok(result) => result,
             Err(_) => {
-                self.abandon_proposal(height)?;
+                if !self.prepare_locks.lock().contains_key(&height) {
+                    self.abandon_proposal(height)?;
+                }
                 Err(format!(
                     "PBFT proposal at height {height} timed out after {:?}",
                     PBFT_VIEW_TIMEOUT
@@ -553,6 +841,11 @@ impl LivePbftFinality {
         if engine.block_state(height) == Some(PbftBlockState::Committed) {
             return Err(format!(
                 "Cannot abandon committed PBFT proposal at height {height}"
+            ));
+        }
+        if self.prepare_locks.lock().contains_key(&height) {
+            return Err(format!(
+                "Cannot abandon locally prepared PBFT proposal at height {height}"
             ));
         }
         clear_proposal_state(&mut engine, height);
@@ -639,6 +932,7 @@ impl LivePbftFinality {
         let local_prepare_sent = Arc::clone(&self.local_prepare_sent);
         let local_commit_sent = Arc::clone(&self.local_commit_sent);
         let pending_votes = Arc::clone(&self.pending_votes);
+        let prepare_locks = Arc::clone(&self.prepare_locks);
         runtime.spawn(async move {
             tokio::time::sleep_until(tokio::time::Instant::from_std(
                 started_at + PBFT_VIEW_TIMEOUT,
@@ -648,7 +942,8 @@ impl LivePbftFinality {
             let is_same_uncommitted_proposal = engine.block_hashes.get(&height)
                 == Some(&block_hash)
                 && engine.proposal_started_at.get(&height) == Some(&started_at)
-                && engine.block_state(height) != Some(PbftBlockState::Committed);
+                && engine.block_state(height) != Some(PbftBlockState::Committed)
+                && !prepare_locks.lock().contains_key(&height);
             if is_same_uncommitted_proposal {
                 clear_proposal_state(&mut engine, height);
                 local_prepare_sent.lock().remove(&height);
@@ -666,7 +961,9 @@ impl LivePbftFinality {
             .get(&height)
             .is_some_and(|started_at| started_at.elapsed() >= PBFT_VIEW_TIMEOUT);
         if expired {
-            self.abandon_proposal(height)?;
+            if !self.prepare_locks.lock().contains_key(&height) {
+                self.abandon_proposal(height)?;
+            }
         }
         Ok(())
     }
@@ -675,6 +972,17 @@ impl LivePbftFinality {
         self.expire_stalled_proposal(block.index)?;
         let mut engine = self.engine.lock();
         let block_hash = block.compute_hash();
+        if self
+            .prepare_locks
+            .lock()
+            .get(&block.index)
+            .is_some_and(|locked_hash| locked_hash != &block_hash)
+        {
+            return Err(format!(
+                "Conflicting PBFT proposal at height {} violates the local prepare lock",
+                block.index
+            ));
+        }
         if let Some(existing_hash) = engine.block_hashes.get(&block.index) {
             if existing_hash != &block_hash {
                 return Err(format!(
@@ -687,6 +995,10 @@ impl LivePbftFinality {
         engine
             .pre_prepare(block.index, block)
             .map_err(|e| e.to_string())?;
+        let mut prepared_proposals = self.prepared_proposals.lock();
+        prepared_proposals.retain(|height, _| *height >= block.index.saturating_sub(1));
+        prepared_proposals.insert(block.index, block.clone());
+        drop(prepared_proposals);
         let started_at = engine.proposal_started_at[&block.index];
         drop(engine);
         self.schedule_view_timeout(block.index, block_hash, started_at);
@@ -694,10 +1006,6 @@ impl LivePbftFinality {
     }
 
     fn send_local_vote(&self, phase: PbftPhase, height: u64) -> Result<(), String> {
-        if phase == PbftPhase::Prepare && !self.local_prepare_sent.lock().insert(height) {
-            return Ok(());
-        }
-
         let block_hash = self
             .engine
             .lock()
@@ -705,6 +1013,12 @@ impl LivePbftFinality {
             .get(&height)
             .cloned()
             .ok_or_else(|| format!("No PBFT proposal recorded at height {height}"))?;
+        if phase == PbftPhase::Prepare {
+            self.persist_prepare_lock(height, &block_hash)?;
+            if !self.local_prepare_sent.lock().insert(height) {
+                return Ok(());
+            }
+        }
         let message = pbft_vote_message(phase, height, &block_hash, &self.local_validator_id);
         let secret_key = sphincsshake256fsimple::SecretKey::from_bytes(&self.local_secret_key)
             .map_err(|e| format!("Invalid local PBFT secret key: {e:?}"))?;
@@ -744,6 +1058,82 @@ impl LivePbftFinality {
         Ok(())
     }
 
+    fn persist_prepare_lock(&self, height: u64, block_hash: &str) -> Result<(), String> {
+        let mut locks = self.prepare_locks.lock();
+        if let Some(existing) = locks.get(&height) {
+            return if existing == block_hash {
+                Ok(())
+            } else {
+                Err(format!(
+                    "Refusing conflicting PBFT prepare vote at height {height}"
+                ))
+            };
+        }
+
+        let block = self
+            .prepared_proposals
+            .lock()
+            .get(&height)
+            .cloned()
+            .ok_or_else(|| format!("No prepared block available to persist at height {height}"))?;
+        if block.compute_hash() != block_hash {
+            return Err(format!(
+                "Prepared block hash changed before persisting height {height}"
+            ));
+        }
+
+        if let Some(path) = self.prepared_proposal_journal.lock().as_ref() {
+            persist_prepared_proposal(path, height, &block)?;
+        }
+
+        if let Some(path) = self.prepare_lock_journal.lock().as_ref() {
+            if let Some(parent) = path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+            {
+                fs::create_dir_all(parent).map_err(|error| {
+                    format!(
+                        "Failed creating PBFT prepare-lock journal directory {}: {error}",
+                        parent.display()
+                    )
+                })?;
+            }
+            let mut options = OpenOptions::new();
+            options.create(true).append(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut file = options.open(path).map_err(|error| {
+                format!(
+                    "Failed opening PBFT prepare-lock journal {}: {error}",
+                    path.display()
+                )
+            })?;
+            let mut record = serde_json::to_vec(&PrepareLockRecord {
+                height,
+                block_hash: block_hash.to_string(),
+            })
+            .map_err(|error| format!("Failed encoding PBFT prepare lock: {error}"))?;
+            record.push(b'\n');
+            file.write_all(&record).map_err(|error| {
+                format!(
+                    "Failed writing PBFT prepare-lock journal {}: {error}",
+                    path.display()
+                )
+            })?;
+            file.sync_data().map_err(|error| {
+                format!(
+                    "Failed syncing PBFT prepare-lock journal {}: {error}",
+                    path.display()
+                )
+            })?;
+        }
+        locks.insert(height, block_hash.to_string());
+        Ok(())
+    }
+
     fn start_local_commit_if_prepared(&self, height: u64) -> Result<(), String> {
         if self.engine.lock().block_state(height) != Some(PbftBlockState::Prepared) {
             return Ok(());
@@ -771,6 +1161,83 @@ impl LivePbftFinality {
     }
 }
 
+#[derive(Serialize, Deserialize)]
+struct PrepareLockRecord {
+    height: u64,
+    block_hash: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PreparedProposalRecord {
+    height: u64,
+    block: Block,
+}
+
+fn persist_prepared_proposal(path: &Path, height: u64, block: &Block) -> Result<(), String> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent).map_err(|error| {
+            format!(
+                "Failed creating prepared-proposal directory {}: {error}",
+                parent.display()
+            )
+        })?;
+    }
+    let temp_path = path.with_extension("tmp");
+    let record = serde_json::to_vec(&PreparedProposalRecord {
+        height,
+        block: block.clone(),
+    })
+    .map_err(|error| format!("Failed encoding prepared PBFT proposal: {error}"))?;
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temp_path).map_err(|error| {
+        format!(
+            "Failed opening prepared PBFT proposal {}: {error}",
+            temp_path.display()
+        )
+    })?;
+    file.write_all(&record).map_err(|error| {
+        format!(
+            "Failed writing prepared PBFT proposal {}: {error}",
+            temp_path.display()
+        )
+    })?;
+    file.sync_all().map_err(|error| {
+        format!(
+            "Failed syncing prepared PBFT proposal {}: {error}",
+            temp_path.display()
+        )
+    })?;
+    fs::rename(&temp_path, path).map_err(|error| {
+        format!(
+            "Failed installing prepared PBFT proposal {}: {error}",
+            path.display()
+        )
+    })?;
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::File::open(parent)
+            .and_then(|directory| directory.sync_all())
+            .map_err(|error| {
+                format!(
+                    "Failed syncing prepared-proposal directory {}: {error}",
+                    parent.display()
+                )
+            })?;
+    }
+    Ok(())
+}
+
 fn clear_proposal_state(engine: &mut PbftConsensusEngine, height: u64) {
     engine.finalized_blocks.remove(&height);
     engine.block_hashes.remove(&height);
@@ -785,10 +1252,10 @@ pub enum PbftBlockState {
     /// Block has been proposed but not yet prepared
     Proposed,
 
-    /// 2/3 + 1 validators have prepared
+    /// Both validator-count and stake quorums have prepared
     Prepared,
 
-    /// 2/3 + 1 validators have committed (finalized)
+    /// Both validator-count and stake quorums have committed (finalized)
     Committed,
 }
 
@@ -819,6 +1286,9 @@ pub enum PbftBlockState {
 pub struct PbftConsensusEngine {
     total_validators: usize,
     quorum_size: usize,
+    validator_stakes: HashMap<String, u128>,
+    total_stake: u128,
+    stake_quorum: u128,
     finalized_blocks: HashMap<u64, PbftBlockState>,
     #[allow(dead_code)]
     current_view: u64,
@@ -857,13 +1327,33 @@ impl PbftConsensusEngine {
                 reason: format!("Local validator '{validator_id}' is not registered"),
             });
         }
-        Ok(Self::from_validator_keys(known_validators, HashMap::new()))
+        let validator_stakes = known_validators.iter().map(|id| (id.clone(), 1)).collect();
+        Ok(Self::from_validator_keys(
+            known_validators,
+            HashMap::new(),
+            validator_stakes,
+        )?)
     }
 
     /// Create a PBFT engine with SPHINCS+ public keys for every voting validator.
     pub fn new_with_validator_keys(
         validator_id: String,
         validator_keys: Vec<(String, Vec<u8>)>,
+    ) -> Result<Self, ConsensusError> {
+        let stakes = validator_keys
+            .iter()
+            .map(|(id, _)| (id.clone(), 1))
+            .collect();
+        Self::new_with_validator_keys_and_stakes(validator_id, validator_keys, stakes)
+    }
+
+    /// Create a PBFT engine with the active committee's validator keys and
+    /// voting power. Both classical count and strict two-thirds stake quorums
+    /// are required for prepare and commit.
+    pub fn new_with_validator_keys_and_stakes(
+        validator_id: String,
+        validator_keys: Vec<(String, Vec<u8>)>,
+        validator_stakes: Vec<(String, u128)>,
     ) -> Result<Self, ConsensusError> {
         if validator_keys.is_empty() {
             return Err(ConsensusError::ProposalRejected {
@@ -896,17 +1386,37 @@ impl PbftConsensusEngine {
                 reason: format!("Local validator '{validator_id}' has no registered public key"),
             });
         }
-        Ok(Self::from_validator_keys(known_validators, public_keys))
+        let validator_stakes = Self::validated_stakes(&known_validators, validator_stakes)?;
+        Ok(Self::from_validator_keys(
+            known_validators,
+            public_keys,
+            validator_stakes,
+        )?)
     }
 
     fn from_validator_keys(
         known_validators: HashSet<String>,
         validator_pubkeys: HashMap<String, Vec<u8>>,
-    ) -> Self {
+        validator_stakes: HashMap<String, u128>,
+    ) -> Result<Self, ConsensusError> {
         let total_validators = known_validators.len();
-        Self {
+        let total_stake = validator_stakes
+            .values()
+            .try_fold(0u128, |total, stake| total.checked_add(*stake))
+            .ok_or_else(|| ConsensusError::ProposalRejected {
+                reason: "PBFT committee voting stake overflow".to_string(),
+            })?;
+        if total_stake == 0 {
+            return Err(ConsensusError::ProposalRejected {
+                reason: "PBFT committee voting stake must be positive".to_string(),
+            });
+        }
+        Ok(Self {
             total_validators,
             quorum_size: (total_validators * 2) / 3 + 1,
+            validator_stakes,
+            total_stake,
+            stake_quorum: minimum_stake_quorum(total_stake),
             finalized_blocks: HashMap::new(),
             current_view: 0,
             prepare_votes: HashMap::new(),
@@ -916,16 +1426,73 @@ impl PbftConsensusEngine {
             validator_pubkeys,
             block_hashes: HashMap::new(),
             proposal_started_at: HashMap::new(),
-        }
+        })
     }
 
-    /// Atomically replace the full voting committee.
+    fn validated_stakes(
+        known_validators: &HashSet<String>,
+        stakes: Vec<(String, u128)>,
+    ) -> Result<HashMap<String, u128>, ConsensusError> {
+        let mut result = HashMap::with_capacity(stakes.len());
+        for (validator_id, stake) in stakes {
+            if stake == 0 || !known_validators.contains(&validator_id) {
+                return Err(ConsensusError::ProposalRejected {
+                    reason: format!("Invalid PBFT stake entry for validator '{validator_id}'"),
+                });
+            }
+            if result.insert(validator_id.clone(), stake).is_some() {
+                return Err(ConsensusError::ProposalRejected {
+                    reason: format!("Duplicate PBFT stake entry for validator '{validator_id}'"),
+                });
+            }
+        }
+        if result.len() != known_validators.len() {
+            return Err(ConsensusError::ProposalRejected {
+                reason: "PBFT stakes must cover the complete active committee".to_string(),
+            });
+        }
+        let total = result
+            .values()
+            .try_fold(0u128, |sum, stake| sum.checked_add(*stake));
+        if total.is_none() {
+            return Err(ConsensusError::ProposalRejected {
+                reason: "PBFT committee voting stake overflow".to_string(),
+            });
+        }
+        Ok(result)
+    }
+
+    fn has_stake_quorum<'a>(&self, voters: impl Iterator<Item = &'a String>) -> bool {
+        voters
+            .filter_map(|id| self.validator_stakes.get(id))
+            .copied()
+            .sum::<u128>()
+            >= self.stake_quorum
+    }
+
+    /// Atomically replace the full voting committee with equal voting power.
+    ///
+    /// Production callers with stake-weighted validators must use
+    /// `set_committee_with_stakes`.
     ///
     /// Build and validate the replacement before changing engine state so
     /// callers never observe a partially updated quorum or key registry.
     pub fn set_committee(
         &mut self,
         validator_keys: Vec<(String, Vec<u8>)>,
+    ) -> Result<(), ConsensusError> {
+        let stakes = validator_keys
+            .iter()
+            .map(|(id, _)| (id.clone(), 1))
+            .collect();
+        self.set_committee_with_stakes(validator_keys, stakes)
+    }
+
+    /// Atomically replace committee keys and their active voting-power snapshot.
+    pub fn set_committee_with_stakes(
+        &mut self,
+        validator_keys: Vec<(String, Vec<u8>)>,
+        validator_stakes: Vec<(String, u128)>,
     ) -> Result<(), ConsensusError> {
         if validator_keys.is_empty() {
             return Err(ConsensusError::ProposalRejected {
@@ -953,7 +1520,14 @@ impl PbftConsensusEngine {
         }
 
         let known_validators: HashSet<String> = public_keys.keys().cloned().collect();
+        let validator_stakes = Self::validated_stakes(&known_validators, validator_stakes)?;
         let total_validators = known_validators.len();
+        let total_stake = validator_stakes
+            .values()
+            .try_fold(0u128, |total, stake| total.checked_add(*stake))
+            .ok_or_else(|| ConsensusError::ProposalRejected {
+                reason: "PBFT committee voting stake overflow".to_string(),
+            })?;
         let retained_voters: HashSet<String> = public_keys
             .iter()
             .filter_map(|(id, key)| {
@@ -971,35 +1545,39 @@ impl PbftConsensusEngine {
         self.validator_pubkeys = public_keys;
         self.total_validators = total_validators;
         self.quorum_size = (total_validators * 2) / 3 + 1;
+        self.validator_stakes = validator_stakes;
+        self.total_stake = total_stake;
+        self.stake_quorum = minimum_stake_quorum(total_stake);
         let quorum_size = self.quorum_size;
+        let prepare_quorums: HashSet<u64> = self
+            .prepare_votes
+            .iter()
+            .filter_map(|(height, votes)| {
+                (votes.len() >= quorum_size && self.has_stake_quorum(votes.iter()))
+                    .then_some(*height)
+            })
+            .collect();
+        let commit_quorums: HashSet<u64> = self
+            .commit_votes
+            .iter()
+            .filter_map(|(height, votes)| {
+                (votes.len() >= quorum_size && self.has_stake_quorum(votes.keys()))
+                    .then_some(*height)
+            })
+            .collect();
 
         let mut newly_committed = Vec::new();
         let mut rollback_prepared = Vec::new();
         for (height, state) in &mut self.finalized_blocks {
-            if *state == PbftBlockState::Proposed
-                && self
-                    .prepare_votes
-                    .get(height)
-                    .is_some_and(|votes| votes.len() >= quorum_size)
-            {
+            if *state == PbftBlockState::Proposed && prepare_quorums.contains(height) {
                 *state = PbftBlockState::Prepared;
             }
-            if *state == PbftBlockState::Prepared
-                && !self
-                    .prepare_votes
-                    .get(height)
-                    .is_some_and(|votes| votes.len() >= quorum_size)
-            {
+            if *state == PbftBlockState::Prepared && !prepare_quorums.contains(height) {
                 *state = PbftBlockState::Proposed;
                 rollback_prepared.push(*height);
                 continue;
             }
-            if *state == PbftBlockState::Prepared
-                && self
-                    .commit_votes
-                    .get(height)
-                    .is_some_and(|votes| votes.len() >= quorum_size)
-            {
+            if *state == PbftBlockState::Prepared && commit_quorums.contains(height) {
                 *state = PbftBlockState::Committed;
                 newly_committed.push(*height);
             }
@@ -1018,10 +1596,21 @@ impl PbftConsensusEngine {
     ///
     /// This updates the quorum set, but the validator cannot vote until its
     /// public key is registered with `add_validator_with_public_key`.
-    pub fn add_validator(&mut self, validator_id: String) {
-        self.known_validators.insert(validator_id);
+    pub fn add_validator(&mut self, validator_id: String) -> Result<(), ConsensusError> {
+        if !self.known_validators.contains(&validator_id) {
+            let total_stake = self.total_stake.checked_add(1).ok_or_else(|| {
+                ConsensusError::ProposalRejected {
+                    reason: "PBFT committee voting stake overflow".to_string(),
+                }
+            })?;
+            self.known_validators.insert(validator_id.clone());
+            self.validator_stakes.insert(validator_id, 1);
+            self.total_stake = total_stake;
+            self.stake_quorum = minimum_stake_quorum(total_stake);
+        }
         self.total_validators = self.known_validators.len();
         self.quorum_size = (self.total_validators * 2) / 3 + 1;
+        Ok(())
     }
 
     /// Register a validator with the public key required to authenticate votes.
@@ -1040,8 +1629,18 @@ impl PbftConsensusEngine {
                 reason: format!("Invalid SPHINCS+ public key: {e:?}"),
             }
         })?;
+        if !self.known_validators.contains(&validator_id) {
+            self.total_stake = self.total_stake.checked_add(1).ok_or_else(|| {
+                ConsensusError::ProposalRejected {
+                    reason: "PBFT committee voting stake overflow".to_string(),
+                }
+            })?;
+            self.validator_stakes.insert(validator_id.clone(), 1);
+            self.stake_quorum = minimum_stake_quorum(self.total_stake);
+        }
         self.known_validators.insert(validator_id.clone());
-        self.validator_pubkeys.insert(validator_id, public_key);
+        self.validator_pubkeys
+            .insert(validator_id.clone(), public_key);
         self.total_validators = self.known_validators.len();
         self.quorum_size = (self.total_validators * 2) / 3 + 1;
         Ok(())
@@ -1051,6 +1650,15 @@ impl PbftConsensusEngine {
     pub fn remove_validator(&mut self, validator_id: &str) {
         self.known_validators.remove(validator_id);
         self.validator_pubkeys.remove(validator_id);
+        self.validator_stakes.remove(validator_id);
+        for votes in self.prepare_votes.values_mut() {
+            votes.remove(validator_id);
+        }
+        for votes in self.commit_votes.values_mut() {
+            votes.remove(validator_id);
+        }
+        self.total_stake = self.validator_stakes.values().copied().sum();
+        self.stake_quorum = minimum_stake_quorum(self.total_stake);
         self.total_validators = self.known_validators.len();
         self.quorum_size = if self.total_validators > 0 {
             (self.total_validators * 2) / 3 + 1
@@ -1156,12 +1764,17 @@ impl PbftConsensusEngine {
             self.quorum_size
         );
 
-        if count >= self.quorum_size {
+        let signed_stake: u128 = votes
+            .iter()
+            .filter_map(|id| self.validator_stakes.get(id))
+            .copied()
+            .sum();
+        if count >= self.quorum_size && signed_stake >= self.stake_quorum {
             self.finalized_blocks
                 .insert(block_height, PbftBlockState::Prepared);
             info!(
-                "PBFT: Block {} reached PREPARED state ({} votes, quorum={})",
-                block_height, count, self.quorum_size
+                "PBFT: Block {} reached PREPARED state ({} votes, count quorum={}, stake={}/{})",
+                block_height, count, self.quorum_size, signed_stake, self.total_stake
             );
         }
 
@@ -1202,7 +1815,12 @@ impl PbftConsensusEngine {
             self.quorum_size
         );
 
-        if count >= self.quorum_size {
+        let signed_stake: u128 = votes
+            .keys()
+            .filter_map(|id| self.validator_stakes.get(id))
+            .copied()
+            .sum();
+        if count >= self.quorum_size && signed_stake >= self.stake_quorum {
             let certificate = PbftFinalityCertificate {
                 block_height,
                 block_hash: self
@@ -1236,8 +1854,8 @@ impl PbftConsensusEngine {
             self.commit_votes.remove(&block_height);
             self.proposal_started_at.remove(&block_height);
             info!(
-                "PBFT: Block {} COMMITTED and finalized ({} votes, quorum={})",
-                block_height, count, self.quorum_size
+                "PBFT: Block {} COMMITTED and finalized ({} votes, count quorum={}, stake={}/{})",
+                block_height, count, self.quorum_size, signed_stake, self.total_stake
             );
         }
 
@@ -1495,6 +2113,10 @@ mod tests {
         )
         .unwrap();
         assert!(finality.matches_committee(&keys3));
+        let duplicate_keys = vec![keys3[0].clone(), keys3[0].clone(), keys3[1].clone()];
+        let duplicate_stakes = vec![("v1".into(), 1), ("v1".into(), 1), ("v2".into(), 1)];
+        assert!(!finality.matches_committee(&duplicate_keys));
+        assert!(!finality.matches_committee_with_stakes(&duplicate_keys, &duplicate_stakes));
 
         let keys2 = vec![("v1".into(), pk1.clone()), ("v2".into(), pk2.clone())];
         assert!(!finality.matches_committee(&keys2));
@@ -1639,8 +2261,81 @@ mod tests {
         assert!(recovered.is_finalized(600, &block_hash));
     }
 
+    #[test]
+    fn live_pbft_requires_both_validator_count_and_stake_quorums() {
+        let (mut engine, secret_keys) = engine_with_keys(&["v1", "v2", "v3", "v4"]);
+        let validator_keys: Vec<_> = engine
+            .validator_pubkeys
+            .iter()
+            .map(|(id, key)| (id.clone(), key.clone()))
+            .collect();
+        let validator_stakes = vec![
+            ("v1".to_string(), 70),
+            ("v2".to_string(), 10),
+            ("v3".to_string(), 10),
+            ("v4".to_string(), 10),
+        ];
+        engine
+            .set_committee_with_stakes(validator_keys.clone(), validator_stakes.clone())
+            .unwrap();
+        let block = signed_block(&engine, &secret_keys, 801, "h800");
+        engine.pre_prepare(801, &block).unwrap();
+
+        for id in ["v2", "v3", "v4"] {
+            let signature = signed_vote(&engine, &secret_keys, PbftPhase::Prepare, 801, id);
+            engine.process_prepare(801, id, &signature).unwrap();
+        }
+        assert_eq!(engine.prepare_vote_count(801), 3);
+        assert_eq!(engine.block_state(801), Some(PbftBlockState::Proposed));
+        let count_only_certificate = PbftFinalityCertificate {
+            block_height: 801,
+            block_hash: block.compute_hash(),
+            committee_hash: pbft_committee_hash(&validator_keys).unwrap(),
+            commit_signatures: ["v2", "v3", "v4"]
+                .into_iter()
+                .map(|id| PbftCommitSignature {
+                    validator_id: id.to_string(),
+                    signature: signed_vote(&engine, &secret_keys, PbftPhase::Commit, 801, id),
+                })
+                .collect(),
+        };
+        count_only_certificate
+            .verify(&block, &validator_keys)
+            .unwrap();
+        assert!(count_only_certificate
+            .verify_weighted(&block, &validator_keys, &validator_stakes)
+            .is_err());
+
+        let signature = signed_vote(&engine, &secret_keys, PbftPhase::Prepare, 801, "v1");
+        engine.process_prepare(801, "v1", &signature).unwrap();
+        assert_eq!(engine.block_state(801), Some(PbftBlockState::Prepared));
+
+        for id in ["v2", "v3", "v4"] {
+            let signature = signed_vote(&engine, &secret_keys, PbftPhase::Commit, 801, id);
+            engine.process_commit(801, id, &signature).unwrap();
+        }
+        assert_eq!(engine.block_state(801), Some(PbftBlockState::Prepared));
+
+        let signature = signed_vote(&engine, &secret_keys, PbftPhase::Commit, 801, "v1");
+        engine.process_commit(801, "v1", &signature).unwrap();
+        assert_eq!(engine.block_state(801), Some(PbftBlockState::Committed));
+        engine
+            .finality_certificates
+            .get(&801)
+            .unwrap()
+            .verify_weighted(&block, &validator_keys, &validator_stakes)
+            .unwrap();
+    }
+
+    #[test]
+    fn stake_quorum_math_handles_large_totals_without_overflow() {
+        assert_eq!(minimum_stake_quorum(3), 3);
+        assert_eq!(minimum_stake_quorum(100), 67);
+        assert_eq!(minimum_stake_quorum(u128::MAX), (u128::MAX / 3) * 2 + 1);
+    }
+
     #[tokio::test]
-    async fn rejected_proposal_can_be_replaced_and_finalized_at_same_height() {
+    async fn locally_prepared_proposal_cannot_be_replaced_at_same_height() {
         let (engine, secret_keys) = engine_with_keys(&["v1", "v2", "v3"]);
         let validator_keys: Vec<_> = engine
             .validator_pubkeys
@@ -1666,9 +2361,8 @@ mod tests {
             finality.engine.lock().block_state(1),
             Some(PbftBlockState::Proposed)
         );
-        finality.abandon_proposal(1).unwrap();
-        assert!(finality.engine.lock().block_state(1).is_none());
-        assert!(!finality.local_prepare_sent.lock().contains(&1));
+        assert!(finality.abandon_proposal(1).is_err());
+        assert!(finality.local_prepare_sent.lock().contains(&1));
 
         let mut replacement = signed_block(&engine, &secret_keys, 1, "genesis");
         replacement.timestamp = 2;
@@ -1676,51 +2370,22 @@ mod tests {
             .sign_block_with_pk(&secret_keys["v1"], &engine.validator_pubkeys["v1"])
             .unwrap();
         let replacement_hash = replacement.compute_hash();
-        finality.propose(&replacement).unwrap();
+        assert!(finality.propose(&replacement).is_err());
+        assert_eq!(
+            finality.engine.lock().block_hashes.get(&1),
+            Some(&rejected.compute_hash())
+        );
 
-        for validator_id in ["v2", "v3"] {
-            let message = pbft_vote_message(PbftPhase::Prepare, 1, &replacement_hash, validator_id);
-            let secret_key =
-                sphincsshake256fsimple::SecretKey::from_bytes(&secret_keys[validator_id]).unwrap();
-            let signature = sphincsshake256fsimple::detached_sign(&message, &secret_key)
-                .as_bytes()
-                .to_vec();
-            finality
-                .receive_vote(
-                    PbftPhase::Prepare,
-                    1,
-                    &replacement_hash,
-                    validator_id,
-                    &signature,
-                )
-                .unwrap();
-        }
-        for validator_id in ["v2", "v3"] {
-            let message = pbft_vote_message(PbftPhase::Commit, 1, &replacement_hash, validator_id);
-            let secret_key =
-                sphincsshake256fsimple::SecretKey::from_bytes(&secret_keys[validator_id]).unwrap();
-            let signature = sphincsshake256fsimple::detached_sign(&message, &secret_key)
-                .as_bytes()
-                .to_vec();
-            finality
-                .receive_vote(
-                    PbftPhase::Commit,
-                    1,
-                    &replacement_hash,
-                    validator_id,
-                    &signature,
-                )
-                .unwrap();
-        }
-        finality
-            .wait_for_finality(1, &replacement_hash)
-            .await
-            .unwrap();
-        assert!(finality.is_finalized(1, &replacement_hash));
+        finality.receive_proposal(&rejected).unwrap();
+        assert_eq!(
+            finality.engine.lock().block_hashes.get(&1),
+            Some(&rejected.compute_hash())
+        );
+        assert_ne!(replacement_hash, rejected.compute_hash());
     }
 
     #[tokio::test]
-    async fn stalled_proposal_is_abandoned_after_view_timeout() {
+    async fn locally_prepared_proposal_remains_locked_after_view_timeout() {
         let (engine, secret_keys) = engine_with_keys(&["v1", "v2", "v3"]);
         let validator_keys: Vec<_> = engine
             .validator_pubkeys
@@ -1739,8 +2404,11 @@ mod tests {
         let stalled = signed_block(&engine, &secret_keys, 1, "genesis");
         finality.receive_proposal(&stalled).unwrap();
         tokio::time::sleep(PBFT_VIEW_TIMEOUT + Duration::from_millis(100)).await;
-        assert!(finality.engine.lock().block_state(1).is_none());
-        assert!(!finality.local_prepare_sent.lock().contains(&1));
+        assert_eq!(
+            finality.engine.lock().block_state(1),
+            Some(PbftBlockState::Proposed)
+        );
+        assert!(finality.local_prepare_sent.lock().contains(&1));
 
         let stalled_hash = stalled.compute_hash();
         finality.propose(&stalled).unwrap();
@@ -1748,18 +2416,67 @@ mod tests {
             finality.engine.lock().block_hashes.get(&1),
             Some(&stalled_hash)
         );
-        finality.abandon_proposal(1).unwrap();
+        assert!(finality.abandon_proposal(1).is_err());
 
         let mut replacement = signed_block(&engine, &secret_keys, 1, "genesis");
         replacement.timestamp = replacement.timestamp.saturating_add(1);
         replacement
             .sign_block_with_pk(&secret_keys["v1"], &engine.validator_pubkeys["v1"])
             .unwrap();
-        finality.receive_proposal(&replacement).unwrap();
+        assert!(finality.receive_proposal(&replacement).is_err());
         assert_eq!(
             finality.engine.lock().block_hashes.get(&1),
-            Some(&replacement.compute_hash())
+            Some(&stalled_hash)
         );
+    }
+
+    #[test]
+    fn prepare_lock_journal_prevents_conflicting_vote_after_restart() {
+        let (engine, secret_keys) = engine_with_keys(&["v1", "v2", "v3"]);
+        let validator_keys: Vec<_> = engine
+            .validator_pubkeys
+            .iter()
+            .map(|(id, key)| (id.clone(), key.clone()))
+            .collect();
+        let journal = std::env::temp_dir().join(format!(
+            "bleep-pbft-lock-{}-{}.jsonl",
+            std::process::id(),
+            Instant::now().elapsed().as_nanos()
+        ));
+        let proposal_path = journal.with_extension("proposal.json");
+        let make_finality = || {
+            LivePbftFinality::new(
+                "v1".into(),
+                validator_keys.clone(),
+                secret_keys["v1"].clone(),
+                engine.validator_pubkeys["v1"].clone(),
+                None,
+            )
+            .unwrap()
+        };
+        let finality = make_finality();
+        finality.configure_prepare_lock_journal(&journal).unwrap();
+        let proposal = signed_block(&engine, &secret_keys, 1, "genesis");
+        finality.receive_proposal(&proposal).unwrap();
+
+        let recovered = make_finality();
+        recovered.configure_prepare_lock_journal(&journal).unwrap();
+        assert_eq!(
+            recovered
+                .prepared_proposal(1)
+                .map(|block| block.compute_hash()),
+            Some(proposal.compute_hash())
+        );
+        let mut conflicting = signed_block(&engine, &secret_keys, 1, "genesis");
+        conflicting.timestamp = conflicting.timestamp.saturating_add(1);
+        conflicting
+            .sign_block_with_pk(&secret_keys["v1"], &engine.validator_pubkeys["v1"])
+            .unwrap();
+        assert!(recovered.receive_proposal(&conflicting).is_err());
+        assert!(recovered.receive_proposal(&proposal).is_ok());
+
+        std::fs::remove_file(journal).unwrap();
+        std::fs::remove_file(proposal_path).unwrap();
     }
 
     #[test]

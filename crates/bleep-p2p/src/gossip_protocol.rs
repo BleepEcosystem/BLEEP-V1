@@ -32,6 +32,21 @@ const SEEN_CACHE_CAPACITY: usize = 16_384;
 const GOSSIP_TICK: Duration = Duration::from_millis(200);
 const MAX_PRIORITY_BURST: usize = 16;
 
+fn configured_eager_fanout(peer_count: usize) -> usize {
+    eager_fanout(
+        peer_count,
+        std::env::var("BLEEP_GOSSIP_EAGER_FANOUT").ok().as_deref(),
+    )
+}
+
+fn eager_fanout(peer_count: usize, configured: Option<&str>) -> usize {
+    let configured = configured
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(EAGER_FANOUT);
+    configured.min(peer_count)
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // MESSAGE ID
 // ─────────────────────────────────────────────────────────────────────────────
@@ -197,9 +212,10 @@ impl GossipProtocol {
             })
             .collect();
         scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        let eager_fanout = configured_eager_fanout(scored.len());
         let eager: Vec<NodeId> = scored
             .into_iter()
-            .take(EAGER_FANOUT)
+            .take(eager_fanout)
             .map(|(id, _)| id)
             .collect();
         let attempted = eager.len();
@@ -369,5 +385,15 @@ mod tests {
         }
         let seen_size = g.seen.lock().len();
         assert!(seen_size <= SEEN_CACHE_CAPACITY);
+    }
+
+    #[test]
+    fn eager_fanout_is_bounded_by_available_peers_and_rejects_invalid_values() {
+        assert_eq!(eager_fanout(0, Some("8")), 0);
+        assert_eq!(eager_fanout(3, Some("8")), 3);
+        assert_eq!(eager_fanout(12, Some("4")), 4);
+        assert_eq!(eager_fanout(12, Some("0")), EAGER_FANOUT);
+        assert_eq!(eager_fanout(12, Some("invalid")), EAGER_FANOUT);
+        assert_eq!(eager_fanout(12, None), EAGER_FANOUT);
     }
 }
