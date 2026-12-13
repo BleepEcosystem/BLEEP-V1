@@ -1616,6 +1616,7 @@ dependencies = [
  "bleep-interop",
  "bleep-p2p",
  "bleep-pat",
+ "bleep-sig-availability",
  "bleep-state",
  "bleep-telemetry",
  "bleep-wallet-core",

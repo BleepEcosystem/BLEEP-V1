@@ -471,21 +471,19 @@ struct TxAdmissionOutcome {
 }
 
 fn admission_backpressure_response(queue_depth: usize) -> warp::reply::Response {
-    let body = serde_json::json!({
-        "status": "admission_backpressure",
-        "queue_depth": queue_depth,
-    });
-    warp::http::Response::builder()
-        .status(warp::http::StatusCode::TOO_MANY_REQUESTS)
-        .header(warp::http::header::RETRY_AFTER, "1")
-        .header(warp::http::header::CONTENT_TYPE, "application/json")
-        .body(body.to_string())
-        .unwrap_or_else(|_| {
-            warp::http::Response::builder()
-                .status(warp::http::StatusCode::INTERNAL_SERVER_ERROR)
-                .body(String::new())
-                .expect("static response status is valid")
-        })
+    let reply = warp::reply::with_status(
+        warp::reply::json(&serde_json::json!({
+            "status": "admission_backpressure",
+            "queue_depth": queue_depth,
+        })),
+        warp::http::StatusCode::TOO_MANY_REQUESTS,
+    );
+    let mut response = reply.into_response();
+    response.headers_mut().insert(
+        warp::http::header::RETRY_AFTER,
+        warp::http::HeaderValue::from_static("1"),
+    );
+    response
 }
 
 async fn admit_rpc_transaction(
