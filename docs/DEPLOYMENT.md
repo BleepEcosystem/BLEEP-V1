@@ -46,9 +46,11 @@ loopback for local-only use. The RPC interface is plain HTTP. Put an
 authenticated TLS reverse proxy in front of it before exposing it beyond a
 trusted host network.
 
-The current block producer is capped at 24 transactions per block and PBFT
-proposals use binary encoding with a reserved frame-size margin. All validators
-in a private network must run the same PBFT wire-protocol version.
+The current block producer is capped at 27 transactions per block and targets
+one-second slots; the cap leaves room for maximum-sized transactions, block
+signatures, proofs, and PBFT framing within the P2P frame limit. PBFT proposals
+use binary encoding with a reserved frame-size margin. All validators in a
+private network must run the same PBFT wire-protocol version.
 
 Each node persists its local PBFT prepare-vote locks in
 `$BLEEP_STATE_DIR/pbft-prepare-locks.jsonl` and the latest prepared block in

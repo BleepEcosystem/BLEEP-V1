@@ -78,12 +78,12 @@ pub type CommittedBlockHandler = Arc<dyn Fn(FinalizedBlock, u128) + Send + Sync>
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 // Keep the full-signature proposal below the P2P frame budget after binary encoding.
-pub const MAX_TXS_PER_BLOCK: usize = 24;
+pub const MAX_TXS_PER_BLOCK: usize = 27;
 const PROPOSAL_FRAME_OVERHEAD_RESERVE_BYTES: usize = 320 * 1024;
 const MAX_PROPOSAL_TRANSACTION_BYTES: usize =
     MAX_PBFT_PROPOSAL_BYTES - PROPOSAL_FRAME_OVERHEAD_RESERVE_BYTES;
 const _: () = assert!(MAX_TXS_PER_BLOCK * MAX_TRANSACTION_BYTES <= MAX_PROPOSAL_TRANSACTION_BYTES);
-pub const BLOCK_INTERVAL_MS: u64 = 3_000;
+pub const BLOCK_INTERVAL_MS: u64 = 1_000;
 const INITIAL_BLOCK_DELAY_MS: u64 = 10_000;
 const BLOCKS_PER_EPOCH: u64 = 1_000;
 const PROTOCOL_VERSION: u32 = bleep_core::block::CURRENT_PROTOCOL_VERSION;
@@ -131,7 +131,7 @@ pub struct ProducerConfig {
 impl Default for ProducerConfig {
     fn default() -> Self {
         Self {
-            block_interval_secs: 3,
+            block_interval_secs: 1,
             max_txs_per_block: MAX_TXS_PER_BLOCK,
             chain_id: bleep_crypto::DEFAULT_CHAIN_ID.to_string(),
             validator_id: "genesis-validator".to_string(),
