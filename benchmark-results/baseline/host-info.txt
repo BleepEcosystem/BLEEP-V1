@@ -1,0 +1,16 @@
+timestamp_utc=2026-12-13T13:53:44Z
+hostname=codespaces-700e26
+kernel=Linux 6.8.0-1070-azure x86_64 GNU/Linux
+nproc=4
+cpu_model=AMD EPYC 7763 64-Core Processor
+cgroup_cpu_quota=max
+cgroup_cpu_period=100000
+cgroup_cpu_limit=unlimited
+MemTotal:       16377412 kB
+MemAvailable:   12751700 kB
+SwapTotal:             0 kB
+SwapFree:              0 kB
+filesystem_type=ext4
+mount=/dev/loop4[/codespacemount/workspace] /workspaces
+state_filesystem=/dev/loop4 size=32G used=25G available=5.1G use=84% mount=/workspaces
+storage_smoke=dd-256MiB-completed-direct-io-fallback

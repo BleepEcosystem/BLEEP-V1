@@ -17,10 +17,11 @@ mod chaos_integration {
         let passed = engine.run_full_suite(10_000);
         let summary = engine.summary();
         assert!(
-            summary.pass_rate_pct >= 80.0,
-            "expected ≥80% pass rate, got {:.1}%",
+            summary.all_passed,
+            "all fault-injection scenarios must pass; got {:.1}%",
             summary.pass_rate_pct
         );
+        assert_eq!(summary.pass_rate_pct, 100.0);
         assert_eq!(
             passed, summary.all_passed,
             "run_full_suite result must match summary"

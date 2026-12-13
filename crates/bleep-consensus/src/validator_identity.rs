@@ -33,6 +33,10 @@ pub struct ValidatorIdentity {
     #[serde(default)]
     pub vrf_public_key: Vec<u8>,
 
+    /// Optional P2P NodeId advertised through validator identity.
+    #[serde(default)]
+    pub p2p_node_id: Option<String>,
+
     /// Stake amount in microBLEEP
     pub stake: u128,
 
@@ -88,6 +92,7 @@ impl ValidatorIdentity {
             kyber_public_key,
             signing_key_id,
             vrf_public_key: Vec::new(),
+            p2p_node_id: None,
             stake,
             state: ValidatorState::Inactive,
             reputation: 1.0,

@@ -274,6 +274,52 @@ impl PoSConsensusEngine {
     /// Select the block proposer using the previous block's verified VRF randomness.
     ///
     /// PUBLIC: Called by orchestrator during block proposal selection.
+    pub fn select_proposer_for_round(
+        height: u64,
+        round: u64,
+        validators: &[ValidatorStake],
+        previous_randomness: &[u8; 32],
+    ) -> Result<String, ConsensusError> {
+        if round == 0 {
+            return Self::select_proposer(height, validators, previous_randomness);
+        }
+        let mut filtered: Vec<_> = validators
+            .iter()
+            .filter(|validator| validator.can_participate())
+            .cloned()
+            .collect();
+        filtered.sort_by(|left, right| left.id.cmp(&right.id));
+        if filtered.is_empty() {
+            return Err(ConsensusError::InsufficientValidatorParticipation {
+                participation_rate: 0.0,
+                threshold: 0.66,
+            });
+        }
+        let total_stake = filtered
+            .iter()
+            .try_fold(0u64, |total, validator| total.checked_add(validator.stake))
+            .ok_or_else(|| ConsensusError::ProposalRejected {
+                reason: "Total validator stake overflow".to_string(),
+            })?;
+        if total_stake == 0 {
+            return Err(ConsensusError::ProposalRejected {
+                reason: "Total validator stake is zero".to_string(),
+            });
+        }
+        let base_seed = Self::compute_seed(height, previous_randomness);
+        let mut seed: [u8; 32] = Sha256::digest(base_seed.to_le_bytes()).into();
+        for _ in 0..round {
+            seed = Sha256::digest(seed).into();
+        }
+        let selection = u64::from_le_bytes(seed[..8].try_into().unwrap_or([0; 8])) % total_stake;
+        let mut accumulated = 0u64;
+        let selected = filtered.iter().find(|validator| {
+            accumulated = accumulated.saturating_add(validator.stake);
+            accumulated > selection
+        });
+        Ok(selected.map_or_else(|| filtered[0].id.clone(), |validator| validator.id.clone()))
+    }
+
     pub fn select_proposer(
         height: u64,
         validators: &[ValidatorStake],
@@ -487,6 +533,34 @@ mod tests {
         let p1 = PoSConsensusEngine::select_proposer(100, &validators, &randomness).unwrap();
         let p2 = PoSConsensusEngine::select_proposer(100, &validators, &randomness).unwrap();
         assert_eq!(p1, p2);
+    }
+
+    #[test]
+    fn test_select_proposer_for_round_is_deterministic() {
+        let validators = vec![
+            ValidatorStake {
+                id: "v1".to_string(),
+                stake: 100,
+                active: true,
+                slashing_count: 0,
+                vrf_public_key: test_vrf_public_key(b"v1"),
+            },
+            ValidatorStake {
+                id: "v2".to_string(),
+                stake: 200,
+                active: true,
+                slashing_count: 0,
+                vrf_public_key: test_vrf_public_key(b"v2"),
+            },
+        ];
+        let randomness = PoSConsensusEngine::genesis_randomness("genesis");
+        let first = PoSConsensusEngine::select_proposer_for_round(100, 1, &validators, &randomness)
+            .unwrap();
+        let second =
+            PoSConsensusEngine::select_proposer_for_round(100, 1, &validators, &randomness)
+                .unwrap();
+        assert_eq!(first, second);
+        assert!(validators.iter().any(|validator| validator.id == first));
     }
 
     #[test]

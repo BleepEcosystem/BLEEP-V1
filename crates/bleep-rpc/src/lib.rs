@@ -63,6 +63,8 @@ use bleep_state::state_merkle::MerkleProof;
 
 const FAUCET_TREASURY_ADDRESS: &str = "BLEEP_FAUCET_TREASURY";
 const MAX_RPC_JSON_BODY_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_TRANSACTION_RPC_BODY_BYTES: u64 = 60 * 1024;
+const TX_BATCH_MAX: usize = 64;
 
 fn limited_json_body<T: DeserializeOwned + Send>(
 ) -> impl Filter<Extract = (T,), Error = warp::Rejection> + Copy {
@@ -79,6 +81,17 @@ pub struct RpcState {
     pub txs_processed: Arc<std::sync::atomic::AtomicU64>,
     pub peer_count: Arc<std::sync::atomic::AtomicUsize>,
     pub chain_height: Arc<std::sync::atomic::AtomicU64>,
+    pub highest_known_height: Arc<std::sync::atomic::AtomicU64>,
+    pub consensus_view: Arc<std::sync::atomic::AtomicU64>,
+    pub verify_queue_depth: Arc<std::sync::atomic::AtomicUsize>,
+    pub verify_queue: Arc<tokio::sync::Semaphore>,
+    pub verify_concurrency: Arc<tokio::sync::Semaphore>,
+    pub chain_stalled_seconds: Arc<std::sync::atomic::AtomicU64>,
+    pub last_tx_admitted_secs: Arc<std::sync::atomic::AtomicU64>,
+    pub tx_admitted_total: Arc<std::sync::atomic::AtomicU64>,
+    pub tx_rejected_total: Arc<std::sync::atomic::AtomicU64>,
+    pub tx_backpressure_total: Arc<std::sync::atomic::AtomicU64>,
+    pub degraded_reason: Arc<RwLock<Option<String>>>,
     pub disk_free_bytes: Arc<std::sync::atomic::AtomicU64>,
     pub disk_total_bytes: Arc<std::sync::atomic::AtomicU64>,
     pub blocks_per_epoch: Option<u64>,
@@ -131,6 +144,31 @@ impl RpcState {
             txs_processed: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             peer_count: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             chain_height: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            highest_known_height: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            consensus_view: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            verify_queue_depth: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            verify_queue: Arc::new(tokio::sync::Semaphore::new(
+                std::env::var("BLEEP_TX_VERIFY_QUEUE_MAX")
+                    .ok()
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(512),
+            )),
+            verify_concurrency: Arc::new(tokio::sync::Semaphore::new(
+                std::env::var("BLEEP_TX_VERIFY_CONCURRENCY")
+                    .ok()
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or_else(|| {
+                        std::thread::available_parallelism()
+                            .map(|count| count.get().saturating_mul(2).min(8).max(1))
+                            .unwrap_or(1)
+                    }),
+            )),
+            chain_stalled_seconds: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            last_tx_admitted_secs: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            tx_admitted_total: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            tx_rejected_total: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            tx_backpressure_total: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            degraded_reason: Arc::new(RwLock::new(None)),
             disk_free_bytes: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             disk_total_bytes: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             blocks_per_epoch: None,
@@ -239,6 +277,29 @@ impl RpcState {
     pub fn uptime_secs(&self) -> u64 {
         now_secs().saturating_sub(self.start_time)
     }
+
+    pub fn update_watchdog(
+        &self,
+        highest_known_height: u64,
+        consensus_view: u64,
+        verify_queue_depth: usize,
+        chain_stalled_seconds: u64,
+    ) {
+        self.highest_known_height
+            .store(highest_known_height, std::sync::atomic::Ordering::Relaxed);
+        self.consensus_view
+            .store(consensus_view, std::sync::atomic::Ordering::Relaxed);
+        self.verify_queue_depth
+            .store(verify_queue_depth, std::sync::atomic::Ordering::Relaxed);
+        self.chain_stalled_seconds
+            .store(chain_stalled_seconds, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn set_degraded_reason(&self, reason: Option<String>) {
+        if let Ok(mut slot) = self.degraded_reason.write() {
+            *slot = reason;
+        }
+    }
 }
 
 impl Default for RpcState {
@@ -286,6 +347,13 @@ struct HealthResp {
     peer_count_live: usize,
     pool_pending_count: usize,
     pool_pending_bytes: usize,
+    chain_lag_blocks: u64,
+    highest_known_height: u64,
+    consensus_view: u64,
+    verify_queue_depth: usize,
+    chain_stalled_seconds: u64,
+    last_tx_admitted_secs: u64,
+    degraded_reason: Option<String>,
     last_error: Option<String>,
     uptime_secs: u64,
     version: &'static str,
@@ -343,6 +411,20 @@ impl TxReq {
     pub fn parse(data: &[u8]) -> Result<Self, serde_json::Error> {
         serde_json::from_slice(data)
     }
+
+    fn into_transaction(self) -> bleep_core::transaction::ZKTransaction {
+        bleep_core::transaction::ZKTransaction {
+            version: self.version,
+            chain_id: self.chain_id,
+            sender: self.sender,
+            receiver: self.receiver,
+            amount: self.amount,
+            fee: self.fee,
+            timestamp: self.timestamp,
+            nonce: self.nonce,
+            signature: self.signature,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -374,6 +456,171 @@ fn mempool_saturated_response(pending: usize) -> Result<warp::reply::Response, w
                 .expect("static response status is valid")
         });
     Ok(response.into_response())
+}
+
+#[derive(Serialize)]
+struct TxAdmissionResult {
+    tx_id: String,
+    status: &'static str,
+}
+
+struct TxAdmissionOutcome {
+    tx_id: String,
+    status: &'static str,
+    http_status: warp::http::StatusCode,
+}
+
+fn admission_backpressure_response(queue_depth: usize) -> warp::reply::Response {
+    let reply = warp::reply::with_status(
+        warp::reply::json(&serde_json::json!({
+            "status": "admission_backpressure",
+            "queue_depth": queue_depth,
+        })),
+        warp::http::StatusCode::TOO_MANY_REQUESTS,
+    );
+    let mut response = reply.into_response();
+    response.headers_mut().insert(
+        warp::http::header::RETRY_AFTER,
+        warp::http::HeaderValue::from_static("1"),
+    );
+    response
+}
+
+async fn admit_rpc_transaction(
+    st: RpcState,
+    tx: bleep_core::transaction::ZKTransaction,
+) -> TxAdmissionOutcome {
+    let tx_id = tx.get_hash();
+
+    if let Some(state_mgr) = st.state_mgr.as_ref() {
+        if let Err(error) = state_mgr
+            .lock()
+            .validate_transaction_timestamp(tx.timestamp)
+        {
+            log::warn!("RPC transaction rejected: {error}");
+            return TxAdmissionOutcome {
+                tx_id,
+                status: "timestamp_outside_configured_replay_window",
+                http_status: warp::http::StatusCode::BAD_REQUEST,
+            };
+        }
+    }
+
+    let Some(pool) = st.transaction_pool.as_ref() else {
+        return TxAdmissionOutcome {
+            tx_id,
+            status: "TransactionPool not attached to RPC state",
+            http_status: warp::http::StatusCode::SERVICE_UNAVAILABLE,
+        };
+    };
+
+    let gossip_payload = match bincode::serde::encode_to_vec(&tx, bincode::config::standard()) {
+        Ok(payload) => payload,
+        Err(error) => {
+            log::error!("Failed to encode accepted transaction for gossip: {error}");
+            return TxAdmissionOutcome {
+                tx_id,
+                status: "encoding_failed",
+                http_status: warp::http::StatusCode::INTERNAL_SERVER_ERROR,
+            };
+        }
+    };
+
+    let pending = pool.pool_size().await;
+    let pending_bytes = pool.pending_bytes();
+    let (max_entries, max_bytes) = pool.capacity();
+    let transaction_bytes = bleep_core::transaction::transaction_size(&tx);
+    if pending >= max_entries || pending_bytes.saturating_add(transaction_bytes) > max_bytes {
+        return TxAdmissionOutcome {
+            tx_id,
+            status: "mempool saturated",
+            http_status: warp::http::StatusCode::TOO_MANY_REQUESTS,
+        };
+    }
+
+    let sig_hash = bleep_sig_availability::hash_sig(&tx.signature);
+    let cached = pool.get_sig(&sig_hash).is_some();
+    let verified = if cached {
+        true
+    } else {
+        let queue_permit = match st.verify_queue.clone().try_acquire_owned() {
+            Ok(permit) => permit,
+            Err(_) => {
+                st.tx_backpressure_total
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let queue_depth = st
+                    .verify_queue_depth
+                    .load(std::sync::atomic::Ordering::Relaxed);
+                return TxAdmissionOutcome {
+                    tx_id,
+                    status: "admission_backpressure",
+                    http_status: warp::http::StatusCode::TOO_MANY_REQUESTS,
+                };
+            }
+        };
+        st.verify_queue_depth
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let concurrency = Arc::clone(&st.verify_concurrency);
+        let verification_tx = tx.clone();
+        let verification = tokio::task::spawn_blocking(move || {
+            let _queue_permit = queue_permit;
+            let Ok(_concurrency_permit) = concurrency.blocking_acquire_owned() else {
+                return false;
+            };
+            verification_tx.verify_account_authorization()
+        })
+        .await;
+        st.verify_queue_depth
+            .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        matches!(verification, Ok(true))
+    };
+
+    if !verified {
+        st.tx_rejected_total
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        return TxAdmissionOutcome {
+            tx_id,
+            status: "transaction validation failed",
+            http_status: warp::http::StatusCode::UNPROCESSABLE_ENTITY,
+        };
+    }
+
+    if !pool.add_transaction_verified(tx).await {
+        st.tx_rejected_total
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let pending = pool.pool_size().await;
+        let pending_bytes = pool.pending_bytes();
+        let status = if pending >= max_entries
+            || pending_bytes.saturating_add(transaction_bytes) > max_bytes
+        {
+            "mempool saturated"
+        } else {
+            "transaction validation or admission failed"
+        };
+        return TxAdmissionOutcome {
+            tx_id,
+            status,
+            http_status: if status == "mempool saturated" {
+                warp::http::StatusCode::TOO_MANY_REQUESTS
+            } else {
+                warp::http::StatusCode::UNPROCESSABLE_ENTITY
+            },
+        };
+    }
+
+    st.last_tx_admitted_secs
+        .store(now_secs(), std::sync::atomic::Ordering::Relaxed);
+    st.tx_admitted_total
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Some(node) = st.p2p_node.as_ref() {
+        node.broadcast(MessageType::Transaction, gossip_payload);
+    }
+
+    TxAdmissionOutcome {
+        tx_id,
+        status: "accepted_durable",
+        http_status: warp::http::StatusCode::ACCEPTED,
+    }
 }
 
 #[derive(Serialize)]
@@ -739,7 +986,33 @@ pub fn rpc_routes_with_state(
                 .block_producer
                 .as_ref()
                 .and_then(|producer| producer.last_error_message());
-            let status = if tip_age_secs.is_none_or(|age| age > 60) {
+            let highest_known_height = st
+                .highest_known_height
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let local_height = st.chain_height.load(std::sync::atomic::Ordering::Relaxed);
+            let chain_lag_blocks = highest_known_height.saturating_sub(local_height);
+            let consensus_view = st
+                .consensus_view
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let verify_queue_depth = st
+                .verify_queue_depth
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let chain_stalled_seconds = st
+                .chain_stalled_seconds
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let last_tx_admitted_secs = st
+                .last_tx_admitted_secs
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let degraded_reason = st
+                .degraded_reason
+                .read()
+                .ok()
+                .and_then(|reason| reason.clone());
+            let status = if degraded_reason.is_some()
+                || chain_stalled_seconds > 30
+                || chain_lag_blocks > 5
+                || tip_age_secs.is_none_or(|age| age > 60)
+            {
                 "degraded"
             } else {
                 "ok"
@@ -756,6 +1029,13 @@ pub fn rpc_routes_with_state(
                 peer_count_live,
                 pool_pending_count,
                 pool_pending_bytes,
+                chain_lag_blocks,
+                highest_known_height,
+                consensus_view,
+                verify_queue_depth,
+                chain_stalled_seconds,
+                last_tx_admitted_secs,
+                degraded_reason,
                 last_error,
                 uptime_secs: st.uptime_secs(),
                 version: env!("CARGO_PKG_VERSION"),
@@ -806,8 +1086,8 @@ pub fn rpc_routes_with_state(
                 let p2p_node = st.p2p_node.clone();
 
                 // Check if TransactionPool is attached
-                let pool = match st.transaction_pool {
-                    Some(p) => p,
+                let pool = match st.transaction_pool.as_ref() {
+                    Some(p) => Arc::clone(p),
                     None => {
                         let resp = warp::reply::json(&TxResp {
                             tx_id: "error".to_string(),
@@ -883,10 +1163,61 @@ pub fn rpc_routes_with_state(
                     return Ok::<_, warp::Rejection>(mempool_saturated_response(pending)?);
                 }
 
-                // Try to add transaction to pool
-                let admitted = pool.add_transaction(tx).await;
+                let sig_hash = bleep_sig_availability::hash_sig(&tx.signature);
+                let admitted = if pool.get_sig(&sig_hash).is_some() {
+                    pool.add_transaction_verified(tx).await
+                } else {
+                    let queue_permit = match st.verify_queue.clone().try_acquire_owned() {
+                        Ok(permit) => permit,
+                        Err(_) => {
+                            st.tx_backpressure_total
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let queue_depth = st
+                                .verify_queue_depth
+                                .load(std::sync::atomic::Ordering::Relaxed);
+                            let body = serde_json::json!({
+                                "status": "admission_backpressure",
+                                "queue_depth": queue_depth,
+                            });
+                            let response = warp::http::Response::builder()
+                                .status(warp::http::StatusCode::TOO_MANY_REQUESTS)
+                                .header(warp::http::header::RETRY_AFTER, "1")
+                                .header(warp::http::header::CONTENT_TYPE, "application/json")
+                                .body(body.to_string())
+                                .unwrap_or_else(|_| {
+                                    warp::http::Response::builder()
+                                        .status(warp::http::StatusCode::INTERNAL_SERVER_ERROR)
+                                        .body(String::new())
+                                        .expect("static response status is valid")
+                                });
+                            return Ok::<_, warp::Rejection>(response.into_response());
+                        }
+                    };
+                    st.verify_queue_depth
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let concurrency = Arc::clone(&st.verify_concurrency);
+                    let verification_tx = tx.clone();
+                    let verified = tokio::task::spawn_blocking(move || {
+                        let _queue_permit = queue_permit;
+                        let Ok(_concurrency_permit) = concurrency.blocking_acquire_owned() else {
+                            return false;
+                        };
+                        verification_tx.verify_account_authorization()
+                    })
+                    .await
+                    .unwrap_or(false);
+                    st.verify_queue_depth
+                        .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+                    if !verified {
+                        false
+                    } else {
+                        pool.add_transaction_verified(tx).await
+                    }
+                };
 
                 if admitted {
+                    st.tx_admitted_total
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     if let Some(node) = p2p_node {
                         node.broadcast(MessageType::Transaction, gossip_payload);
                     }
@@ -899,6 +1230,8 @@ pub fn rpc_routes_with_state(
                             .into_response(),
                     )
                 } else {
+                    st.tx_rejected_total
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let pending = pool.pool_size().await;
                     let pending_bytes = pool.pending_bytes();
                     if pending >= max_entries
@@ -926,6 +1259,134 @@ pub fn rpc_routes_with_state(
                                 .expect("static response status is valid")
                         });
                     Ok(response.into_response())
+                }
+            },
+        );
+
+    // POST /rpc/tx/binary
+    let tx_binary = warp::path!("rpc" / "tx" / "binary")
+        .and(warp::post())
+        .and(
+            warp::body::content_length_limit(MAX_TRANSACTION_RPC_BODY_BYTES)
+                .and(warp::body::bytes()),
+        )
+        .and(auth_filter_with_permission(
+            Arc::clone(&state_inner),
+            Some(Permission::SubmitTransaction),
+        ))
+        .and(with_rpc_state(rpc.clone()))
+        .and_then(
+            |body: bytes::Bytes, _claims: SessionClaims, st: RpcState| async move {
+                let (tx, consumed) = match bincode::serde::decode_from_slice::<
+                    bleep_core::transaction::ZKTransaction,
+                    _,
+                >(&body, bincode::config::standard())
+                {
+                    Ok(decoded) => decoded,
+                    Err(error) => {
+                        let resp = warp::reply::json(&TxAdmissionResult {
+                            tx_id: "rejected".into(),
+                            status: "invalid_binary_transaction",
+                        });
+                        return Ok::<_, warp::Rejection>(
+                            warp::reply::with_status(resp, warp::http::StatusCode::BAD_REQUEST)
+                                .into_response(),
+                        );
+                    }
+                };
+                if consumed != body.len() {
+                    let resp = warp::reply::json(&TxAdmissionResult {
+                        tx_id: "rejected".into(),
+                        status: "invalid_binary_transaction",
+                    });
+                    return Ok::<_, warp::Rejection>(
+                        warp::reply::with_status(resp, warp::http::StatusCode::BAD_REQUEST)
+                            .into_response(),
+                    );
+                }
+                let outcome = admit_rpc_transaction(st, tx).await;
+                if outcome.status == "admission_backpressure" {
+                    return Ok::<_, warp::Rejection>(
+                        admission_backpressure_response(
+                            outcome.http_status.as_u16().saturating_sub(429) as usize,
+                        )
+                        .into_response(),
+                    );
+                }
+                let resp = warp::reply::json(&TxAdmissionResult {
+                    tx_id: outcome.tx_id,
+                    status: outcome.status,
+                });
+                Ok::<_, warp::Rejection>(
+                    warp::reply::with_status(resp, outcome.http_status).into_response(),
+                )
+            },
+        );
+
+    // POST /rpc/tx/batch
+    let tx_batch = warp::path!("rpc" / "tx" / "batch")
+        .and(warp::post())
+        .and(
+            warp::body::content_length_limit(MAX_RPC_JSON_BODY_BYTES)
+                .and(warp::body::json::<Vec<TxReq>>()),
+        )
+        .and(auth_filter_with_permission(
+            Arc::clone(&state_inner),
+            Some(Permission::SubmitTransaction),
+        ))
+        .and(with_rpc_state(rpc.clone()))
+        .and_then(
+            |reqs: Vec<TxReq>, _claims: SessionClaims, st: RpcState| async move {
+                if reqs.len() > TX_BATCH_MAX {
+                    let resp = warp::reply::json(&serde_json::json!({
+                        "status": "batch_too_large",
+                        "max_transactions": TX_BATCH_MAX,
+                    }));
+                    return Ok::<_, warp::Rejection>(
+                        warp::reply::with_status(resp, warp::http::StatusCode::BAD_REQUEST)
+                            .into_response(),
+                    );
+                }
+
+                let mut results = Vec::with_capacity(reqs.len());
+                let mut backpressure = false;
+                let mut accepted = 0usize;
+                for req in reqs {
+                    let outcome = admit_rpc_transaction(st.clone(), req.into_transaction()).await;
+                    if outcome.status == "admission_backpressure" {
+                        backpressure = true;
+                    }
+                    if outcome.status == "accepted_durable" {
+                        accepted = accepted.saturating_add(1);
+                    }
+                    results.push(TxAdmissionResult {
+                        tx_id: outcome.tx_id,
+                        status: outcome.status,
+                    });
+                }
+
+                let http_status = if backpressure {
+                    warp::http::StatusCode::TOO_MANY_REQUESTS
+                } else if accepted == results.len() {
+                    warp::http::StatusCode::ACCEPTED
+                } else {
+                    warp::http::StatusCode::MULTI_STATUS
+                };
+                let resp = warp::reply::json(&serde_json::json!({
+                    "accepted": accepted,
+                    "results": results,
+                }));
+                if backpressure {
+                    let mut response = warp::reply::with_status(resp, http_status).into_response();
+                    response.headers_mut().insert(
+                        warp::http::header::RETRY_AFTER,
+                        warp::http::HeaderValue::from_static("1"),
+                    );
+                    Ok::<_, warp::Rejection>(response)
+                } else {
+                    Ok::<_, warp::Rejection>(
+                        warp::reply::with_status(resp, http_status).into_response(),
+                    )
                 }
             },
         );
@@ -1661,6 +2122,8 @@ pub fn rpc_routes_with_state(
         .or(wallet)
         .or(ai)
         .or(tx_submit)
+        .or(tx_binary)
+        .or(tx_batch)
         .or(tx_nonce)
         .or(mint)
         .or(tx_history)
@@ -4651,10 +5114,33 @@ fn metrics_prometheus(
                 .transaction_pool
                 .as_ref()
                 .map_or(0, |pool| pool.pending_bytes());
+            let tx_admitted_total = st
+                .tx_admitted_total
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let tx_rejected_total = st
+                .tx_rejected_total
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let tx_backpressure_total = st
+                .tx_backpressure_total
+                .load(std::sync::atomic::Ordering::Relaxed);
             let slot_skips_total = st
                 .block_producer
                 .as_ref()
                 .map_or(0, |producer| producer.slot_skips_total());
+            let highest_known_height = st
+                .highest_known_height
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let chain_lag_blocks = highest_known_height.saturating_sub(height);
+            let consensus_view = st.consensus_view.load(std::sync::atomic::Ordering::Relaxed);
+            let verify_queue_depth = st
+                .verify_queue_depth
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let chain_stalled_seconds = st
+                .chain_stalled_seconds
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let last_tx_admitted_secs = st
+                .last_tx_admitted_secs
+                .load(std::sync::atomic::Ordering::Relaxed);
 
             let body = format!(
                 r#"# HELP bleep_chain_height Current canonical chain height (block number).
@@ -4684,6 +5170,42 @@ bleep_mempool_pending_bytes {pool_pending_bytes}
 # HELP bleep_slot_skips_total Total per-height proposer slot skips.
 # TYPE bleep_slot_skips_total counter
 bleep_slot_skips_total {slot_skips_total}
+
+# HELP bleep_chain_lag_blocks Current local tip gap against the highest known peer height.
+# TYPE bleep_chain_lag_blocks gauge
+bleep_chain_lag_blocks {chain_lag_blocks}
+
+# HELP bleep_chain_stalled_seconds Seconds since the canonical chain last advanced.
+# TYPE bleep_chain_stalled_seconds gauge
+bleep_chain_stalled_seconds {chain_stalled_seconds}
+
+# HELP bleep_chain_tip_height Highest known chain tip height observed by this node.
+# TYPE bleep_chain_tip_height gauge
+bleep_chain_tip_height {highest_known_height}
+
+# HELP bleep_consensus_view Current PBFT consensus view.
+# TYPE bleep_consensus_view gauge
+bleep_consensus_view {consensus_view}
+
+# HELP bleep_tx_verify_queue_depth Number of queued transaction signatures awaiting verification.
+# TYPE bleep_tx_verify_queue_depth gauge
+bleep_tx_verify_queue_depth {verify_queue_depth}
+
+# HELP bleep_tx_admitted_total Total transactions admitted to the mempool.
+# TYPE bleep_tx_admitted_total counter
+bleep_tx_admitted_total {tx_admitted_total}
+
+# HELP bleep_tx_rejected_total Total transactions rejected from admission.
+# TYPE bleep_tx_rejected_total counter
+bleep_tx_rejected_total {tx_rejected_total}
+
+# HELP bleep_tx_backpressure_total Total requests rejected by verification queue backpressure.
+# TYPE bleep_tx_backpressure_total counter
+bleep_tx_backpressure_total {tx_backpressure_total}
+
+# HELP bleep_last_tx_admitted_timestamp_seconds Unix timestamp of the latest admitted transaction.
+# TYPE bleep_last_tx_admitted_timestamp_seconds gauge
+bleep_last_tx_admitted_timestamp_seconds {last_tx_admitted_secs}
 
 # HELP bleep_node_uptime_seconds Seconds since node startup.
 # TYPE bleep_node_uptime_seconds counter
@@ -5784,6 +6306,11 @@ mod tests {
         assert_eq!(health["blocks_per_min_5m"], 0.0);
         assert_eq!(health["pool_pending_count"], 0);
         assert_eq!(health["pool_pending_bytes"], 0);
+        assert_eq!(health["chain_lag_blocks"], 0);
+        assert_eq!(health["consensus_view"], 0);
+        assert_eq!(health["verify_queue_depth"], 0);
+        assert_eq!(health["chain_stalled_seconds"], 0);
+        assert!(health.get("degraded_reason").is_some());
 
         let metrics = request()
             .method("GET")
@@ -5794,6 +6321,11 @@ mod tests {
         let body = std::str::from_utf8(metrics.body()).expect("metrics body");
         assert!(body.contains("bleep_mempool_pending_transactions 0"));
         assert!(body.contains("bleep_slot_skips_total 0"));
+        assert!(body.contains("bleep_chain_lag_blocks 0"));
+        assert!(body.contains("bleep_chain_stalled_seconds 0"));
+        assert!(body.contains("bleep_chain_tip_height 0"));
+        assert!(body.contains("bleep_consensus_view 0"));
+        assert!(body.contains("bleep_tx_verify_queue_depth 0"));
     }
 
     #[tokio::test]

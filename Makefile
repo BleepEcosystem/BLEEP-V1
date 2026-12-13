@@ -3,6 +3,19 @@
 # Default target
 all: check test
 
+.PHONY: chaos-baseline benchmark-host benchmark
+chaos-baseline:
+	bash tools/chaos/run.sh fast
+
+chaos-complete:
+	bash tools/chaos/run.sh complete
+
+benchmark-host:
+	bash tools/bench/collect-host-info.sh benchmark-results/host-info.txt
+
+benchmark:
+	bash tools/bench/benchmark.sh
+
 # Build the project
 build:
 	cargo build --release
