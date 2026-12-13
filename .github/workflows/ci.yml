@@ -38,18 +38,26 @@ jobs:
           fi
 
   chaos-baseline:
-    name: Chaos Baseline Gate
+    name: Complete Resilience Gate
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libclang-dev clang llvm-dev \
+            librocksdb-dev libsnappy-dev liblz4-dev libzstd-dev \
+            protobuf-compiler libssl-dev pkg-config
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # pinned action
         with:
           toolchain: 1.98.1
 
-      - name: Run fast chaos baseline
-        run: bash tools/chaos/run.sh fast
+      - name: Run complete fault-injection suite
+        run: bash tools/chaos/run.sh complete
 
   # ------------------------------------------------------------------ #
   #  1. FORMAT CHECK                                                     #
@@ -117,7 +125,7 @@ jobs:
   build:
     name: Build (${{ matrix.profile }})
     runs-on: ubuntu-22.04
-    needs: fmt
+    needs: [fmt, chaos-baseline]
     strategy:
       fail-fast: false
       matrix:
@@ -177,7 +185,7 @@ jobs:
   test:
     name: Workspace Tests
     runs-on: ubuntu-22.04
-    needs: build
+    needs: [build, chaos-baseline]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -236,7 +244,7 @@ jobs:
   integration:
     name: Integration Tests
     runs-on: ubuntu-22.04
-    needs: test
+    needs: [test, chaos-baseline]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 

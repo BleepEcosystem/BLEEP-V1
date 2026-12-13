@@ -405,7 +405,7 @@ impl LivePbftFinality {
             .get(validator_id)
             .ok_or_else(|| format!("View-change signer {validator_id} is not in committee"))?;
         let signed_payload = view_change_signature_payload(height, round, live_validators);
-        verify_pbft_signature(public_key, &signed_payload, signature)
+        verify_pbft_signature(public_key, &signed_payload, signature, validator_id)
             .map_err(|error| format!("Invalid view-change signature: {error}"))?;
         drop(engine);
 
@@ -813,9 +813,9 @@ impl LivePbftFinality {
                 validator_id,
                 live_validators,
                 signature,
-            } => {
-                self.receive_view_change(height, round, &validator_id, &live_validators, &signature)
-            }
+            } => self
+                .receive_view_change(height, round, &validator_id, &live_validators, &signature)
+                .map(|_| ()),
         }
     }
 
@@ -1433,7 +1433,6 @@ pub struct PbftConsensusEngine {
     #[allow(dead_code)]
     current_view: u64,
     certified_view: u64,
-    view_change_votes: HashMap<(u64, u64), HashMap<String, Vec<String>>>,
 
     /// Per-block prepare-vote accumulators, populated after signature checks.
     prepare_votes: HashMap<u64, HashSet<String>>,
@@ -1562,7 +1561,6 @@ impl PbftConsensusEngine {
             finalized_blocks: HashMap::new(),
             current_view: 0,
             certified_view: 0,
-            view_change_votes: HashMap::new(),
             prepare_votes: HashMap::new(),
             commit_votes: HashMap::new(),
             finality_certificates: HashMap::new(),

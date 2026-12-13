@@ -307,7 +307,7 @@ impl PoSConsensusEngine {
             });
         }
         let base_seed = Self::compute_seed(height, previous_randomness);
-        let mut seed = base_seed;
+        let mut seed: [u8; 32] = Sha256::digest(base_seed.to_le_bytes()).into();
         for _ in 0..round {
             seed = Sha256::digest(seed).into();
         }

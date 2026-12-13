@@ -125,8 +125,6 @@ pub const MAX_PENDING_PER_SENDER: usize = MAX_PENDING_NONCE_GAP as usize + 1;
 /// Accounted transaction bytes per pool; excludes container and allocator overhead.
 pub const MAX_POOL_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_POOL_ENTRIES: usize = 20_000;
-pub(crate) const MAX_CONFIGURED_POOL_BYTES: usize = 1024 * 1024 * 1024;
-pub(crate) const MAX_CONFIGURED_POOL_ENTRIES: usize = 100_000;
 
 pub(crate) fn configured_pool_limits(
     requested_entries: usize,

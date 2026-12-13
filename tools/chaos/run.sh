@@ -9,12 +9,25 @@ cd "$ROOT"
 case "$MODE" in
   fast)
     export PATH="$HOME/.cargo/bin:$PATH"
-    cargo test -p bleep-consensus validator_crash_within_bft_bound_passes double_sign_always_detected load_stress_10k_tps_passes_with_4096_cap -- --nocapture
+    cargo test --locked -p bleep-consensus validator_crash_within_bft_bound_passes --lib -- --nocapture
+    cargo test --locked -p bleep-consensus tx_replay_rejected --lib -- --nocapture
+    cargo test --locked -p bleep-consensus long_range_reorg_beyond_finality_rejected --lib -- --nocapture
+    cargo test --locked -p bleep-consensus view_change_never_creates_finality_certificate --lib -- --nocapture
+    cargo test --locked -p bleep-consensus four_validator_single_loss_recovers --lib -- --nocapture
+    cargo test --locked -p bleep-consensus four_validator_quorum_loss_halts --lib -- --nocapture
+    cargo test --locked -p bleep-consensus full_chaos_suite_7_validators --lib -- --nocapture
     ;;
   unit)
     export PATH="$HOME/.cargo/bin:$PATH"
-    cargo test -p bleep-consensus chaos -- --nocapture
-    cargo test --test sprint9_integration chaos_integration -- --nocapture
+    cargo test --locked -p bleep-consensus chaos -- --nocapture
+    cargo test --locked --test sprint9_integration chaos_integration -- --nocapture
+    ;;
+  complete)
+    export PATH="$HOME/.cargo/bin:$PATH"
+    bash "$0" fast
+    cargo test --locked --test sprint9_integration chaos_integration::chaos_full_suite_7_validators_majority_pass -- --exact --nocapture
+    cargo test --locked --test sprint9_integration chaos_integration::chaos_72h_harness_iterates -- --exact --nocapture
+    cargo test --locked -p bleep-root --bin bleep committed_block_tests -- --nocapture
     ;;
   external)
     HARNESS=${BLEEP_CHAOS_HARNESS:-}

@@ -7,6 +7,9 @@ all: check test
 chaos-baseline:
 	bash tools/chaos/run.sh fast
 
+chaos-complete:
+	bash tools/chaos/run.sh complete
+
 benchmark-host:
 	bash tools/bench/collect-host-info.sh benchmark-results/host-info.txt
 
