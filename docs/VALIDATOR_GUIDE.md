@@ -48,6 +48,9 @@ The saved configuration supplies the ports, state directory, binary, RPC endpoin
 ```
 
 The restart path runs the preflight checks before starting the node.
+The launcher's saved `--network` setting selects `BLEEP_NETWORK_MODE`; use
+`testnet` for the public test network or `mainnet` only with the separately
+reviewed mainnet genesis and registry.
 
 ## Preflight and status
 
@@ -59,6 +62,13 @@ The restart path runs the preflight checks before starting the node.
 `doctor` checks the binary, both local ports, seed/RPC reachability, and account balance when an address is configured. The node itself checks Linux NTP synchronization and requires an offset of at most 500 ms before starting outside single-node development mode.
 
 `status` reports active/inactive state, current stake, peer count, and the latest chain height exposed by the node.
+
+The launcher binds the embedded plain-HTTP RPC listener to
+`127.0.0.1:<rpc-port>` by default. Keep it private and publish RPC through an
+authenticated TLS reverse proxy with firewall and rate-limit rules. If the
+RPC must bind another interface, set `BLEEP_RPC_LISTEN_ADDR` or pass
+`--rpc-listen-addr HOST:PORT` deliberately; never expose the node's plain-HTTP
+listener directly to the public internet.
 
 ## Start at boot
 
@@ -77,6 +87,7 @@ The generated TOML is the source of truth for restarts. Change it deliberately, 
 - `BLEEP_SNAPSHOT_INTERVAL` — snapshot every N committed blocks (default `1000`).
 - `BLEEP_SNAPSHOT_RETAIN` — number of newest snapshots to keep (default `3`; must be positive). Old snapshots are pruned only after a new snapshot completes.
 - `BLEEP_TX_REPLAY_WINDOW_SECS` — maximum accepted client timestamp skew in either direction (default `30`; must be positive).
+- `BLEEP_ENABLE_VIEW_CHANGE` — enable quorum-certified proposer failover when no proposal arrives (default `true`; set the same value on every validator). PBFT V4 view changes are scoped to a block height, proposals carry their quorum certificate, and fallback views avoid repeating eligible proposers until each has had a turn. All validators must run the same protocol version and registry.
 
 Snapshots require at least the estimated database size plus 64 MiB free before writing. `/metrics` exposes `bleep_disk_free_bytes`, `bleep_disk_total_bytes`, and `bleep_disk_usage_percent`; the node logs an alert at 85% filesystem usage.
 

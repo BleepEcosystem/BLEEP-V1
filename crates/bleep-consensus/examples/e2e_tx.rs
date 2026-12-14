@@ -41,10 +41,10 @@ async fn main() -> Result<(), String> {
 
     let mut rejected = Block::new(1, vec![], "genesis".into());
     rejected.timestamp = 1;
-    rejected.sign_block_with_pk(&local_secret_key, &local_public_key)?;
-    finality.receive_proposal(&rejected)?;
-    println!("Rejecting first candidate at height 1");
-    finality.abandon_proposal(1)?;
+    match finality.receive_proposal(&rejected) {
+        Ok(()) => return Err("Invalid candidate was unexpectedly accepted".into()),
+        Err(error) => println!("Rejecting invalid candidate at height 1: {error}"),
+    }
 
     let mut replacement = Block::new(1, vec![], "genesis".into());
     replacement.timestamp = 2;

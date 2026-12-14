@@ -137,12 +137,11 @@ bash ./demo_interchain.sh
 bash ./test_tps.sh
 ```
 
-The current load generator submits to and measures inclusion through one RPC
-endpoint (`BLEEP_RPC`); it does not yet verify transaction inclusion on every
-validator. For a 10,000-transaction run and the required sender/admin setup,
-see [Funding TPS benchmark senders](docs/DEPLOYMENT.md#funding-tps-benchmark-senders).
-For a multi-validator test, configure `BLEEP_TPS_PEERS` only if using an
-external monitor; it is not consumed by `test_tps.sh` or `bleep-loadgen`.
+The load generator can distribute submissions across comma-separated RPC
+endpoints, but measures canonical inclusion through one observer endpoint; it
+does not independently verify inclusion on every validator. For the required
+sender funding, genesis configuration, and admin setup, see
+[Preparing funded TPS benchmark senders](docs/DEPLOYMENT.md#preparing-funded-tps-benchmark-senders).
 
 The benchmark obtains a temporary session through the RPC authentication
 registration endpoint. The CLI itself requires a server-issued

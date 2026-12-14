@@ -110,31 +110,40 @@ This document describes the development trajectory for the BLEEP Quantum Trust N
 
 ## Phase 6 — External Audit & Public Testnet ⛔
 
-**Status:** BLEEP is not ready for a public testnet. Do not admit public
-validators or describe the network as production-ready until every gate below
-is independently verified.
+**Status:** BLEEP is not ready for a public testnet. Protocol V4 failover is
+implemented and has passed focused and isolated multi-validator checks, but
+transaction throughput, independent-host recovery, public admission, and
+sustained stability are not established. Do not admit public validators until
+the remaining gates below are independently verified.
 
 **Required gates:**
 
-- 🚩 Fix and test oversized PBFT proposals; the wire encoding must remain below
-  the P2P frame budget under the supported block limit.
-- 🚩 Retry the identical block after PBFT proposal timeouts or implement and
-  test a complete view change.
+- ✅ Bound PBFT proposal encoding below the P2P frame budget at the supported
+  transaction-count limit; the maximum-count serialization test is in
+  `pbft_engine.rs`.
+- ✅ Implement quorum-certified PBFT V4 view changes and no-repeat fallback
+  proposer rotation. Unit tests pass; an isolated three-validator run finalized
+  height 1 with matching tip hashes while the selected primary proposer was
+  offline. This was an empty-block failover test, not a transaction/load test.
 - ✅ Make pending nonce gaps admissible and evict lower-priority pending
   transactions at capacity instead of silently rejecting admission.
-- 🚩 Verify load-generator inclusion against the canonical transaction ID and
-  the explorer response schema.
-- 🚩 Document the per-pool 1 GiB accounted-byte limit and its interaction
-  with the transaction replay window.
-- 🚩 Enforce the NTP offset gate inside the node, not only in a launcher.
-- 🚩 Provide a public validator admission process or a documented,
-  rate-limited pre-registration process.
+- ✅ Validate load-generator acceptance IDs and explorer transaction
+  `hash`/`block_height` fields; malformed responses fail explicitly. The
+  `bleep-loadgen` unit tests cover canonical ID and explorer reconciliation.
+- ✅ Document the per-pool 1 GiB accounted-byte limit, replacement behavior,
+  and transaction replay-window interaction in `docs/DEPLOYMENT.md`.
+- ✅ Enforce the Linux NTP offset gate in the node at startup and monitor it
+  during runtime; unit tests cover synchronization and the 500 ms boundary.
+- 🚩 Publish and operate an operator-managed, rate-limited validator
+  pre-registration process. Deployment guidance defines safeguards, but no
+  public intake channel or admission operator is configured.
 - 🚩 Commission an independent audit of `bleep-crypto`, `bleep-consensus`,
   `bleep-state`, and `bleep-interop`; publish the report and resolve Critical
   and High findings.
 - 🚩 Establish and fund a public bug-bounty programme before inviting external
   participants. No programme or reward pool is currently claimed as active.
-- 🔲 Complete a 30-day sustained multi-validator testnet run, publish
+- 🔲 Complete a 30-day sustained multi-validator testnet run on independent
+  hosts, publish
   chain-derived inclusion/rejection/TPS/finality measurements, and exercise
   restarts, partitions, clock skew, and load recovery.
 - 🔲 Developer documentation site (`docs.bleepecosystem.com`)

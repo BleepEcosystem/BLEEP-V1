@@ -418,7 +418,16 @@ impl MessageProtocol {
 
         // 2. Authenticate before consuming the nonce so invalid messages cannot
         //    poison the replay cache.
-        sphincs_verify(&msg.signing_bytes(), &msg.signature, sender_pubkey_bytes)?;
+        let signing_bytes = msg.signing_bytes();
+        let signature = msg.signature.clone();
+        let sender_pubkey_bytes = sender_pubkey_bytes.to_vec();
+        tokio::task::spawn_blocking(move || {
+            sphincs_verify(&signing_bytes, &signature, &sender_pubkey_bytes)
+        })
+        .await
+        .map_err(|error| {
+            P2PError::Crypto(format!("signature verification task failed: {error}"))
+        })??;
 
         // 3. Replay nonce check
         {

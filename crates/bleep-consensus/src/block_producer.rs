@@ -52,7 +52,7 @@ use bleep_vm::intent::{Intent, IntentKind, TransferIntent};
 use bleep_vm::types::ChainId;
 
 // Live benchmark instrumentation
-use crate::pbft_engine::{LivePbftFinality, MAX_PBFT_PROPOSAL_BYTES};
+use crate::pbft_engine::{LivePbftFinality, MAX_PBFT_PROPOSAL_BYTES, PBFT_VIEW_TIMEOUT};
 use crate::performance_bench::{
     PerformanceBenchmark, BENCHMARK_DURATION_SECS, NUM_SHARDS, TARGET_TPS,
 };
@@ -110,6 +110,30 @@ fn vm_account_bytes(address: &str) -> [u8; 32] {
     account
 }
 
+fn view_change_timeout_reached(
+    timer: &mut Option<(u64, u64, Instant, bool)>,
+    height: u64,
+    round: u64,
+    now: Instant,
+) -> bool {
+    match timer {
+        Some((timer_height, timer_round, started_at, sent))
+            if *timer_height == height && *timer_round == round =>
+        {
+            if !*sent && now.saturating_duration_since(*started_at) >= PBFT_VIEW_TIMEOUT {
+                *sent = true;
+                true
+            } else {
+                false
+            }
+        }
+        _ => {
+            *timer = Some((height, round, now, false));
+            false
+        }
+    }
+}
+
 // ── ProducerConfig ────────────────────────────────────────────────────────────
 
 #[derive(Clone, Debug)]
@@ -164,6 +188,7 @@ pub struct BlockProducer {
     /// Live TPS benchmark — records wall-clock throughput from real block production.
     bench: PLMutex<PerformanceBenchmark>,
     last_skip_logged_height: PLMutex<Option<u64>>,
+    view_change_timer: PLMutex<Option<(u64, u64, Instant, bool)>>,
     slot_skips_total: std::sync::atomic::AtomicU64,
     last_error: PLMutex<Option<String>>,
 }
@@ -296,6 +321,7 @@ impl BlockProducer {
                 block_tx,
                 bench,
                 last_skip_logged_height: PLMutex::new(None),
+                view_change_timer: PLMutex::new(None),
                 slot_skips_total: std::sync::atomic::AtomicU64::new(0),
                 last_error: PLMutex::new(None),
             },
@@ -464,6 +490,7 @@ impl BlockProducer {
             }
         };
 
+        let proposal_view;
         let epoch_validator_keys = if let Some(registry) = &self.validator_registry {
             let registry = registry.lock();
             let active_identities: Vec<_> = registry
@@ -539,93 +566,76 @@ impl BlockProducer {
                     "Live PBFT committee does not match the active validator registry".into(),
                 );
             }
-            let view_change_enabled = std::env::var("BLEEP_ENABLE_VIEW_CHANGE")
-                .ok()
-                .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+            let view_change_enabled = match std::env::var("BLEEP_ENABLE_VIEW_CHANGE") {
+                Ok(value) if value == "1" || value.eq_ignore_ascii_case("true") => true,
+                Ok(value) if value == "0" || value.eq_ignore_ascii_case("false") => false,
+                Ok(value) => {
+                    return Err(format!(
+                        "Invalid BLEEP_ENABLE_VIEW_CHANGE value {value:?}; expected true or false"
+                    ));
+                }
+                Err(std::env::VarError::NotPresent) => true,
+                Err(error) => {
+                    return Err(format!("Unable to read BLEEP_ENABLE_VIEW_CHANGE: {error}"));
+                }
+            };
             let round = if view_change_enabled {
-                self.pbft_finality
-                    .as_ref()
-                    .map_or(0, |finality| finality.certified_view())
+                self.pbft_finality.as_ref().map_or(0, |finality| {
+                    finality.certified_view_for_height(next_height)
+                })
             } else {
                 0
             };
-            let view_proposer_validators = if view_change_enabled {
-                if let Some(p2p) = self.p2p.as_ref() {
-                    let live_peer_ids: std::collections::HashSet<String> = p2p
-                        .live_healthy_peer_ids(std::time::Duration::from_secs(10))
-                        .into_iter()
-                        .map(|id| id.to_string())
-                        .collect();
-                    if !live_peer_ids.is_empty() {
-                        active_validators
-                            .iter()
-                            .filter(|validator| {
-                                active_identities
-                                    .iter()
-                                    .find(|identity| identity.id == validator.id)
-                                    .is_some_and(|identity| {
-                                        identity
-                                            .p2p_node_id
-                                            .as_ref()
-                                            .is_some_and(|node_id| live_peer_ids.contains(node_id))
-                                    })
-                            })
-                            .cloned()
-                            .collect::<Vec<_>>()
-                    } else {
-                        active_validators.clone()
-                    }
-                } else {
-                    active_validators.clone()
-                }
-            } else {
-                active_validators.clone()
-            };
+            proposal_view = round;
             let selected = PoSConsensusEngine::select_proposer_for_round(
                 next_height,
                 round,
-                &view_proposer_validators,
+                &active_validators,
                 &previous_randomness,
             )
             .map_err(|e| format!("Proposer selection failed at height {next_height}: {e}"))?;
             if selected != self.config.validator_id {
+                if view_change_enabled {
+                    if let Some(finality) = self.pbft_finality.as_ref() {
+                        if !finality.has_prepare_lock(next_height) {
+                            let should_change_view = view_change_timeout_reached(
+                                &mut self.view_change_timer.lock(),
+                                next_height,
+                                round,
+                                Instant::now(),
+                            );
+                            if should_change_view {
+                                if round < 64 {
+                                    info!(
+                                        height = next_height,
+                                        current_view = round,
+                                        target_view = round + 1,
+                                        "PBFT proposer timeout reached; requesting view change"
+                                    );
+                                    let committee_ids = active_identities
+                                        .iter()
+                                        .map(|identity| identity.id.clone())
+                                        .collect();
+                                    finality.broadcast_view_change(
+                                        next_height,
+                                        round + 1,
+                                        committee_ids,
+                                    )?;
+                                } else {
+                                    error!(
+                                        height = next_height,
+                                        "PBFT view-change rounds exhausted at 64"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
                 let mut last_logged = self.last_skip_logged_height.lock();
                 if *last_logged != Some(next_height) {
                     *last_logged = Some(next_height);
                     self.slot_skips_total
                         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if view_change_enabled {
-                        if let Some(finality) = self.pbft_finality.as_ref() {
-                            let live_validator_ids = active_identities
-                                .iter()
-                                .filter(|identity| {
-                                    identity.p2p_node_id.as_ref().is_some_and(|node_id| {
-                                        self.p2p.as_ref().is_some_and(|p2p| {
-                                            p2p.live_healthy_peer_ids(
-                                                std::time::Duration::from_secs(10),
-                                            )
-                                            .iter()
-                                            .any(|live| live.to_string() == *node_id)
-                                        })
-                                    })
-                                })
-                                .map(|identity| identity.id.clone())
-                                .collect::<Vec<_>>();
-                            let next_round = round.saturating_add(1).min(64);
-                            if round < 64 {
-                                let _ = finality.broadcast_view_change(
-                                    next_height,
-                                    next_round,
-                                    live_validator_ids,
-                                );
-                            } else {
-                                error!(
-                                    height = next_height,
-                                    "PBFT view-change rounds exhausted at 64"
-                                );
-                            }
-                        }
-                    }
                     warn!(
                         height = next_height,
                         selected_proposer = %selected,
@@ -1073,7 +1083,12 @@ impl BlockProducer {
             if finality.is_finalized(next_height, &block_hash) {
                 break;
             }
-            finality.propose(&block)?;
+            if finality.certified_view_for_height(next_height) != proposal_view {
+                return Ok(None);
+            }
+            if !finality.is_prepared(next_height, &block_hash) {
+                finality.propose_for_view(&block, proposal_view)?;
+            }
             match finality.wait_for_finality(next_height, &block_hash).await {
                 Ok(()) => break,
                 Err(error) if error.contains("timed out") => {
@@ -1081,6 +1096,9 @@ impl BlockProducer {
                         "[BlockProducer] PBFT proposal at height {} timed out; retrying the same block",
                         next_height
                     );
+                    if finality.certified_view_for_height(next_height) != proposal_view {
+                        return Ok(None);
+                    }
                 }
                 Err(error) => return Err(error),
             }
@@ -1341,7 +1359,11 @@ impl BlockProducer {
 
 #[cfg(test)]
 mod live_finality_policy_tests {
-    use super::{ensure_live_finality_mode_supported, should_skip_block};
+    use super::{
+        ensure_live_finality_mode_supported, should_skip_block, view_change_timeout_reached,
+        PBFT_VIEW_TIMEOUT,
+    };
+    use std::time::{Duration, Instant};
 
     #[test]
     fn live_commit_requires_a_nonempty_committee() {
@@ -1356,6 +1378,37 @@ mod live_finality_policy_tests {
         assert!(!should_skip_block(0, 0));
         assert!(!should_skip_block(3, 2));
         assert!(should_skip_block(3, 0));
+    }
+
+    #[test]
+    fn view_change_timeout_is_once_per_height_and_round() {
+        let started_at = Instant::now();
+        let mut timer = None;
+        assert!(!view_change_timeout_reached(&mut timer, 10, 0, started_at));
+        assert!(!view_change_timeout_reached(
+            &mut timer,
+            10,
+            0,
+            started_at + PBFT_VIEW_TIMEOUT - Duration::from_secs(1)
+        ));
+        assert!(view_change_timeout_reached(
+            &mut timer,
+            10,
+            0,
+            started_at + PBFT_VIEW_TIMEOUT
+        ));
+        assert!(!view_change_timeout_reached(
+            &mut timer,
+            10,
+            0,
+            started_at + PBFT_VIEW_TIMEOUT
+        ));
+        assert!(!view_change_timeout_reached(
+            &mut timer,
+            10,
+            1,
+            started_at + PBFT_VIEW_TIMEOUT
+        ));
     }
 }
 

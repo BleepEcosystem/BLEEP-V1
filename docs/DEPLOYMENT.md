@@ -2,12 +2,13 @@
 
 ## Readiness
 
-BLEEP is **not ready for a public testnet or production deployment**. The
-multi-validator path still requires sustained-load, timeout-recovery, and
-network-partition testing. An independent third-party audit, a published
-bug-bounty programme, and a public validator admission process are not in
-place. Do not expose a validator or RPC endpoint as a public network service
-until the blocked gates in [`ROADMAP.md`](../ROADMAP.md) are cleared.
+BLEEP is **not yet ready for a public testnet**. Protocol V4 proposer failover
+has passed unit tests and an isolated three-validator run with the primary
+proposer offline, but that run finalized an empty block. It is not evidence of
+transaction throughput or sustained stability. The 30-day multi-validator
+soak, operator-published validator intake, independent audit, and funded
+bug-bounty programme remain open. Do not invite public validators until those
+gates and the final checklist below are cleared.
 
 The repository does not contain the Docker Compose devnet, Kubernetes
 manifests, Helm chart, `bleep-block` binary, or generic JSON node configuration
@@ -59,15 +60,29 @@ the node's state during backup and restart; startup fails on malformed or
 conflicting persisted data. A validator will not abandon a proposal after
 preparing it, including after a timeout or restart. The prepared block is
 replayed from canonical state after restart so the same proposal can resume.
-Automatic PBFT view change is not implemented: if the selected proposer fails
-before finality, the same proposal must resume for progress. Do not delete or
-edit either file to force a new proposal.
+If the selected proposer does not start a proposal, validators without a local
+prepare lock wait 30 seconds, then sign a view-change request for the pinned
+active committee. A new proposer is selected only after both validator-count
+and stake quorums certify the view. This is enabled by default; set
+`BLEEP_ENABLE_VIEW_CHANGE=false` on every validator to disable it. The setting,
+active registry, and binary version must match across the committee.
 
-For the Protocol V2 PBFT tag `BLEEP_PBFT_V2`, perform a coordinated halt and
-binary upgrade for every validator. Do not mix Protocol V1 and V2 validators
-on the same chain. Capture and verify the chain data directory, validator
-registry, and genesis configuration before the upgrade, then restart validators
-from the same final height.
+A validator with a prepare lock never votes to change views. If locked
+validators prevent a new view or block from reaching quorum, the chain stalls
+rather than risking conflicting finality; resume the locked proposal or
+coordinate recovery with the committee. View change does not remove, replace,
+slash, or change the stake of any validator. Do not delete or edit either
+prepare-lock file to force a new proposal.
+
+Protocol V4 PBFT proposals carry the selected view and its quorum-certified
+view-change certificate. Proposer selection is deterministic for each
+height/view; fallback views traverse a stake-weighted proposer order without
+repeating a proposer until every eligible validator has had a turn. View state
+resets after that height is finalized. For the `BLEEP_PBFT_V4` message tag,
+perform a coordinated halt and binary upgrade for every validator. Do not mix
+Protocol V1, V2, V3, or V4 validators on the same chain. Capture and verify the
+chain data directory, validator registry, and genesis configuration before the
+upgrade, then restart validators from the same final height.
 
 Check the node with:
 
@@ -149,8 +164,9 @@ bounded by both a 24-transaction cap and a byte budget that reserves 320 KiB
 for block metadata, signatures, proofs, and message framing. Transactions and
 blocks use compact bincode encoding on P2P; RPC request/response JSON remains
 unchanged. All validators must use the same compatible wire-format version.
-When a pool is full, new submissions are rejected rather than evicting an
-already accepted transaction.
+When a pool is full, the lowest fee-priority pending transaction may be
+evicted to admit a higher-priority transaction; transactions already finalized
+are unaffected.
 
 Transaction timestamps are checked against the node's replay window. The
 default is 30 seconds; `BLEEP_TX_REPLAY_WINDOW_SECS` must be a positive value
@@ -181,13 +197,53 @@ operator creation is administrator-gated and staking requires an authenticated
 operator. The local registry command creates a fixed private-test committee;
 neither workflow is an open public admission path. A public network remains
 blocked until an operator-approved, rate-limited pre-registration process or
-public admission mechanism is published and tested.
+public admission mechanism is published and tested. Until an official intake
+channel and operator are named, do not accept public requests or advertise
+admission as available. An operator-managed pre-registration process should
+limit each person or organization to one active application and one new
+application per 30 days, require manual review before any key enters the
+validator registry, and never request private keys, seed phrases, or funds.
+Publish the intake channel, eligibility rules, response timeline, and data
+retention policy before accepting applications.
+
+## Preparing funded TPS benchmark senders
+
+The local benchmark requires sender balances to exist at genesis; the
+generator does not mint funds or modify an already-running chain. Generate
+isolated test accounts and a matching genesis prefund file before creating
+validator state:
+
+```bash
+./scripts/prepare-tps-senders.sh 500 "$HOME/.bleep/tps" \
+  1000000000 BLEEP-PreTestnet-001
+```
+
+This writes `senders.json` (private signing keys) and `prefund.json` (public
+addresses and balances) with owner-only permissions. Keep `senders.json`
+secret and out of source control. Configure every validator with the same
+`BLEEP_GENESIS_PREFUND_FILE`, chain ID, and genesis-admin public key before
+first startup. Verify the prefund file digest and initial state on every node;
+genesis allocations cannot be added by restarting an existing chain. A
+dedicated admin signing key must match `BLEEP_GENESIS_ADMIN_PUBKEY`; do not
+reuse validator or benchmark sender keys for this role.
+
+Run the load generator only on a private test network with a sufficiently
+large replay window configured identically on every validator. Set
+`BLEEP_RPC` to the test RPC endpoints and `BLEEP_TPS_OBSERVER_RPC` to the
+canonical inclusion observer. The harness proves inclusion on that observer,
+not on every validator; separately verify that all validator health responses
+report the same finalized height and tip hash, and reconcile transaction IDs
+against finalized blocks. Report accepted, rejected, included, pending,
+latency, finality, and tip-convergence results separately. Never publish RPC
+acceptance or synthetic chaos simulations as chain-derived throughput.
 
 ## Release gates
 
-Before any public testnet announcement, complete and publish the remaining
-gates in [`ROADMAP.md`](../ROADMAP.md): consensus and mempool recovery tests,
-load-generator/explorer reconciliation, memory and replay-window
-documentation, public admission, a third-party audit with findings resolved,
-a funded bounty programme, and a sustained multi-validator run with
-chain-derived measurements.
+Before a public testnet announcement, verify and publish all release gates in
+[`ROADMAP.md`](../ROADMAP.md). At minimum: pin and distribute the reviewed
+genesis, registry, and V4 binary; operate validators on independent hosts;
+expose public RPC only through authenticated TLS termination and firewall
+rules; monitor node health, disk, NTP, and finalized-tip agreement; test
+restore from backups; publish rate-limited admission instructions; and
+complete the 30-day measured soak. The external audit and funded bounty
+programme remain owner-managed launch gates.
