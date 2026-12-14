@@ -122,23 +122,28 @@ BLEEP uses Cargo feature flags to control build configuration.
 
 | Flag | Default | Description |
 |---|---|---|
-| `mainnet` | ✅ enabled | Selects mainnet as the default network mode when none is configured |
-| `pretestnet` | disabled | Declared build feature; network behavior is selected at runtime with `BLEEP_NETWORK_MODE` |
+| `mainnet` | disabled | Selects mainnet when explicitly enabled and `BLEEP_NETWORK_MODE` is unset |
+| `pretestnet` | ✅ enabled | Selects the pretestnet configuration when no network mode is configured |
 | `quantum` | disabled | Enables optional `pqcrypto` and `pqcrypto-mlkem` dependencies |
 
 ### Common build configurations
 
 ```bash
-# Default release build
+# Default release build (pretestnet configuration)
 cargo build --release --bin bleep
+
+# Explicit mainnet build (also set BLEEP_NETWORK_MODE=mainnet at runtime)
+cargo build --release --no-default-features --features mainnet --bin bleep
 
 # Build optional post-quantum KEM support
 cargo build --features quantum --bin bleep
 
 ```
 
-`BLEEP_NETWORK_MODE=pretestnet` selects the pretestnet runtime configuration;
-starting a shared node still requires the registry, JWT, and Linux NTP
+The default release build selects the pretestnet runtime configuration.
+`BLEEP_NETWORK_MODE` can explicitly select a runtime network; use
+`BLEEP_NETWORK_MODE=mainnet` only when intentionally operating on mainnet.
+Starting a shared node still requires the registry, JWT, and Linux NTP
 configuration described in [`DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
 The `quantum` feature only enables optional dependencies; it is not a switch

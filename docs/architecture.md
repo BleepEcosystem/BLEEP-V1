@@ -44,7 +44,7 @@ BLEEP-V1/
 ├── docs/                     — User-facing documentation
 │   ├── specs/                — rpc_api_spec.md, state_transition.md
 │   └── tutorials/            — build_node.md, write_contract.md, tutorials.md
-├── config/                   — genesis.json, mainnet_config.json, testnet_config.json
+├── config/                   — mainnet_config.json, testnet_config.json
 ├── scripts/                  — Shell scripts for wallet, faucet, deployment
 └── tests/                    — Workspace-level integration tests
 ```

@@ -1407,6 +1407,20 @@ fn parse_network_config(
     chain_id_override: Option<&str>,
 ) -> Result<NetworkConfig, Box<dyn Error>> {
     let config: serde_json::Value = serde_json::from_str(raw)?;
+    if config.get("validators").is_some() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "validator identities are not loaded from network config; provide a trusted registry snapshot and SHA-256 pin",
+        )
+        .into());
+    }
+    if config.get("genesis_time").is_some() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "genesis_time is fixed at the network launch ceremony and is not read from network config",
+        )
+        .into());
+    }
     let configured_chain_id = config
         .get("chain_id")
         .and_then(serde_json::Value::as_str)
@@ -1552,13 +1566,20 @@ mod epoch_config_tests {
 
     #[test]
     fn network_mode_loads_the_matching_chain_configuration() {
+        let default = parse_network_config(embedded_network_config(None).unwrap(), None).unwrap();
         let mainnet =
             parse_network_config(embedded_network_config(Some("mainnet")).unwrap(), None).unwrap();
         let testnet =
             parse_network_config(embedded_network_config(Some("testnet")).unwrap(), None).unwrap();
+        let expected_default = if cfg!(feature = "mainnet") {
+            "BLEEP-Mainnet"
+        } else {
+            "BLEEP-Testnet"
+        };
+        assert_eq!(default.chain_id, expected_default);
         assert_eq!(mainnet.chain_id, "BLEEP-Mainnet");
         assert_eq!(mainnet.blocks_per_epoch, 1000);
-        assert_eq!(testnet.chain_id, "BLEEP-PreTestnet-001");
+        assert_eq!(testnet.chain_id, "BLEEP-Testnet");
         assert_eq!(testnet.blocks_per_epoch, 100);
     }
 
@@ -1572,6 +1593,16 @@ mod epoch_config_tests {
         .is_err());
         assert!(parse_network_config(
             r#"{"chain_id":"x","consensus":{"blocks_per_epoch":1},"BLEEP_GENESIS_ADMIN_PUBKEY":"abcd"}"#,
+            None
+        )
+        .is_err());
+        assert!(parse_network_config(
+            r#"{"chain_id":"x","consensus":{"blocks_per_epoch":1},"validators":{"list":[]}}"#,
+            None
+        )
+        .is_err());
+        assert!(parse_network_config(
+            r#"{"chain_id":"x","consensus":{"blocks_per_epoch":1},"genesis_time":"2025-01-01T00:00:00Z"}"#,
             None
         )
         .is_err());

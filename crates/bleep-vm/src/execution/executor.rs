@@ -30,7 +30,7 @@ use crate::engines::wasm_engine_adapter::{
     WasmEngineAdapter,
 };
 use crate::engines::zk_engine_adapter::ZkEngineAdapter;
-use crate::error::VmResult;
+use crate::error::{VmError, VmResult};
 use crate::execution::state_transition::{StateDiff, StateTransition};
 use crate::intent::{Intent, IntentKind};
 use crate::router::vm_router::{RoutedResult, RouterConfig, VmRouter};
@@ -156,6 +156,14 @@ impl Executor {
         // Handle cross-chain intents specially (Layer 7)
         if let IntentKind::CrossChain(ref x) = intent.kind {
             let (msg_id, diff) = self.bridge.submit(x, &intent.signer).await?;
+            let relay_fee = i128::try_from(x.relay_fee).map_err(|error| {
+                VmError::InvariantViolation(format!("Bridge relay fee exceeds i128: {error}"))
+            })?;
+            let expected_net_delta = relay_fee.checked_neg().ok_or_else(|| {
+                VmError::InvariantViolation("Bridge relay fee cannot be negated".into())
+            })?;
+            diff.validate_balance_conservation_with_expected_delta(expected_net_delta)
+                .map_err(VmError::InvariantViolation)?;
             let bleep_gas = diff.gas_charged;
             let transition = if self.config.emit_transitions {
                 Some(StateTransition::new(
@@ -198,6 +206,11 @@ impl Executor {
 
         // All other intents go through the router (Layers 2-6)
         let routed = self.router.route(intent).await?;
+        routed
+            .result
+            .state_diff
+            .validate_balance_conservation()
+            .map_err(VmError::InvariantViolation)?;
         if persist_storage && routed.result.success && routed.engine_name == "wasm-wasmer" {
             commit_wasm_storage(&self.storage_backend, &routed.result.state_diff);
         }

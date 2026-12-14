@@ -47,8 +47,8 @@ The first engineering decision was also the most consequential: **post-quantum c
 BLEEP-v1/
 ├── crates/           19 crates (expanded to 29 by Sprint 9)
 ├── config/
-│   ├── genesis.json
-│   └── testnet-genesis.toml
+│   ├── mainnet_config.json
+│   └── testnet_config.json
 ├── docs/
 ├── tests/
 └── Cargo.toml        workspace root
@@ -83,7 +83,10 @@ All secret key types wrapped in `zeroize::Zeroizing<Vec<u8>>` from the first all
 
 ### Sprint 2 — Genesis Configuration
 
-`config/genesis.json` defines the initial blockchain state. `config/testnet-genesis.toml` defines testnet-specific parameters including 100-block epoch boundaries (versus 1,000-block mainnet epochs), initial validator set, and genesis allocations.
+The checked-in `config/testnet_config.json` and `config/mainnet_config.json`
+provide chain IDs, epoch lengths, and tokenomics. Validator identities are
+loaded from a separately trusted registry snapshot; the testnet registry and
+genesis time have not been finalized.
 
 **Constitutional parameters locked at genesis:**
 

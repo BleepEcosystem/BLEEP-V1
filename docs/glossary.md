@@ -106,7 +106,9 @@ The `advanced_fault_detector` component in `bleep-state` that monitors shard hea
 A unit measuring computational work. BLEEP normalises gas across all VM engines via `GasModel` in `bleep-vm`. See also: *Unified Gas Model*.
 
 **Genesis Block**
-The first block of the BLEEP chain, configured in `config/genesis.json`. Sets initial validator set, supply, and protocol parameters.
+The first block of a BLEEP chain. Its validator set is bootstrapped from a
+trusted registry snapshot whose SHA-256 digest is pinned by every node. No
+finalized public-testnet genesis has been published.
 
 **Governance Quorum**
 The minimum fraction of voting weight required to approve a proposal. Configurable per-proposal category in `bleep-governance`.

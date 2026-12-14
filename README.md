@@ -82,6 +82,7 @@ cd BLEEP-v1
 # Keep this secret private and reuse it when restarting this node.
 export BLEEP_JWT_SECRET="$(openssl rand -base64 32)"
 
+# Plain Cargo builds default to the pretestnet network configuration.
 cargo run --release
 ```
 
@@ -848,10 +849,13 @@ genesis, rather than applied to one validator's local state. For a 500-sender
 benchmark setup and a 10,000-transaction TPS run, see
 [Funding TPS benchmark senders](docs/DEPLOYMENT.md#funding-tps-benchmark-senders).
 
-At startup, `BLEEP_NETWORK_MODE=mainnet` selects the embedded
+At startup, the default Cargo feature selects the pretestnet configuration.
+`BLEEP_NETWORK_MODE=mainnet` explicitly selects the embedded
 `config/mainnet_config.json`; `testnet`, `pretestnet`, and development/test modes
 select `config/testnet_config.json`. When unset, the build's default network
-feature selects the configuration. `BLEEP_CHAIN_ID` can explicitly override
+feature selects the configuration. Mainnet is opt-in; explicitly set
+`BLEEP_NETWORK_MODE=mainnet` only when intending to join mainnet.
+`BLEEP_CHAIN_ID` can explicitly override
 the configured chain ID. The selected ID is included in every block's canonical
 hash. Nodes do not create their own validator set on a fresh state: provision
 `BLEEP_VALIDATOR_REGISTRY_SHA256` from a trusted network source, and for a fresh
@@ -859,6 +863,10 @@ state also provide `BLEEP_VALIDATOR_REGISTRY_SNAPSHOT` pointing to the matching
 registry snapshot. The node verifies the snapshot hash before loading it and
 verifies persisted registries against the same pin. Do not derive the trusted
 hash from an untrusted snapshot.
+
+The testnet chain ID is `BLEEP-Testnet`, but no public validator registry or
+genesis time has been finalized. The configuration files do not create or
+advertise a public testnet.
 
 For isolated local development only, self-registration requires
 `BLEEP_NETWORK_MODE=dev` (or `development`/`test`) and

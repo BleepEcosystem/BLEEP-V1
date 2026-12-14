@@ -69,7 +69,7 @@ BLEEP-v1/
 │   ├── bleep-cli/           # Validator, governance, AI, ZKP, faucet CLI
 │   └── bleep-interop/       # BLEEP Connect — 10 sub-crates, 4 bridge tiers
 ├── docs/                    # Technical documentation, specs, tutorials
-├── config/                  # genesis.json, mainnet_config.json, testnet_config.json
+├── config/                  # mainnet_config.json, testnet_config.json
 ├── tests/                   # Integration test suites
 ├── scripts/                 # Deployment and utility scripts
 └── tools/                   # Development tools

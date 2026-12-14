@@ -15,15 +15,14 @@ use bleep_core::blockchain::BlockchainState;
 use log::info;
 use sha2::{Digest, Sha256};
 
+const MAX_POW_DIFFICULTY: u32 = 64;
+
 /// Emergency PoW consensus engine.
 ///
 /// SAFETY: PoW is activated ONLY by the Orchestrator when Byzantine faults
 /// are detected or validator participation drops below 66%.
 /// PoW is time-bounded and will auto-exit.
 pub struct EmergencyPoWEngine {
-    /// Validator ID
-    validator_id: String,
-
     /// Current difficulty (number of leading zeros required in hash)
     difficulty: u32,
 
@@ -44,12 +43,10 @@ impl EmergencyPoWEngine {
     /// Create a new emergency PoW engine.
     ///
     /// # Arguments
-    /// * `validator_id` - This validator's ID
     /// * `initial_difficulty` - Starting difficulty (leading zeros in hash)
     /// * `target_block_time_ms` - Target time between blocks
-    pub fn new(validator_id: String, initial_difficulty: u32, target_block_time_ms: u64) -> Self {
+    pub fn new(initial_difficulty: u32, target_block_time_ms: u64) -> Self {
         EmergencyPoWEngine {
-            validator_id,
             difficulty: initial_difficulty,
             target_block_time_ms,
             difficulty_adjustment_period: 100,
@@ -91,21 +88,26 @@ impl EmergencyPoWEngine {
     /// # Returns
     /// - `Ok((nonce, hash))` if PoW is found
     /// - `Err(...)` if max attempts exceeded
-    fn compute_pow(&self, block_data: &str) -> Result<(u64, String), ConsensusError> {
-        let target = "0".repeat(self.difficulty as usize);
-        let max_attempts = 1_000_000; // Prevent infinite loops
+    #[cfg(test)]
+    fn compute_pow(&self, block_data: &str) -> Result<(u64, [u8; 32]), ConsensusError> {
+        if !(1..=MAX_POW_DIFFICULTY).contains(&self.difficulty) {
+            return Err(ConsensusError::InsufficientProofOfWork {
+                reason: format!(
+                    "PoW difficulty must be between 1 and {MAX_POW_DIFFICULTY} hexadecimal zeroes"
+                ),
+            });
+        }
+        const MAX_ATTEMPTS: u64 = 1_000_000;
 
-        for nonce in 0..max_attempts {
-            let mut hasher = Sha256::new();
-            hasher.update(format!("{}{}", block_data, nonce));
-            let hash = hex::encode(hasher.finalize());
+        for nonce in 0..MAX_ATTEMPTS {
+            let hash = Self::pow_hash(block_data, nonce)?;
 
-            if hash.starts_with(&target) {
+            if Self::meets_difficulty(&hash, self.difficulty) {
                 info!(
                     "PoW found: difficulty={}, nonce={}, hash={}",
                     self.difficulty,
                     nonce,
-                    &hash[..16]
+                    &hex::encode(hash)[..16]
                 );
                 return Ok((nonce, hash));
             }
@@ -114,8 +116,39 @@ impl EmergencyPoWEngine {
         Err(ConsensusError::InsufficientProofOfWork {
             reason: format!(
                 "Could not find PoW within {} attempts at difficulty {}",
-                max_attempts, self.difficulty
+                MAX_ATTEMPTS, self.difficulty
             ),
+        })
+    }
+
+    fn pow_hash(block_data: &str, nonce: u64) -> Result<[u8; 32], ConsensusError> {
+        let block_hash =
+            hex::decode(block_data).map_err(|error| ConsensusError::InsufficientProofOfWork {
+                reason: format!("Invalid canonical block hash for PoW: {error}"),
+            })?;
+        if block_hash.len() != 32 {
+            return Err(ConsensusError::InsufficientProofOfWork {
+                reason: "PoW input must be a 32-byte canonical block hash".into(),
+            });
+        }
+        let mut hasher = Sha256::new();
+        hasher.update(b"BLEEP_EMERGENCY_POW_V1");
+        hasher.update(block_hash);
+        hasher.update(nonce.to_le_bytes());
+        Ok(hasher.finalize().into())
+    }
+
+    fn meets_difficulty(hash: &[u8; 32], difficulty: u32) -> bool {
+        if difficulty > MAX_POW_DIFFICULTY {
+            return false;
+        }
+        (0..difficulty as usize).all(|nibble| {
+            let byte = hash[nibble / 2];
+            if nibble % 2 == 0 {
+                byte >> 4 == 0
+            } else {
+                byte & 0x0f == 0
+            }
         })
     }
 
@@ -128,22 +161,37 @@ impl EmergencyPoWEngine {
     ///
     /// # Arguments
     /// * `block_data` - The block data that was hashed
-    /// * `hash` - The hash claimed to prove work
-    pub fn verify_pow(&self, block_data: &str, hash: &str) -> Result<(), ConsensusError> {
-        // SAFETY: Verify that block_data is non-empty (prevents trivial PoW)
+    /// * `nonce` - The nonce used to produce the claimed hash
+    /// * `claimed_hash` - The digest claimed to prove work
+    pub fn verify_pow(
+        &self,
+        block_data: &str,
+        nonce: u64,
+        claimed_hash: &[u8; 32],
+    ) -> Result<(), ConsensusError> {
         if block_data.is_empty() {
             return Err(ConsensusError::ProposalRejected {
                 reason: "Block data cannot be empty".to_string(),
             });
         }
-
-        let target = "0".repeat(self.difficulty as usize);
-
-        if hash.starts_with(&target) {
+        if !(1..=MAX_POW_DIFFICULTY).contains(&self.difficulty) {
+            return Err(ConsensusError::InsufficientProofOfWork {
+                reason: format!(
+                    "PoW difficulty must be between 1 and {MAX_POW_DIFFICULTY} hexadecimal zeroes"
+                ),
+            });
+        }
+        let actual_hash = Self::pow_hash(block_data, nonce)?;
+        if actual_hash != *claimed_hash {
+            return Err(ConsensusError::InsufficientProofOfWork {
+                reason: "Claimed PoW hash does not match the canonical block hash and nonce".into(),
+            });
+        }
+        if Self::meets_difficulty(&actual_hash, self.difficulty) {
             info!(
                 "PoW verification passed: difficulty={}, hash={}, data_len={}",
                 self.difficulty,
-                &hash[..std::cmp::min(16, hash.len())],
+                &hex::encode(actual_hash)[..16],
                 block_data.len()
             );
             Ok(())
@@ -152,7 +200,11 @@ impl EmergencyPoWEngine {
                 reason: format!(
                     "Hash does not meet difficulty requirement (need {} leading zeros, got {})",
                     self.difficulty,
-                    hash.chars().take_while(|c| *c == '0').count()
+                    actual_hash
+                        .iter()
+                        .flat_map(|byte| [byte >> 4, byte & 0x0f])
+                        .take_while(|nibble| *nibble == 0)
+                        .count()
                 ),
             })
         }
@@ -210,79 +262,22 @@ impl ConsensusEngine for EmergencyPoWEngine {
             });
         }
 
-        // SAFETY: Verify block height is within epoch
-        if !epoch_state.contains_height(block.index) {
-            return Err(ConsensusError::ProposalRejected {
-                reason: format!(
-                    "Block height {} outside epoch bounds [{}, {}]",
-                    block.index, epoch_state.start_height, epoch_state.end_height
-                ),
-            });
-        }
-
-        // SAFETY: In a real implementation, we would verify the PoW computation
-        // For now, we check that some proof exists
-        if block.zk_proof.is_empty() {
-            return Err(ConsensusError::InsufficientProofOfWork {
-                reason: "Block contains no PoW proof".to_string(),
-            });
-        }
-
-        info!(
-            "PoW verification passed for block {} in epoch {}",
-            block.index, epoch_state.epoch_id
-        );
-
-        Ok(())
+        Err(ConsensusError::ProposalRejected {
+            reason: "Emergency PoW block validation is disabled until block signatures, transaction signatures, and STARK proofs are integrated".into(),
+        })
     }
 
     fn propose_block(
         &self,
-        height: u64,
-        previous_hash: String,
-        transactions: Vec<Transaction>,
-        epoch_state: &EpochState,
+        _height: u64,
+        _previous_hash: String,
+        _transactions: Vec<Transaction>,
+        _epoch_state: &EpochState,
         _blockchain_state: &BlockchainState,
     ) -> Result<Block, ConsensusError> {
-        // SAFETY: Create block with PoW mode
-        let mut block = Block::with_consensus_and_sharding(
-            height,
-            transactions,
-            previous_hash,
-            epoch_state.epoch_id,
-            ConsensusMode::EmergencyPow,
-            bleep_core::block::CURRENT_PROTOCOL_VERSION,
-            String::new(), // shard_registry_root
-            0,             // shard_id
-            String::new(), // shard_state_root
-        );
-
-        // Sign with validator key
-        block.validator_signature = self.validator_id.as_bytes().to_vec();
-
-        // SAFETY: Compute PoW for this block
-        // Concatenate block data for hashing
-        let block_data = format!(
-            "{}{}{}{}{:?}",
-            block.index,
-            block.timestamp,
-            block.previous_hash,
-            block.merkle_root,
-            block.transactions
-        );
-
-        let (_nonce, _hash) = self.compute_pow(&block_data)?;
-
-        // In a real implementation, we would store the nonce and hash in the block
-        // For now, we just verify that PoW was computable
-        block.zk_proof = vec![1u8]; // Placeholder for PoW proof
-
-        info!(
-            "PoW proposed block {} in epoch {} (difficulty={})",
-            height, epoch_state.epoch_id, self.difficulty
-        );
-
-        Ok(block)
+        Err(ConsensusError::ProposalRejected {
+            reason: "Emergency PoW block production is disabled until block signatures, transaction signatures, and STARK proofs are integrated".into(),
+        })
     }
 
     fn consensus_mode(&self) -> crate::epoch::ConsensusMode {
@@ -304,45 +299,79 @@ mod tests {
 
     #[test]
     fn test_pow_engine_creation() {
-        let engine = EmergencyPoWEngine::new("validator1".to_string(), 4, 14400);
-        assert_eq!(engine.validator_id, "validator1");
+        let engine = EmergencyPoWEngine::new(4, 14400);
         assert_eq!(engine.difficulty, 4);
         assert_eq!(engine.target_block_time_ms, 14400);
     }
 
     #[test]
     fn test_pow_compute_easy_difficulty() {
-        let engine = EmergencyPoWEngine::new("validator1".to_string(), 1, 14400);
-        let block_data = "test_block_data";
+        let engine = EmergencyPoWEngine::new(1, 14400);
+        let block_data = "00".repeat(32);
 
-        let result = engine.compute_pow(block_data);
+        let result = engine.compute_pow(&block_data);
         assert!(result.is_ok());
 
-        let (_nonce, hash) = result.unwrap();
-        assert!(hash.starts_with("0"));
+        let (nonce, hash) = result.unwrap();
+        assert!(EmergencyPoWEngine::meets_difficulty(&hash, 1));
+        assert!(engine.verify_pow(&block_data, nonce, &hash).is_ok());
     }
 
     #[test]
     fn test_pow_verify_valid_hash() {
-        let engine = EmergencyPoWEngine::new("validator1".to_string(), 1, 14400);
+        let engine = EmergencyPoWEngine::new(1, 14400);
 
-        // A hash with at least 1 leading zero
-        let valid_hash = "0abcdef123456789";
-        assert!(engine.verify_pow("any_data", valid_hash).is_ok());
+        let block_hash = "00".repeat(32);
+        let (nonce, valid_hash) = engine.compute_pow(&block_hash).unwrap();
+        assert!(engine.verify_pow(&block_hash, nonce, &valid_hash).is_ok());
+        assert!(engine
+            .verify_pow(&"11".repeat(32), nonce, &valid_hash)
+            .is_err());
+        assert!(engine
+            .verify_pow(&block_hash, nonce.saturating_add(1), &valid_hash)
+            .is_err());
     }
 
     #[test]
     fn test_pow_verify_invalid_hash() {
-        let engine = EmergencyPoWEngine::new("validator1".to_string(), 1, 14400);
+        let engine = EmergencyPoWEngine::new(1, 14400);
 
-        // A hash with no leading zeros
-        let invalid_hash = "abcdef0123456789";
-        assert!(engine.verify_pow("any_data", invalid_hash).is_err());
+        let block_hash = "11".repeat(32);
+        let nonce = 0;
+        let invalid_hash = EmergencyPoWEngine::pow_hash(&block_hash, nonce).unwrap();
+        assert!(engine
+            .verify_pow(&block_hash, nonce, &invalid_hash)
+            .is_err());
+    }
+
+    #[test]
+    fn emergency_pow_block_production_and_validation_fail_closed() {
+        let engine = EmergencyPoWEngine::new(1, 14400);
+        let epoch_state = EpochState::new(0, crate::epoch::ConsensusMode::EmergencyPow, 1, 100);
+        let blockchain_state = BlockchainState::new();
+        assert!(engine
+            .propose_block(1, "parent".into(), vec![], &epoch_state, &blockchain_state)
+            .is_err());
+
+        let block = Block::with_consensus_and_sharding(
+            1,
+            vec![],
+            "parent".into(),
+            epoch_state.epoch_id,
+            ConsensusMode::EmergencyPow,
+            bleep_core::block::CURRENT_PROTOCOL_VERSION,
+            String::new(),
+            0,
+            String::new(),
+        );
+        assert!(engine
+            .verify_block(&block, &epoch_state, &blockchain_state)
+            .is_err());
     }
 
     #[test]
     fn test_pow_difficulty_increase() {
-        let mut engine = EmergencyPoWEngine::new("validator1".to_string(), 4, 14400);
+        let mut engine = EmergencyPoWEngine::new(4, 14400);
         let initial_difficulty = engine.difficulty;
 
         // Simulate fast block time (blocks coming too fast)
@@ -354,7 +383,7 @@ mod tests {
 
     #[test]
     fn test_pow_difficulty_decrease() {
-        let mut engine = EmergencyPoWEngine::new("validator1".to_string(), 4, 14400);
+        let mut engine = EmergencyPoWEngine::new(4, 14400);
         let initial_difficulty = engine.difficulty;
 
         // Simulate slow block time (blocks coming too slowly)
@@ -366,7 +395,7 @@ mod tests {
 
     #[test]
     fn test_pow_difficulty_no_change_on_target() {
-        let mut engine = EmergencyPoWEngine::new("validator1".to_string(), 4, 14400);
+        let mut engine = EmergencyPoWEngine::new(4, 14400);
         let initial_difficulty = engine.difficulty;
 
         // Simulate block time close to target
@@ -378,7 +407,7 @@ mod tests {
 
     #[test]
     fn test_pow_health_status() {
-        let engine = EmergencyPoWEngine::new("validator1".to_string(), 4, 14400);
+        let engine = EmergencyPoWEngine::new(4, 14400);
         let health = engine.health_status();
 
         // Health should be between 0 and 1
@@ -391,7 +420,7 @@ mod tests {
 
     #[test]
     fn test_pow_consensus_mode() {
-        let engine = EmergencyPoWEngine::new("validator1".to_string(), 4, 14400);
+        let engine = EmergencyPoWEngine::new(4, 14400);
         assert_eq!(
             engine.consensus_mode(),
             crate::epoch::ConsensusMode::EmergencyPow

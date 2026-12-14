@@ -147,17 +147,29 @@ curl http://localhost:8545/rpc/state/$ADDRESS | jq .
 
 ---
 
-## 7. Run the Testnet Configuration
+## 7. Run a Private Multi-Validator Network
 
-To connect to the BLEEP public testnet (`bleep-testnet-1`), build with the `testnet` feature and point the node at the testnet config:
+There is no finalized public BLEEP testnet genesis or public validator
+registry yet. The checked-in testnet config supplies only the chain ID and
+epoch length; validator identities come from a trusted registry snapshot.
+For private testing, build the node and configure the same snapshot and
+SHA-256 pin on every validator:
 
 ```bash
-cargo build --workspace --no-default-features --features testnet,quantum --release
+cargo build --release --bin bleep
 
-./target/release/bleep \
-  --config config/testnet_config.json \
-  --genesis config/genesis.json
+export BLEEP_NETWORK_MODE=testnet
+export BLEEP_STATE_DIR="$HOME/.bleep/private/validator-1"
+export BLEEP_VALIDATOR_REGISTRY_SNAPSHOT="$HOME/.bleep/private/registry.json"
+export BLEEP_VALIDATOR_REGISTRY_SHA256="<trusted-registry-sha256>"
+export BLEEP_P2P_SEEDS="<trusted-seed-address>"
+export BLEEP_JWT_SECRET="<unique-base64-random-secret>"
+./target/release/bleep
 ```
+
+See the [deployment guide](../DEPLOYMENT.md#private-multi-validator-setup)
+for key generation and the remaining public-testnet release gates. Do not use
+this private setup as evidence of public-testnet readiness.
 
 ---
 

@@ -301,7 +301,7 @@ Sprint 2 establishes the **cryptographic foundation** — all post-quantum primi
 - `bleep-crypto`: BLAKE3 (high-throughput content-addressing, Winterfell FRI)
 - `bleep-crypto`: `zeroize::Zeroizing<Vec<u8>>` wrapping for all secret key types
 - `bleep-core`: `Block`, `ZKTransaction`, mempool, shared types
-- Genesis configuration: `config/genesis.json`, `config/mainnet_config.json`, `config/testnet_config.json`
+- Network parameters: `config/mainnet_config.json`, `config/testnet_config.json`; validator registries are separately hash-pinned
 
 ---
 

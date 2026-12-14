@@ -819,12 +819,6 @@ mod tests {
     fn network_configs_match_canonical_supply_and_distribution() {
         let configs = [
             (
-                "genesis",
-                include_str!("../../../config/genesis.json"),
-                "/tokenomics/initial_distribution",
-                "/tokenomics/total_supply",
-            ),
-            (
                 "testnet",
                 include_str!("../../../config/testnet_config.json"),
                 "/tokenomics/distribution",
