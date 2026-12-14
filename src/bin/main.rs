@@ -202,6 +202,8 @@ fn request_canonical_block(p2p: &P2PNode, height: u64) -> Result<(), String> {
 struct PendingBlockGossip {
     peer_id: NodeId,
     message: SecureMessage,
+    // Set only after full block and proposer validation.
+    pbft_prevalidated: bool,
 }
 
 fn buffer_pending_block_gossip(
@@ -209,9 +211,15 @@ fn buffer_pending_block_gossip(
     peer_id: NodeId,
     message: SecureMessage,
     block: &Block,
+    pbft_prevalidated: bool,
 ) -> bool {
     let key = (block.index, block.compute_hash());
-    if pending.contains_key(&key) {
+    if let Some(buffered) = pending.get_mut(&key) {
+        if pbft_prevalidated {
+            buffered.peer_id = peer_id;
+            buffered.message = message;
+            buffered.pbft_prevalidated = true;
+        }
         return true;
     }
     let max_pending = if std::env::var("BLEEP_ENABLE_SYNC_RANGES")
@@ -225,7 +233,14 @@ fn buffer_pending_block_gossip(
     if pending.len() >= max_pending {
         return false;
     }
-    pending.insert(key, PendingBlockGossip { peer_id, message });
+    pending.insert(
+        key,
+        PendingBlockGossip {
+            peer_id,
+            message,
+            pbft_prevalidated,
+        },
+    );
     true
 }
 
@@ -233,12 +248,17 @@ fn collect_ready_pending_blocks(
     pending: &mut HashMap<(u64, String), PendingBlockGossip>,
     current_height: u64,
     is_finalized: impl Fn(u64, &str) -> bool,
-) -> VecDeque<(NodeId, SecureMessage, Option<Vec<u8>>)> {
+) -> VecDeque<(NodeId, SecureMessage, Option<Vec<u8>>, bool)> {
     let mut ready = VecDeque::new();
     let mut retained = HashMap::with_capacity(pending.len());
     for ((height, hash), buffered) in pending.drain() {
         if is_finalized(height, &hash) {
-            ready.push_back((buffered.peer_id, buffered.message, None));
+            ready.push_back((
+                buffered.peer_id,
+                buffered.message,
+                None,
+                buffered.pbft_prevalidated,
+            ));
         } else if height > current_height {
             retained.insert((height, hash), buffered);
         } else {
@@ -574,6 +594,7 @@ fn verify_pos_vrf_block(
     block: &Block,
     parent: &Block,
     active_validators: &[ValidatorIdentity],
+    proposal_view: Option<u64>,
 ) -> Result<(), String> {
     if block.index != parent.index.saturating_add(1) || block.previous_hash != parent.compute_hash()
     {
@@ -614,17 +635,21 @@ fn verify_pos_vrf_block(
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let selected = bleep_consensus::pos_engine::PoSConsensusEngine::select_proposer(
-        block.index,
-        &stakes,
-        &previous_randomness,
-    )
-    .map_err(|error| error.to_string())?;
-    if selected != proposer.id {
-        return Err(format!(
-            "Block proposer {} is not the selected proposer {}",
-            proposer.id, selected
-        ));
+    // Finalized block gossip is already covered by its PBFT commit certificate.
+    if let Some(view) = proposal_view {
+        let selected = bleep_consensus::pos_engine::PoSConsensusEngine::select_proposer_for_round(
+            block.index,
+            view,
+            &stakes,
+            &previous_randomness,
+        )
+        .map_err(|error| error.to_string())?;
+        if selected != proposer.id {
+            return Err(format!(
+                "Block proposer {} is not the selected proposer {} for view {view}",
+                proposer.id, selected
+            ));
+        }
     }
     bleep_consensus::pos_engine::PoSConsensusEngine::verify_block_vrf(
         block,
@@ -780,7 +805,8 @@ mod pending_block_gossip_tests {
             &mut pending,
             peer_id.clone(),
             message,
-            &block
+            &block,
+            true,
         ));
 
         assert!(collect_ready_pending_blocks(&mut pending, 0, |_, _| false).is_empty());
@@ -794,6 +820,33 @@ mod pending_block_gossip_tests {
         assert_eq!(ready[0].0, peer_id);
         assert_eq!(ready[0].1.message_type, MessageType::Block);
         assert!(ready[0].2.is_none());
+        assert!(ready[0].3);
+    }
+
+    #[test]
+    fn pbft_validation_upgrades_duplicate_pending_block() {
+        let mut pending = HashMap::new();
+        let (first_peer, message, block) = block_message(1);
+        assert!(buffer_pending_block_gossip(
+            &mut pending,
+            first_peer,
+            message.clone(),
+            &block,
+            false,
+        ));
+
+        let validated_peer = NodeId::random();
+        assert!(buffer_pending_block_gossip(
+            &mut pending,
+            validated_peer.clone(),
+            message,
+            &block,
+            true,
+        ));
+
+        let ready = collect_ready_pending_blocks(&mut pending, 0, |_, _| true);
+        assert_eq!(ready[0].0, validated_peer);
+        assert!(ready[0].3);
     }
 
     #[test]
@@ -805,7 +858,8 @@ mod pending_block_gossip_tests {
                 &mut pending,
                 peer_id,
                 message,
-                &block
+                &block,
+                false,
             ));
         }
         let (peer_id, message, block) = block_message(100);
@@ -813,7 +867,8 @@ mod pending_block_gossip_tests {
             &mut pending,
             peer_id,
             message,
-            &block
+            &block,
+            false,
         ));
 
         assert!(collect_ready_pending_blocks(&mut pending, 0, |_, _| false).is_empty());
@@ -3022,7 +3077,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
             } else {
                 tokio::select! {
                     inbound = inbound_p2p_node.recv_with_payload() => {
-                        inbound.map(|(peer_id, msg, plaintext)| (peer_id, msg, Some(plaintext)))
+                        inbound.map(|(peer_id, msg, plaintext)| (peer_id, msg, Some(plaintext), false))
                     }
                     _ = pending_block_retry.tick() => {
                         let local_height = inbound_blockchain
@@ -3081,7 +3136,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 }
             };
             match inbound {
-                Some((peer_id, mut msg, plaintext)) => {
+                Some((peer_id, mut msg, plaintext, pbft_prevalidated)) => {
                     if let Some(plaintext) = plaintext {
                         msg.payload = plaintext;
                     }
@@ -3394,6 +3449,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                                                 ranged_msg
                                             },
                                             None,
+                                            false,
                                         ));
                                     }
                                 }
@@ -3522,7 +3578,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                                 continue;
                             }
                         };
-                        ready_blocks.push_back((peer_id, msg, None));
+                        ready_blocks.push_back((peer_id, msg, None, false));
                         continue;
                     }
 
@@ -3575,56 +3631,16 @@ async fn run() -> Result<(), Box<dyn Error>> {
                                 }
                             };
 
-                        if let bleep_consensus::PbftMessage::Proposal { block } = &message {
-                            let Some(signer_pk) = block
-                                .validator_signature
-                                .get(..bleep_core::block::SPHINCS_PK_LEN)
-                            else {
-                                warn!(
-                                    "[InboundBlockHandler] PBFT proposal {} has no proposer key",
-                                    block.index
-                                );
-                                continue;
-                            };
-                            let signer_key_id = hex::encode(signer_pk);
-                            let (proposer_id, validator_stakes, active_validators) = {
+                        if let bleep_consensus::PbftMessage::Proposal { block, view, .. } = &message
+                        {
+                            let active_validators = {
                                 let registry = inbound_validators.lock();
-                                let active: Vec<_> = registry
+                                registry
                                     .get_active_validators()
                                     .into_iter()
                                     .filter(|validator| validator.can_participate())
                                     .cloned()
-                                    .collect();
-                                let proposer_id = active
-                                    .iter()
-                                    .find(|validator| {
-                                        validator
-                                            .signing_key_id
-                                            .eq_ignore_ascii_case(&signer_key_id)
-                                    })
-                                    .map(|validator| validator.id.clone());
-                                let stakes = active
-                                    .iter()
-                                    .map(|validator| bleep_consensus::pos_engine::ValidatorStake {
-                                        id: validator.id.clone(),
-                                        stake: u64::try_from(validator.effective_stake())
-                                            .unwrap_or(u64::MAX),
-                                        active: true,
-                                        slashing_count: validator
-                                            .double_sign_count
-                                            .saturating_add(validator.equivocation_count)
-                                            .saturating_add(validator.downtime_count),
-                                        vrf_public_key: validator.vrf_public_key.clone(),
-                                    })
-                                    .collect::<Vec<_>>();
-                                (proposer_id, stakes, active)
-                            };
-                            let Some(proposer_id) = proposer_id else {
-                                warn!(
-                                    "[InboundBlockHandler] PBFT proposal {} signer is not active",
-                                    block.index
-                                );
-                                continue;
+                                    .collect::<Vec<_>>()
                             };
                             let local_height = inbound_blockchain
                                 .read()
@@ -3662,39 +3678,6 @@ async fn run() -> Result<(), Box<dyn Error>> {
                             if inbound_blockchain.read().unwrap().latest_block().is_none() {
                                 continue;
                             }
-                            let previous_randomness =
-                                bleep_consensus::pos_engine::PoSConsensusEngine::randomness_from_parent_hash(
-                                    &block.previous_hash,
-                                );
-                            let selected =
-                                bleep_consensus::pos_engine::PoSConsensusEngine::select_proposer(
-                                    block.index,
-                                    &validator_stakes,
-                                    &previous_randomness,
-                                );
-                            if !selected.is_ok_and(|selected| selected == proposer_id) {
-                                warn!(
-                                    "[InboundBlockHandler] PBFT proposal {} is not from the selected proposer",
-                                    block.index
-                                );
-                                continue;
-                            }
-                            let proposer_vrf_public_key = active_validators
-                                .iter()
-                                .find(|validator| validator.id == proposer_id)
-                                .map(|validator| validator.vrf_public_key.as_slice());
-                            if !proposer_vrf_public_key.is_some_and(|public_key| {
-                                bleep_consensus::pos_engine::PoSConsensusEngine::verify_block_vrf(
-                                    block, public_key,
-                                )
-                                .is_ok()
-                            }) {
-                                warn!(
-                                    "[InboundBlockHandler] PBFT proposal {} has an invalid proposer VRF proof",
-                                    block.index
-                                );
-                                continue;
-                            }
                             let proposer_signing_key = match registered_proposer_signing_key(
                                 block,
                                 &active_validators,
@@ -3708,6 +3691,18 @@ async fn run() -> Result<(), Box<dyn Error>> {
                                     continue;
                                 }
                             };
+                            if block.chain_id != inbound_chain_id
+                                || block
+                                    .transactions
+                                    .iter()
+                                    .any(|tx| tx.chain_id != inbound_chain_id)
+                            {
+                                warn!(
+                                    "[InboundBlockHandler] PBFT proposal {} has an invalid chain ID",
+                                    block.index
+                                );
+                                continue;
+                            }
                             let proposal_valid = {
                                 let chain = inbound_blockchain.read().unwrap();
                                 let Some(tip) = chain.latest_block() else {
@@ -3720,7 +3715,13 @@ async fn run() -> Result<(), Box<dyn Error>> {
                                             .register_stake_transaction(tx, block.epoch_id)
                                             .is_ok()
                                     });
-                                if verify_pos_vrf_block(block, &tip, &active_validators).is_err()
+                                if verify_pos_vrf_block(
+                                    block,
+                                    &tip,
+                                    &active_validators,
+                                    Some(*view),
+                                )
+                                .is_err()
                                     || block.index != tip.index.saturating_add(1)
                                     || !stake_transactions_valid
                                     || !BlockValidator::validate_full_block_for_network(
@@ -3736,13 +3737,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                                     staged_state.apply_block(block).is_ok()
                                 }
                             };
-                            if !proposal_valid
-                                || block.chain_id != inbound_chain_id
-                                || block
-                                    .transactions
-                                    .iter()
-                                    .any(|tx| tx.chain_id != inbound_chain_id)
-                            {
+                            if !proposal_valid {
                                 warn!(
                                     "[InboundBlockHandler] PBFT proposal {} failed block validation",
                                     block.index
@@ -3771,6 +3766,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                                 peer_id.clone(),
                                 pending_message,
                                 block,
+                                true,
                             ) {
                                 warn!(
                                     height = block.index,
@@ -3892,7 +3888,13 @@ async fn run() -> Result<(), Box<dyn Error>> {
                             local_height,
                             |_, _| false,
                         );
-                        if !buffer_pending_block_gossip(&mut pending_blocks, peer_id, msg, &block) {
+                        if !buffer_pending_block_gossip(
+                            &mut pending_blocks,
+                            peer_id,
+                            msg,
+                            &block,
+                            false,
+                        ) {
                             warn!(
                                 height = block.index,
                                 pending = pending_blocks.len(),
@@ -3932,20 +3934,36 @@ async fn run() -> Result<(), Box<dyn Error>> {
                     let Some(parent) = inbound_blockchain.read().unwrap().latest_block() else {
                         continue;
                     };
-                    if let Err(error) = verify_pos_vrf_block(&block, &parent, &active_validators) {
+                    if block.index != parent.index.saturating_add(1)
+                        || block.previous_hash != parent.compute_hash()
+                    {
                         warn!(
-                            "[InboundBlockHandler] Block {} has invalid proposer VRF: {}",
-                            block.index, error
+                            "[InboundBlockHandler] Block {} does not extend the canonical tip",
+                            block.index
                         );
                         continue;
                     }
 
-                    let valid = BlockValidator::validate_full_block_for_network(
-                        &parent,
-                        &block,
-                        &proposer_signing_key,
-                        blocks_per_epoch,
-                    ) && block.chain_id == inbound_chain_id
+                    if !pbft_prevalidated {
+                        if let Err(error) =
+                            verify_pos_vrf_block(&block, &parent, &active_validators, None)
+                        {
+                            warn!(
+                                "[InboundBlockHandler] Block {} has invalid proposer VRF: {}",
+                                block.index, error
+                            );
+                            continue;
+                        }
+                    }
+
+                    let valid = (pbft_prevalidated
+                        || BlockValidator::validate_full_block_for_network(
+                            &parent,
+                            &block,
+                            &proposer_signing_key,
+                            blocks_per_epoch,
+                        ))
+                        && block.chain_id == inbound_chain_id
                         && block
                             .transactions
                             .iter()
@@ -3997,14 +4015,10 @@ async fn run() -> Result<(), Box<dyn Error>> {
                         let Some(tip) = chain.latest_block() else {
                             continue;
                         };
+                        // Cryptographic validation already ran; under the commit lock,
+                        // only the canonical parent can have changed.
                         if block.index != tip.index.saturating_add(1)
-                            || verify_pos_vrf_block(&block, &tip, &active_validators).is_err()
-                            || !BlockValidator::validate_full_block_for_network(
-                                &tip,
-                                &block,
-                                &proposer_signing_key,
-                                blocks_per_epoch,
-                            )
+                            || block.previous_hash != tip.compute_hash()
                         {
                             false
                         } else {

@@ -12,6 +12,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Changed
+- **PBFT protocol V3 coordinated upgrade:** proposals now carry their view and a verifiable count-and-stake-quorum view-change certificate; certified views select deterministic round-based proposers and reset at finalized heights. The message tag is `BLEEP_PBFT_V3`; all validators must upgrade together
+- **PBFT protocol V4 coordinated upgrade:** deterministic stake-weighted fallback rounds visit each eligible validator before repeating a proposer, improving recovery when the primary is unavailable. The message tag is `BLEEP_PBFT_V4`; all validators must upgrade together
 - **PBFT protocol V2 coordinated upgrade:** the PBFT proposal wire format changed from JSON to bincode, the block batch cap is 24 transactions, and the PBFT message tag is now `BLEEP_PBFT_V2`; v1 PBFT validators cannot interoperate and must upgrade together
 - Idle chains now produce empty consensus blocks so block height remains a liveness signal
 - Proposer selection uses the proposal's parent hash instead of each node's local tip, preventing divergent local views from deadlocking PBFT

@@ -283,41 +283,47 @@ impl PoSConsensusEngine {
         if round == 0 {
             return Self::select_proposer(height, validators, previous_randomness);
         }
-        let mut filtered: Vec<_> = validators
+        let primary = Self::select_proposer(height, validators, previous_randomness)?;
+        let mut remaining: Vec<_> = validators
             .iter()
-            .filter(|validator| validator.can_participate())
+            .filter(|validator| {
+                validator.can_participate() && validator.stake > 0 && validator.id != primary
+            })
             .cloned()
             .collect();
-        filtered.sort_by(|left, right| left.id.cmp(&right.id));
-        if filtered.is_empty() {
-            return Err(ConsensusError::InsufficientValidatorParticipation {
-                participation_rate: 0.0,
-                threshold: 0.66,
-            });
-        }
-        let total_stake = filtered
-            .iter()
-            .try_fold(0u64, |total, validator| total.checked_add(validator.stake))
-            .ok_or_else(|| ConsensusError::ProposalRejected {
-                reason: "Total validator stake overflow".to_string(),
-            })?;
-        if total_stake == 0 {
-            return Err(ConsensusError::ProposalRejected {
-                reason: "Total validator stake is zero".to_string(),
-            });
-        }
+        remaining.sort_by(|left, right| left.id.cmp(&right.id));
+
+        let mut proposer_order = vec![primary];
         let base_seed = Self::compute_seed(height, previous_randomness);
         let mut seed: [u8; 32] = Sha256::digest(base_seed.to_le_bytes()).into();
-        for _ in 0..round {
+        while !remaining.is_empty() {
+            let total_stake = remaining
+                .iter()
+                .try_fold(0u64, |total, validator| total.checked_add(validator.stake))
+                .ok_or_else(|| ConsensusError::ProposalRejected {
+                    reason: "Total validator stake overflow".to_string(),
+                })?;
+            let mut selection_bytes = [0; 8];
+            selection_bytes.copy_from_slice(&seed[..8]);
+            let selection = u64::from_le_bytes(selection_bytes) % total_stake;
+            let mut accumulated = 0u64;
+            let selected_index = remaining
+                .iter()
+                .position(|validator| {
+                    accumulated = accumulated.saturating_add(validator.stake);
+                    accumulated > selection
+                })
+                .ok_or_else(|| ConsensusError::ProposalRejected {
+                    reason: "Unable to select a validator for the PBFT view".to_string(),
+                })?;
+            proposer_order.push(remaining.remove(selected_index).id);
             seed = Sha256::digest(seed).into();
         }
-        let selection = u64::from_le_bytes(seed[..8].try_into().unwrap_or([0; 8])) % total_stake;
-        let mut accumulated = 0u64;
-        let selected = filtered.iter().find(|validator| {
-            accumulated = accumulated.saturating_add(validator.stake);
-            accumulated > selection
-        });
-        Ok(selected.map_or_else(|| filtered[0].id.clone(), |validator| validator.id.clone()))
+
+        let round_index = usize::try_from(round).map_err(|_| ConsensusError::ProposalRejected {
+            reason: "PBFT view exceeds local indexing capacity".to_string(),
+        })? % proposer_order.len();
+        Ok(proposer_order[round_index].clone())
     }
 
     pub fn select_proposer(
@@ -561,6 +567,62 @@ mod tests {
                 .unwrap();
         assert_eq!(first, second);
         assert!(validators.iter().any(|validator| validator.id == first));
+        let primary =
+            PoSConsensusEngine::select_proposer_for_round(100, 0, &validators, &randomness)
+                .unwrap();
+        assert_ne!(primary, first);
+        assert_eq!(
+            PoSConsensusEngine::select_proposer_for_round(100, 2, &validators, &randomness)
+                .unwrap(),
+            primary
+        );
+    }
+
+    #[test]
+    fn test_fallback_rounds_visit_active_proposers_before_repeating() {
+        let validators: Vec<_> = (0_u64..4)
+            .map(|index| {
+                let id = format!("v{index}");
+                ValidatorStake {
+                    id: id.clone(),
+                    stake: (index + 1) * 100,
+                    active: true,
+                    slashing_count: 0,
+                    vrf_public_key: test_vrf_public_key(id.as_bytes()),
+                }
+            })
+            .collect();
+        let randomness = PoSConsensusEngine::genesis_randomness("genesis");
+        let mut selected = Vec::new();
+
+        for round in 0..validators.len() {
+            let proposer = PoSConsensusEngine::select_proposer_for_round(
+                100,
+                round as u64,
+                &validators,
+                &randomness,
+            )
+            .unwrap();
+            assert!(
+                !selected.contains(&proposer),
+                "a fallback round repeated a proposer"
+            );
+            selected.push(proposer);
+        }
+
+        let reversed = validators.iter().cloned().rev().collect::<Vec<_>>();
+        let reversed_order = (0..validators.len())
+            .map(|round| {
+                PoSConsensusEngine::select_proposer_for_round(
+                    100,
+                    round as u64,
+                    &reversed,
+                    &randomness,
+                )
+                .unwrap()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(selected, reversed_order);
     }
 
     #[test]

@@ -78,6 +78,65 @@ text summary for identifying the limiting subsystem.
 The historical measurements below are not current capacity results. The
 current local multi-validator run and its limitations are recorded next.
 
+## Four-Validator Transaction and Failover Check (2026-12-14)
+
+Four validators ran on one host with separate state directories and a pinned
+validator registry. A 20-transaction funded workload was offered at 5 TPS.
+Every submission was accepted without transport errors, and all transaction
+IDs appeared in the explorer history of all four validators.
+
+| Result | Measurement |
+|---|---:|
+| Transactions accepted / included | 20 / 20 |
+| Validators reporting all measured transaction IDs | 4 / 4 |
+| RPC rejections / transport errors | 0 / 0 |
+| Offered rate | 5 TPS |
+| Pre-signing duration | 17,226 ms |
+| Dispatch through settlement | 84,602 ms |
+| Observed throughput | 0.24 TPS |
+| p50 / p99 inclusion latency | 81,801 / 83,802 ms |
+
+This is a successful transaction-propagation and inclusion check, but the
+observed throughput and inclusion latency are poor and do not meet a
+public-testnet performance bar.
+
+After all four validators agreed at height 8, the selected next proposer was
+taken offline. The remaining three finalized further blocks and agreed at
+height 10. The stopped validator was restarted from its existing state; after
+catching up, all four agreed at height 11 with the same tip. This verifies one
+local proposer-failure and restart-recovery scenario, not sustained resilience
+or multi-host behavior.
+
+This short, single-host test does not replace the required 30-day independent-
+host soak, operational public admission controls, independent audit, or funded
+bug-bounty program. BLEEP remains **not ready for an external testnet**.
+
+## PBFT Validation-Path Retests (2026-12-14)
+
+The first post-change attempt accepted 20/20 submissions but included 0/20
+within the settlement window. Logs showed missing encrypted P2P sessions and
+PBFT proposal timeouts, so it was excluded from performance comparison. A
+fresh-state run with sessions established included all 20 transactions, but
+still finalized slowly. Two info-level repeats were:
+
+| Retest | Included | Observed TPS | p50 / p99 inclusion |
+|---|---:|---:|---:|
+| Offloaded inbound P2P signature verification | 20 / 20 | 0.23 | 84,330 / 86,330 ms |
+| Also avoid re-broadcasting a PBFT proposal after it is prepared | 20 / 20 | 0.21 | 94,410 / 96,415 ms |
+
+Both offered 5 TPS with p99 client dispatch lag under 10 ms. All four
+validators later converged to the same height and tip. PBFT logs still showed
+30-second proposal timeouts; the transaction blocks finalized after retries.
+These small local runs do not show an end-to-end gain over the earlier 0.24 TPS,
+81,801 ms p50 / 83,802 ms p99 result. A separate debug-logged run was slower
+(0.19 TPS, 100,948 ms p50) and is not directly comparable because verbose
+logging adds overhead.
+
+The focused validation changes reduce duplicate work and avoid resending a
+prepared proposal, but consensus finality remains the measured bottleneck.
+The standalone three-node authenticated-gossip integration test passed; it
+does not validate public-network performance or replace the four-node test.
+
 ## Earlier Local Three-Validator Stress Run (2026-12-10)
 
 Three release-built validators ran on loopback with separate chain state,
