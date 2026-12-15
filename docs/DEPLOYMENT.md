@@ -65,29 +65,33 @@ the node's state during backup and restart; startup fails on malformed or
 conflicting persisted data. A validator will not abandon a proposal after
 preparing it, including after a timeout or restart. The prepared block is
 replayed from canonical state after restart so the same proposal can resume.
-If the selected proposer does not start a proposal, validators without a local
-prepare lock wait 30 seconds, then sign a view-change request for the pinned
-active committee. A new proposer is selected only after both validator-count
-and stake quorums certify the view. This is enabled by default; set
+If the selected proposer does not start a proposal, validators wait 30 seconds,
+then sign a view-change request for the pinned active committee. Validators
+with a prepare lock include the locked block in that signed request. A new
+proposer is selected only after both validator-count and stake quorums certify
+the view. This is enabled by default; set
 `BLEEP_ENABLE_VIEW_CHANGE=false` on every validator to disable it. The setting,
 active registry, and binary version must match across the committee.
 
-A validator with a prepare lock never votes to change views. If locked
-validators prevent a new view or block from reaching quorum, the chain stalls
-rather than risking conflicting finality; resume the locked proposal or
-coordinate recovery with the committee. View change does not remove, replace,
-slash, or change the stake of any validator. Do not delete or edit either
-prepare-lock file to force a new proposal.
+A validator with a prepare lock includes its exact prepared block in its
+signed view-change vote. The certificate binds those claims to their signers;
+conflicting prepared-block claims are rejected, and a certificate that selects
+a prepared block cannot be used with a different block.
+If the locked proposal cannot be recovered or the committee cannot agree on a
+certificate, the chain stalls rather than risking conflicting finality. View
+change does not remove, replace, slash, or change the stake of any validator.
+Do not delete or edit either prepare-lock file to force a new proposal.
 
-Protocol V4 PBFT proposals carry the selected view and its quorum-certified
-view-change certificate. Proposer selection is deterministic for each
-height/view; fallback views traverse a stake-weighted proposer order without
-repeating a proposer until every eligible validator has had a turn. View state
-resets after that height is finalized. For the `BLEEP_PBFT_V4` message tag,
-perform a coordinated halt and binary upgrade for every validator. Do not mix
-Protocol V1, V2, V3, or V4 validators on the same chain. Capture and verify the
-chain data directory, validator registry, and genesis configuration before the
-upgrade, then restart validators from the same final height.
+Protocol V5 PBFT proposals carry the selected view and its quorum-certified
+view-change certificate. When the certificate selects a prepared block, the
+new proposer must include that exact block in its proposal. Proposer selection
+is deterministic for each height/view; fallback views traverse a stake-weighted
+proposer order without repeating a proposer until every eligible validator has
+had a turn. View state resets after that height is finalized. For the
+`BLEEP_PBFT_V5` message tag, perform a coordinated halt and binary upgrade for
+every validator. Do not mix protocol versions on the same chain. Capture and
+verify the chain data directory, validator registry, and genesis configuration
+before the upgrade, then restart validators from the same final height.
 
 Check the node with:
 

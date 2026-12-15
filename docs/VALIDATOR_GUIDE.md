@@ -87,7 +87,7 @@ The generated TOML is the source of truth for restarts. Change it deliberately, 
 - `BLEEP_SNAPSHOT_INTERVAL` — snapshot every N committed blocks (default `1000`).
 - `BLEEP_SNAPSHOT_RETAIN` — number of newest snapshots to keep (default `3`; must be positive). Old snapshots are pruned only after a new snapshot completes.
 - `BLEEP_TX_REPLAY_WINDOW_SECS` — maximum accepted client timestamp skew in either direction (default `30`; must be positive).
-- `BLEEP_ENABLE_VIEW_CHANGE` — enable quorum-certified proposer failover when no proposal arrives (default `true`; set the same value on every validator). PBFT V4 view changes are scoped to a block height, proposals carry their quorum certificate, and fallback views avoid repeating eligible proposers until each has had a turn. All validators must run the same protocol version and registry.
+- `BLEEP_ENABLE_VIEW_CHANGE` — enable quorum-certified proposer failover when no proposal arrives (default `true`; set the same value on every validator). PBFT V5 view changes are scoped to a block height, signed votes bind any prepared block, proposals carry their quorum certificate, and fallback views avoid repeating eligible proposers until each has had a turn. All validators must run the same protocol version and registry.
 
 Snapshots require at least the estimated database size plus 64 MiB free before writing. `/metrics` exposes `bleep_disk_free_bytes`, `bleep_disk_total_bytes`, and `bleep_disk_usage_percent`; the node logs an alert at 85% filesystem usage.
 

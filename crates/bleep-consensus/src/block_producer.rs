@@ -30,7 +30,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tracing::{debug, error, info, warn};
 
-use bleep_core::block::{Block, ConsensusMode, Transaction};
+use bleep_core::block::{Block, ConsensusMode, Transaction, SPHINCS_PK_LEN};
 use bleep_core::blockchain::Blockchain;
 use bleep_core::transaction::{compact_transaction_size, ZKTransaction, MAX_TRANSACTION_BYTES};
 use bleep_core::transaction_pool::TransactionPool;
@@ -594,39 +594,84 @@ impl BlockProducer {
                 &previous_randomness,
             )
             .map_err(|e| format!("Proposer selection failed at height {next_height}: {e}"))?;
-            if selected != self.config.validator_id {
-                if view_change_enabled {
-                    if let Some(finality) = self.pbft_finality.as_ref() {
-                        if !finality.has_prepare_lock(next_height) {
+            if selected == self.config.validator_id && view_change_enabled {
+                if let Some(finality) = self.pbft_finality.as_ref() {
+                    if finality.has_prepare_lock(next_height) {
+                        let locked = finality.prepared_proposal(next_height).ok_or_else(|| {
+                            format!(
+                                "PBFT prepare lock at height {next_height} has no recoverable proposal payload"
+                            )
+                        })?;
+                        let is_certified_adoption = round > 0
+                            && finality
+                                .prepared_proposal_for_view(next_height, round)
+                                .is_some_and(|prepared| {
+                                    prepared.compute_hash() == locked.compute_hash()
+                                });
+                        if locked
+                            .validator_signature
+                            .get(..self.config.validator_pk.len())
+                            != Some(self.config.validator_pk.as_slice())
+                            && !is_certified_adoption
+                        {
                             let should_change_view = view_change_timeout_reached(
                                 &mut self.view_change_timer.lock(),
                                 next_height,
                                 round,
                                 Instant::now(),
                             );
-                            if should_change_view {
-                                if round < 64 {
-                                    info!(
-                                        height = next_height,
-                                        current_view = round,
-                                        target_view = round + 1,
-                                        "PBFT proposer timeout reached; requesting view change"
-                                    );
-                                    let committee_ids = active_identities
-                                        .iter()
-                                        .map(|identity| identity.id.clone())
-                                        .collect();
-                                    finality.broadcast_view_change(
-                                        next_height,
-                                        round + 1,
-                                        committee_ids,
-                                    )?;
-                                } else {
-                                    error!(
-                                        height = next_height,
-                                        "PBFT view-change rounds exhausted at 64"
-                                    );
-                                }
+                            if should_change_view && round < 64 {
+                                let committee_ids = active_identities
+                                    .iter()
+                                    .map(|identity| identity.id.clone())
+                                    .collect();
+                                finality.broadcast_view_change(
+                                    next_height,
+                                    round + 1,
+                                    committee_ids,
+                                )?;
+                            } else if should_change_view {
+                                error!(
+                                    height = next_height,
+                                    "PBFT view-change rounds exhausted at 64"
+                                );
+                            }
+                            return Ok(None);
+                        }
+                    }
+                }
+            }
+            if selected != self.config.validator_id {
+                if view_change_enabled {
+                    if let Some(finality) = self.pbft_finality.as_ref() {
+                        let should_change_view = view_change_timeout_reached(
+                            &mut self.view_change_timer.lock(),
+                            next_height,
+                            round,
+                            Instant::now(),
+                        );
+                        if should_change_view {
+                            if round < 64 {
+                                info!(
+                                    height = next_height,
+                                    current_view = round,
+                                    target_view = round + 1,
+                                    "PBFT proposer timeout reached; requesting view change"
+                                );
+                                let committee_ids = active_identities
+                                    .iter()
+                                    .map(|identity| identity.id.clone())
+                                    .collect();
+                                finality.broadcast_view_change(
+                                    next_height,
+                                    round + 1,
+                                    committee_ids,
+                                )?;
+                            } else {
+                                error!(
+                                    height = next_height,
+                                    "PBFT view-change rounds exhausted at 64"
+                                );
                             }
                         }
                     }
@@ -668,21 +713,56 @@ impl BlockProducer {
             .pbft_finality
             .as_ref()
             .ok_or_else(|| "PBFT finality is unavailable; refusing to commit".to_string())?;
+        let certified_prepared = if proposal_view > 0 {
+            let certificate = finality
+                .view_change_certificate(next_height, proposal_view)
+                .ok_or_else(|| {
+                    format!(
+                        "No quorum view-change certificate for height {next_height} view {proposal_view}"
+                    )
+                })?;
+            let prepared = finality.prepared_proposal_for_view(next_height, proposal_view);
+            if certificate.prepared_block_hash.is_some() && prepared.is_none() {
+                return Err(format!(
+                    "Certified prepared proposal body is unavailable at height {next_height}"
+                ));
+            }
+            prepared
+        } else {
+            None
+        };
         let locked_proposal = if finality.has_prepare_lock(next_height) {
             let block = finality.prepared_proposal(next_height).ok_or_else(|| {
                 format!(
                     "PBFT prepare lock at height {next_height} has no recoverable proposal payload"
                 )
             })?;
+            if certified_prepared
+                .as_ref()
+                .is_some_and(|prepared| prepared.compute_hash() != block.compute_hash())
+            {
+                return Err(format!(
+                    "PBFT prepare lock at height {next_height} conflicts with the certified prepared proposal"
+                ));
+            }
+            let is_certified_adoption = certified_prepared
+                .as_ref()
+                .is_some_and(|prepared| prepared.compute_hash() == block.compute_hash());
             if block
                 .validator_signature
                 .get(..self.config.validator_pk.len())
                 != Some(self.config.validator_pk.as_slice())
+                && !is_certified_adoption
             {
                 return Err(format!(
-                    "PBFT prepare lock at height {next_height} is not this validator's proposal"
+                    "PBFT prepare lock at height {next_height} is not this validator's proposal or the certified prepared proposal"
                 ));
             }
+            Some(block)
+        } else {
+            certified_prepared
+        };
+        if let Some(block) = &locked_proposal {
             pending = block
                 .transactions
                 .iter()
@@ -699,9 +779,6 @@ impl BlockProducer {
                 })
                 .collect();
             tx_count = pending.len();
-            Some(block)
-        } else {
-            None
         };
 
         // ── 3: Epoch ──────────────────────────────────────────────────────────
@@ -1008,9 +1085,33 @@ impl BlockProducer {
                     "Recovered PBFT proposal at height {next_height} has an invalid STARK proof"
                 ));
             }
-            let local_vrf_public_key =
-                PoSConsensusEngine::derive_vrf_public_key(&self.config.validator_sk)?;
-            PoSConsensusEngine::verify_block_vrf(&prepared, &local_vrf_public_key).map_err(
+            let proposer_signing_key = prepared
+                .validator_signature
+                .get(..SPHINCS_PK_LEN)
+                .ok_or_else(|| {
+                    format!("Recovered block {next_height} has no proposer signing key")
+                })?;
+            let proposer_vrf_key = self
+                .validator_registry
+                .as_ref()
+                .and_then(|registry| {
+                    registry
+                        .lock()
+                        .get_active_validators()
+                        .into_iter()
+                        .find(|validator| {
+                            validator
+                                .signing_key_id
+                                .eq_ignore_ascii_case(&hex::encode(proposer_signing_key))
+                        })
+                        .map(|validator| validator.vrf_public_key.clone())
+                })
+                .ok_or_else(|| {
+                    format!(
+                        "Recovered block {next_height} proposer is not in the active validator registry"
+                    )
+                })?;
+            PoSConsensusEngine::verify_block_vrf(&prepared, &proposer_vrf_key).map_err(
                 |error| format!("Recovered block {next_height} VRF verification failed: {error}"),
             )?;
             (prepared, 0)
