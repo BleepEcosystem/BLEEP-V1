@@ -260,15 +260,27 @@ impl StateDiff {
         h.finalize().into()
     }
 
-    /// Validate that balance updates are internally consistent.
-    /// Returns error if net balance delta across all accounts is non-zero
-    /// (would indicate value creation / destruction).
+    /// Validate that balance updates conserve value without minting or burning.
     pub fn validate_balance_conservation(&self) -> Result<(), String> {
-        let net: i128 = self.balances.values().map(|u| u.delta).sum();
-        // Net of 0 means no value created or destroyed (transfers only)
-        // Non-zero is allowed for gas burns and coinbase rewards — caller
-        // must explicitly opt-out of this check when bridging or minting.
-        let _ = net; // placeholder: full check done by bleep-state
+        self.validate_balance_conservation_with_expected_delta(0)
+    }
+
+    /// Validate balance updates when the execution explicitly includes a
+    /// supply change, such as a bridge relay-fee burn.
+    pub fn validate_balance_conservation_with_expected_delta(
+        &self,
+        expected_net_delta: i128,
+    ) -> Result<(), String> {
+        let net = self.balances.values().try_fold(0i128, |total, update| {
+            total
+                .checked_add(update.delta)
+                .ok_or_else(|| "Balance delta total overflow".to_string())
+        })?;
+        if net != expected_net_delta {
+            return Err(format!(
+                "Balance delta total {net} does not match expected supply delta {expected_net_delta}"
+            ));
+        }
         Ok(())
     }
 }
@@ -346,6 +358,32 @@ mod tests {
         diff.add_balance_update([1u8; 32], -400);
         // Should accumulate: 1000 - 400 = 600
         assert_eq!(diff.balances[&[1u8; 32]].delta, 600);
+    }
+
+    #[test]
+    fn balance_conservation_rejects_unaccounted_creation_and_destruction() {
+        let mut transfer = StateDiff::empty();
+        transfer.add_balance_update([1u8; 32], -100);
+        transfer.add_balance_update([2u8; 32], 100);
+        assert!(transfer.validate_balance_conservation().is_ok());
+
+        let mut unbalanced = StateDiff::empty();
+        unbalanced.add_balance_update([1u8; 32], 100);
+        assert!(unbalanced.validate_balance_conservation().is_err());
+        assert!(unbalanced
+            .validate_balance_conservation_with_expected_delta(100)
+            .is_ok());
+        assert!(unbalanced
+            .validate_balance_conservation_with_expected_delta(99)
+            .is_err());
+    }
+
+    #[test]
+    fn balance_conservation_rejects_sum_overflow() {
+        let mut diff = StateDiff::empty();
+        diff.add_balance_update([1u8; 32], i128::MAX);
+        diff.add_balance_update([2u8; 32], 1);
+        assert!(diff.validate_balance_conservation().is_err());
     }
 
     #[test]

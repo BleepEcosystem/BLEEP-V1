@@ -44,7 +44,7 @@ BLEEP-V1/
 ├── docs/                     — User-facing documentation
 │   ├── specs/                — rpc_api_spec.md, state_transition.md
 │   └── tutorials/            — build_node.md, write_contract.md, tutorials.md
-├── config/                   — genesis.json, mainnet_config.json, testnet_config.json
+├── config/                   — mainnet_config.json, testnet_config.json
 ├── scripts/                  — Shell scripts for wallet, faucet, deployment
 └── tests/                    — Workspace-level integration tests
 ```
@@ -259,7 +259,7 @@ Join us in building a chain that adapts, protects, and survives the future.
 
 ## Signature Availability Layer (SAL)
 
-**Status:** Live — Protocol Version 5, Sprint 10
+**Status:** Pre-Testnet — Protocol Version 6
 
 The SAL is intended to reduce SPHINCS+ block-propagation bandwidth. A signature commitment is not a substitute for checking the signatures or the commitment-root derivation.
 

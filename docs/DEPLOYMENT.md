@@ -2,13 +2,18 @@
 
 ## Readiness
 
-BLEEP is **not yet ready for a public testnet**. Protocol V4 proposer failover
-has passed unit tests and an isolated three-validator run with the primary
-proposer offline, but that run finalized an empty block. It is not evidence of
+BLEEP is **not yet ready for a public testnet**. There is no finalized public
+testnet genesis: the checked-in network configs contain chain parameters and
+tokenomics only. They do not define validator identities or a genesis time.
+Protocol V4 proposer failover has passed unit tests and an isolated
+three-validator run with the primary proposer offline, but that run finalized
+an empty block. It is not evidence of
 transaction throughput or sustained stability. The 30-day multi-validator
 soak, operator-published validator intake, independent audit, and funded
-bug-bounty programme remain open. Do not invite public validators until those
-gates and the final checklist below are cleared.
+bug-bounty programme remain open. The public validator registry snapshot and
+its trusted SHA-256 pin must be produced from real operator keys at a launch
+ceremony; no such snapshot or launch time has been supplied. Do not invite
+public validators until those gates and the final checklist below are cleared.
 
 The repository does not contain the Docker Compose devnet, Kubernetes
 manifests, Helm chart, `bleep-block` binary, or generic JSON node configuration
@@ -95,7 +100,7 @@ curl --fail http://127.0.0.1:8545/metrics
 
 Shared/private networks must pin the same trusted active-validator registry
 snapshot and digest on every node. The supported key generator can create
-validator keys and a private registry snapshot:
+validator keys and a private-test registry snapshot:
 
 ```bash
 cargo run --release --bin bleep-validator-keygen -- \
@@ -137,8 +142,13 @@ validator directory, P2P data directory, seed, and ports for each node. For a
 local multi-node network in `dev`, `development`, or `test` mode, seed peers
 disable the single-node default; `BLEEP_SINGLE_NODE_DEV_MODE=false` is shown
 explicitly to make the intended mode clear. The local registry generator is
-for private testing only; it is not public validator admission or a public
-genesis ceremony. For key registration and launcher details, see
+for private testing only; collecting validator state directories is not an
+acceptable public genesis ceremony. A public
+registry must be assembled from at least four independently operated
+validators, with each operator verifying their own public identity and the
+final canonical snapshot and digest through an authenticated ceremony. No
+public registry builder or finalized validator list is currently supplied.
+For key registration and launcher details, see
 [`VALIDATOR_GUIDE.md`](VALIDATOR_GUIDE.md). Keep validator secrets and state
 directories private, and never distribute them with the registry snapshot.
 

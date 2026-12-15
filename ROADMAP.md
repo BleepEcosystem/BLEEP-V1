@@ -1,6 +1,6 @@
 # BLEEP Roadmap
 
-**Protocol Version 5 · Last updated: December 2026**
+**Protocol Version 6 · Last updated: December 2026**
 
 This document describes the development trajectory for the BLEEP Quantum Trust Network. Completed phases are marked with verified deliverables. Active and planned phases include concrete gates that must be passed before progression.
 
@@ -29,7 +29,7 @@ This document describes the development trajectory for the BLEEP Quantum Trust N
 - ✅ 19-crate Cargo workspace with acyclic dependency graph
 - ✅ `bleep-crypto`: SPHINCS+-SHAKE-256f-simple and ML-KEM-1024 (FIPS implementation conformance not claimed), AES-256-GCM, SHA3-256, BLAKE3
 - ✅ `bleep-core`: Block, ZKTransaction, mempool, networking stubs
-- ✅ Genesis configuration (`config/genesis.json`)
+- ✅ Embedded network parameters (`config/mainnet_config.json`, `config/testnet_config.json`); public testnet genesis remains a release gate
 - ✅ Constitutional parameters as Rust `const_assert!` — MAX_SUPPLY, MAX_INFLATION_RATE_BPS, FEE_BURN_BPS
 - ✅ Project documentation: README, BUILDING, CONTRIBUTING, SECURITY, CODE-OF-CONDUCT, NOTICE, LICENSE
 
@@ -134,6 +134,11 @@ the remaining gates below are independently verified.
   and transaction replay-window interaction in `docs/DEPLOYMENT.md`.
 - ✅ Enforce the Linux NTP offset gate in the node at startup and monitor it
   during runtime; unit tests cover synchronization and the 500 ms boundary.
+- ⛔ Finalize a reproducible public-testnet genesis: collect and verify at least
+  four independent operators' public validator identities, publish the
+  canonical registry snapshot and SHA-256 pin, and set genesis time at the
+  launch ceremony. No public validator snapshot or genesis time is currently
+  available.
 - 🚩 Publish and operate an operator-managed, rate-limited validator
   pre-registration process. Deployment guidance defines safeguards, but no
   public intake channel or admission operator is configured.
@@ -150,8 +155,8 @@ the remaining gates below are independently verified.
 - 🔲 Public block explorer — block, transaction, governance browsing
 
 The public-testnet and mainnet gates remain blocked even after code fixes until
-the independent audit, bounty, sustained-run, and admission requirements are
-completed and evidenced.
+the genesis ceremony, independent audit, bounty, sustained run, and validator
+admission requirements are completed and evidenced.
 
 ---
 
@@ -237,6 +242,6 @@ These are honest gaps documented for contributors and researchers. See [`WHITEPA
 
 ---
 
-*BLEEP · Quantum Trust Network · Protocol Version 5*
+*BLEEP · Quantum Trust Network · Protocol Version 6*
 *© 2026 Muhammad Attahir — Apache 2.0 Licence*
 *Website: [bleepecosystem.com](https://www.bleepecosystem.com) · GitHub: [BleepEcosystem/BLEEP-v1](https://github.com/BleepEcosystem/BLEEP-v1)*

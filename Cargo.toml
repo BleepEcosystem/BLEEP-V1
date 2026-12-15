@@ -64,7 +64,7 @@ name = "bleep-tps-prepare"
 path = "src/bin/bleep-tps-prepare.rs"
 
 [features]
-default = ["mainnet"]
+default = ["pretestnet"]
 mainnet = []
 pretestnet = []
 quantum = ["pqcrypto", "pqcrypto-mlkem"]

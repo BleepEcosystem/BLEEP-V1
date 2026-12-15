@@ -900,7 +900,10 @@ async fn main() {
         .try_init();
 
     info!("╔══════════════════════════════════════════════════════════════╗");
-    info!("║  BLEEP Blockchain Node — Protocol Version 5 · Sprint 9       ║");
+    info!(
+        "║  BLEEP Blockchain Node — Protocol Version {} · Pre-Testnet       ║",
+        bleep_core::block::CURRENT_PROTOCOL_VERSION
+    );
     info!("║  Proven Execution · Quantum Foundation · Intent Native        ║");
     info!("╚══════════════════════════════════════════════════════════════╝");
 
@@ -1407,6 +1410,20 @@ fn parse_network_config(
     chain_id_override: Option<&str>,
 ) -> Result<NetworkConfig, Box<dyn Error>> {
     let config: serde_json::Value = serde_json::from_str(raw)?;
+    if config.get("validators").is_some() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "validator identities are not loaded from network config; provide a trusted registry snapshot and SHA-256 pin",
+        )
+        .into());
+    }
+    if config.get("genesis_time").is_some() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "genesis_time is fixed at the network launch ceremony and is not read from network config",
+        )
+        .into());
+    }
     let configured_chain_id = config
         .get("chain_id")
         .and_then(serde_json::Value::as_str)
@@ -1552,13 +1569,20 @@ mod epoch_config_tests {
 
     #[test]
     fn network_mode_loads_the_matching_chain_configuration() {
+        let default = parse_network_config(embedded_network_config(None).unwrap(), None).unwrap();
         let mainnet =
             parse_network_config(embedded_network_config(Some("mainnet")).unwrap(), None).unwrap();
         let testnet =
             parse_network_config(embedded_network_config(Some("testnet")).unwrap(), None).unwrap();
+        let expected_default = if cfg!(feature = "mainnet") {
+            "BLEEP-Mainnet"
+        } else {
+            "BLEEP-Testnet"
+        };
+        assert_eq!(default.chain_id, expected_default);
         assert_eq!(mainnet.chain_id, "BLEEP-Mainnet");
         assert_eq!(mainnet.blocks_per_epoch, 1000);
-        assert_eq!(testnet.chain_id, "BLEEP-PreTestnet-001");
+        assert_eq!(testnet.chain_id, "BLEEP-Testnet");
         assert_eq!(testnet.blocks_per_epoch, 100);
     }
 
@@ -1572,6 +1596,16 @@ mod epoch_config_tests {
         .is_err());
         assert!(parse_network_config(
             r#"{"chain_id":"x","consensus":{"blocks_per_epoch":1},"BLEEP_GENESIS_ADMIN_PUBKEY":"abcd"}"#,
+            None
+        )
+        .is_err());
+        assert!(parse_network_config(
+            r#"{"chain_id":"x","consensus":{"blocks_per_epoch":1},"validators":{"list":[]}}"#,
+            None
+        )
+        .is_err());
+        assert!(parse_network_config(
+            r#"{"chain_id":"x","consensus":{"blocks_per_epoch":1},"genesis_time":"2025-01-01T00:00:00Z"}"#,
             None
         )
         .is_err());
@@ -2308,7 +2342,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     info!("🏛  [6/16] Initialising governance engine…");
     let governance = Arc::new(Mutex::new(GovernanceEngine::new(1_000_000_000u128)));
     governance.lock().persist()?;
-    info!("  ✅ Governance online (1B total stake).");
+    info!("  ✅ Governance engine initialized (configured quorum denominator; not a live stake total).");
 
     // ── Step 6b: ValidatorRegistry + SlashingEngine ───────────────────────────
     info!("🗳  [7/16] Initialising ValidatorRegistry and SlashingEngine…");
@@ -4213,13 +4247,15 @@ async fn run() -> Result<(), Box<dyn Error>> {
 
     // ── Ready banner ──────────────────────────────────────────────────────────
     //
-    // Reflects the actual Protocol Version 5 / Sprint 9 state of the codebase.
-    // See CHANGELOG.md [1.0.0] for the full Sprint 9 feature set.
+    // Display the protocol version compiled into this node.
     // Benchmark target (≥10,000 TPS) will be validated on Phase 6 public testnet;
     // it is NOT printed here as a fact — only measured results belong in this banner.
     info!("");
     info!("🚀 ════════════════════════════════════════════════════════════════");
-    info!("   BLEEP Node LIVE — Protocol Version 5 · Sprint 9 · Audit Complete");
+    info!(
+        "   BLEEP Node LIVE — Protocol Version {} · Pre-Testnet",
+        bleep_core::block::CURRENT_PROTOCOL_VERSION
+    );
     info!("   Chain: BLEEP-PreTestnet-001  |  10 shards  |  1 validator (genesis)");
     info!("══ Core RPC ═════════════════════════════════════════════════════════");
     info!("   Health:       http://0.0.0.0:8545/rpc/health");

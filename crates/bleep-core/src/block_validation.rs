@@ -53,6 +53,14 @@ impl BlockValidator {
         public_key: &[u8],
         blocks_per_epoch: Option<u64>,
     ) -> bool {
+        if block.consensus_mode == crate::block::ConsensusMode::EmergencyPow {
+            log::error!(
+                "Block {} uses Emergency PoW, which is not supported by the block validation pipeline",
+                block.index
+            );
+            return false;
+        }
+
         if !Self::verify_merkle_root(block) {
             log::error!("Block {} transaction Merkle root mismatch", block.index);
             return false;
@@ -680,6 +688,17 @@ mod tests {
 
         block.merkle_root = "tampered".into();
         assert!(!BlockValidator::verify_merkle_root(&block));
+    }
+
+    #[test]
+    fn block_validation_rejects_emergency_pow_until_supported() {
+        let mut block = Block::new(1, vec![], "prev".to_string());
+        block.consensus_mode = ConsensusMode::EmergencyPow;
+
+        assert!(!BlockValidator::validate_block(
+            &block,
+            &[0; crate::block::SPHINCS_PK_LEN]
+        ));
     }
 
     #[test]

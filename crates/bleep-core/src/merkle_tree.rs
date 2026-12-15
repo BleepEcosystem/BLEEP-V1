@@ -1,5 +1,4 @@
 use bleep_crypto::merkle_commitment::verify_merkle_path;
-use bleep_state::state_merkle::SparseMerkleTrie;
 use serde::{Deserialize, Serialize};
 
 /// Hash-based Merkle path for identity verification (post-quantum secure)
@@ -67,52 +66,27 @@ pub struct IdentityProof {
     pub proof: Vec<u8>, // SPHINCS+ signature proof
 }
 
-pub struct ProofOfIdentity {
-    merkle_tree: SparseMerkleTrie,
-}
+pub struct ProofOfIdentity;
 
 impl ProofOfIdentity {
     /// Create a new identity proof system
     pub fn new() -> Result<Self, String> {
-        Ok(Self {
-            merkle_tree: SparseMerkleTrie::new(),
-        })
+        Ok(Self)
     }
 
-    /// Generate a proof for a user
+    /// Proof generation is unavailable until real Merkle paths and signatures
+    /// can be produced; never return placeholder proof material.
     pub fn generate_proof(
         &self,
-        user_address: &str,
-        balance: u128,
-        nonce: u64,
+        _user_address: &str,
+        _balance: u128,
+        _nonce: u64,
     ) -> Result<IdentityProof, String> {
-        // Insert the user into the tree
-        let mut temp_tree = self.merkle_tree.clone();
-        temp_tree.insert(user_address, balance, nonce);
-
-        // Generate Merkle proof
-        let leaf_hash = bleep_state::state_merkle::leaf_hash(user_address, balance, nonce);
-        let root_hash = temp_tree.root();
-
-        // For simplicity, we'll create a basic proof structure
-        // In production, you'd need to implement proper Merkle proof generation
-        let proof_elements = vec![[0u8; 32]; 256]; // Placeholder
-        let path_indices = vec![false; 256]; // Placeholder
-
-        let merkle_path = MerklePath::new(leaf_hash, root_hash, proof_elements, path_indices);
-
-        // Generate SPHINCS+ proof (placeholder)
-        let proof = vec![0u8; 64]; // SPHINCS+ signature would go here
-
-        Ok(IdentityProof {
-            merkle_path,
-            leaf_hash,
-            proof,
-        })
+        Err("Identity proof generation is not implemented".into())
     }
 
-    pub fn verify_proof(&self, proof: &IdentityProof, trusted_root: &[u8; 32]) -> bool {
-        proof.merkle_path.verify(trusted_root)
+    pub fn verify_proof(&self, _proof: &IdentityProof, _trusted_root: &[u8; 32]) -> bool {
+        false
     }
 }
 
@@ -120,6 +94,18 @@ impl ProofOfIdentity {
 mod tests {
     use super::*;
     use bleep_crypto::merkle_commitment::{merkle_hash_node, version_merkle_root};
+
+    #[test]
+    fn identity_proof_api_fails_closed_until_real_proofs_are_implemented() {
+        let verifier = ProofOfIdentity::new().unwrap();
+        assert!(verifier.generate_proof("alice", 1, 0).is_err());
+        let fake = IdentityProof {
+            merkle_path: MerklePath::new([0; 32], [0; 32], vec![], vec![]),
+            leaf_hash: [0; 32],
+            proof: vec![0; 64],
+        };
+        assert!(!verifier.verify_proof(&fake, &[0; 32]));
+    }
 
     #[test]
     fn verifies_canonical_position_bound_path() {

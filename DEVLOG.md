@@ -2,12 +2,12 @@
 ## Development Log
 
 > A chronological record of engineering decisions, milestones, and technical progress across all sprints.
-> Every entry reflects actual shipped code. Nothing here is speculative.
+> Historical entries are snapshots and may not reflect current source or runtime status.
 
 ---
 
 ```
-Protocol Version : 1  (Pre-Testnet)
+Protocol Version : 6  (Pre-Testnet; see CURRENT_PROTOCOL_VERSION in bleep-core)
 Language         : Rust (stable)
 Workspace crates : 29
 Commit history   : 846+ commits
@@ -23,8 +23,8 @@ Current phase    : Phase 6 — External Audit & pre-Testnet Beta
 - [Phase 3 — VM & Interoperability](#phase-3--vm--interoperability-sprints-56)
 - [Phase 4 — Self-Healing & AI Advisory](#phase-4--self-healing--ai-advisory-sprints-78)
 - [Phase 5 — Hardening & Audit](#phase-5--hardening--audit-sprint-9)
-- [Phase 6 — External Audit & Testnet Beta](#phase-6--external-audit--testnet-beta-q2-2026-current)
-- [Live Node Output Reference](#live-node-output-reference)
+- [Phase 6 — External Audit & Testnet Beta](#phase-6--external-audit--testnet-beta)
+- [Pre-Testnet Runtime Status](#pre-testnet-runtime-status)
 - [Known Limitations](#known-limitations)
 - [What's Next](#whats-next)
 
@@ -47,8 +47,8 @@ The first engineering decision was also the most consequential: **post-quantum c
 BLEEP-v1/
 ├── crates/           19 crates (expanded to 29 by Sprint 9)
 ├── config/
-│   ├── genesis.json
-│   └── testnet-genesis.toml
+│   ├── mainnet_config.json
+│   └── testnet_config.json
 ├── docs/
 ├── tests/
 └── Cargo.toml        workspace root
@@ -83,7 +83,10 @@ All secret key types wrapped in `zeroize::Zeroizing<Vec<u8>>` from the first all
 
 ### Sprint 2 — Genesis Configuration
 
-`config/genesis.json` defines the initial blockchain state. `config/testnet-genesis.toml` defines testnet-specific parameters including 100-block epoch boundaries (versus 1,000-block mainnet epochs), initial validator set, and genesis allocations.
+The checked-in `config/testnet_config.json` and `config/mainnet_config.json`
+provide chain IDs, epoch lengths, and tokenomics. Validator identities are
+loaded from a separately trusted registry snapshot; the testnet registry and
+genesis time have not been finalized.
 
 **Constitutional parameters locked at genesis:**
 
@@ -622,99 +625,28 @@ Receiving validators reconstruct full transaction state from the gossip payload 
 
 ---
 
-## Phase 6 — External Audit & Testnet Beta (Q2 2026)
-### 🔄 In Progress — Current
+## Phase 6 — External Audit & Testnet Beta
+### Blocked — release gates remain open
 
 **Goal:** Independent third-party security audit engagement, public bug bounty programme, and public testnet deployment.
 
 ---
 
-### What Is Live Right Now
+### Pre-Testnet Runtime Status
 
-The node boots and runs a complete protocol stack from a single `cargo run --release`. Confirmed from live terminal output:
+The source contains a node launcher, but local startup is not evidence of a
+public testnet or independently verified network operation. The following
+implementation details are relevant when interpreting startup messages:
 
-**Boot sequence (excerpt):**
-```
-[1/16]  ✅ SPHINCS+-SHAKE-256f-simple keypair (PK=64 bytes, SK=128 bytes)
-[1/16]  ✅ Kyber-1024 keypair (PK=1568 bytes)
-[2/16]  ✅ StateManager opened — block_height=0
-[2/16]  ✅ Genesis allocations minted (650T μBLEEP)
-[2/16]  ✅ Genesis block #0. Blockchain, mempool, tx-pool ready
-[3/16]  ✅ Wallet services online
-[4/16]  ✅ PAT engine running (6-layer intent-driven architecture)
-[5/16]  ✅ AI advisory ready (deterministic mode)
-[6/16]  ✅ Governance online (1B total stake)
-[6b/16] ✅ Genesis validator registered (Kyber-1024 + SPHINCS+ PKs wired)
-[6c/16] ✅ STARK prover/verifier — no trusted setup required
-        ✅ STARK block circuit ready
-        ✅ STARK batch tx circuit ready
-[6d/16] ✅ EconomicsRuntime: genesis supply=0, base_fee=1000 μBLEEP
-[7/16]  ✅ Chain adapters: ETH, BSC, SOL, COSMOS, DOT
-        ✅ BleepConnectOrchestrator: L4=true L3=true L2=false L1=true
-        ✅ Sepolia relay: 0x4BleepFulfill...57
-[8/16]  ✅ Prometheus-compatible metrics active
-[9/16]  ✅ P2P node listening 0.0.0.0:7700
-[10/16] ✅ MempoolBridge active (500ms drain cycle)
-[11/16] ✅ BlockProducer online (3s slots, PoS, VM execution, P2P gossip)
-        ✅ SAL wired — sig_commitment_root stamped before signing
-        ✅ Extended STARK proof (68-col) — EXTSTARK1 format
-        ✅ Gossip stripped — tx.signature zeroed (~320 KB vs ~24 MB)
-        ✅ wasm-wasmer, evm-revm, zk-pq engines registered
-[16/16] ✅ JSON-RPC on 0.0.0.0:8545 — 46 endpoints active
-```
-
-**Scheduler tasks — all 20 firing cleanly:**
-```
-All tasks completing at 0ms under no-load — system healthy
-cross_shard_timeout_sweep   ✅ 0ms
-self_healing_sweep          ✅ 0ms
-slashing_evidence_sweep     ✅ 0ms
-supply_state_verify         ✅ 0ms  (SAFETY CRITICAL)
-governance_proposal_advance ✅ 0ms
-mempool_prune               ✅ 0ms
-peer_score_decay            ✅ 0ms
-token_burn_execution        ✅ 0ms
-... (13 additional tasks)
-```
-
-**Live interchain transaction (BLEEP → Ethereum Sepolia):**
-
-Executed via `demo_interchain.sh`:
-
-```
-Step 1: Submit intent
-  source_chain:          bleep
-  dest_chain:            ethereum
-  source_amount:         1000000000000000000 (1 BLEEP)
-  min_dest_amount:       900000000000000000  (~0.9 ETH, 10% max slippage)
-  max_solver_reward_bps: 50
-  expires_at:            1778657461
-  status:                AuctionOpen
-
-Step 2: Intent visible in pending pool — confirmed
-Step 3: L4 intent logged at bleep_connect_layer4_instant crate level
-  "Intent submitted, auction open"
-
-Summary:
-  Source:  1 BLEEP on BLEEP chain
-  Dest:    ~0.9 ETH on Ethereum Sepolia
-  Contract: 0x4BleepFulfill...57
-  Status:  Ready for relay execution
-```
-
-**Block production — confirmed:**
-```
-INFO bleep_core::blockchain: ✅ Block 1 appended  chain_len=2
-INFO bleep_consensus::block_producer: Block 1 | epoch=0 | txs=1 | gas=8400 | root=60716d9e
-```
-
-**Real SPHINCS+ signatures in mempool:**
-```
-[DEBUG TxPool] Total signature length: 49920 bytes
-[DEBUG TxPool] PK bytes length:        64 bytes
-[DEBUG TxPool] Sig bytes length:       49856 bytes
-```
-49,856 bytes ÷ 7,856 bytes/signature = exactly 6.34 SPHINCS+ signatures. Real post-quantum cryptography, not mocked.
+- The compiled protocol version is `CURRENT_PROTOCOL_VERSION` in `bleep-core`.
+- Governance is initialized with a configured quorum denominator; this is not
+  a measurement of live network stake.
+- The RPC bind address is configurable with `BLEEP_RPC_LISTEN_ADDR` and
+  defaults to `0.0.0.0:8545`. No fixed endpoint count is asserted.
+- Public-network startup requires a trusted validator-registry snapshot. The
+  single-node development mode does not produce a shared-network genesis.
+- External bridge use requires a real deployed contract address; no Sepolia
+  transaction or relay deployment is claimed here.
 
 ---
 
@@ -742,41 +674,14 @@ Placeholder address used in current demos. Deploying the production `BleepFulfil
 
 ---
 
-## Live Node Output Reference
+## Runtime Status
 
-Full boot log — `cargo run --release` on `bleep-testnet-1`:
-
-```
-BLEEP Node LIVE — Protocol Hardened · Audit Complete · 10K TPS
-Protocol v3 | Chain: bleep-testnet-1 | 10 shards | 7 validators
-
-=== Core RPC ===
-Health:        http://0.0.0.0:8545/rpc/health
-State:         http://0.0.0.0:8545/rpc/state/{address}
-Supply:        http://0.0.0.0:8545/rpc/economics/supply
-Distribution:  http://0.0.0.0:8545/rpc/economics/distribution
-Oracle:        http://0.0.0.0:8545/rpc/oracle/price/BLEEP%2FUSD
-
-=== BLEEP Connect ===
-L4 Intents:    http://0.0.0.0:8545/rpc/connect/intents/pending
-L3 ZK Bridge:  http://0.0.0.0:8545/rpc/layer3/intents
-Sepolia:       relay contract at 0x4BleepFulfill...57
-
-=== Governance (live) ===
-Proposals:     GET  http://0.0.0.0:8545/rpc/governance/proposals
-Propose:       POST http://0.0.0.0:8545/rpc/governance/propose
-Vote:          POST http://0.0.0.0:8545/rpc/governance/vote
-
-=== Protocol Hardening ===
-Chaos suite:   http://0.0.0.0:8545/rpc/chaos/status
-Benchmark:     http://0.0.0.0:8545/rpc/benchmark/latest
-
-=== Testnet UI ===
-Explorer:      http://0.0.0.0:8545/explorer
-Faucet:        POST http://0.0.0.0:8545/faucet/{address}
-Metrics:       http://0.0.0.0:8545/metrics
-P2P:           0 connected peers
-```
+The startup sequence in the [README](README.md) describes configured startup
+components, not a captured live-network transcript. The RPC bind address is
+configurable with `BLEEP_RPC_LISTEN_ADDR`; the default is `0.0.0.0:8545`.
+Governance currently receives a configured quorum denominator at initialization;
+that value is not a measurement of live network stake. No fixed RPC endpoint
+count, validator count, audit completion, or throughput is claimed here.
 
 ---
 
@@ -807,7 +712,7 @@ Clock synchronisation warning fires at >1s drift; halt fires at >30s. The halt i
 
 ## What's Next
 
-### Phase 6 Milestones (Q2 2026)
+### Phase 6 Release Gates
 
 ```
 ✅  SAL integration — sig_commitment_root in block header, extended STARK, gossip stripping (Sprint 10)
@@ -887,9 +792,10 @@ Not in consensus. Not in cross-chain bridges. Not in the governance engine. Priv
 
 ---
 
-## Codebase Metrics (Protocol Version 1)
+## Codebase Metrics (Historical Snapshot)
 
-Measured at Sprint 9 completion, pre-testnet:
+Measured at Sprint 9 completion, pre-testnet. These are historical metrics, not a
+statement of the current protocol version or repository size:
 
 ```
 Language composition
@@ -1196,7 +1102,7 @@ All references cited in the whitepaper and reflected in this devlog:
 
 ---
 
-*BLEEP · Quantum Trust Network · Protocol Version 5 · Phase 6*
+*BLEEP · Quantum Trust Network · Protocol Version 6 · Phase 6*
 *Last updated: June 2026*
 *All entries reflect shipped code. See [ROADMAP.md](ROADMAP.md) for forward-looking milestones.*
 *See [CHANGELOG.md](CHANGELOG.md) for per-version change records.*

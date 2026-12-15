@@ -82,6 +82,7 @@ cd BLEEP-v1
 # Keep this secret private and reuse it when restarting this node.
 export BLEEP_JWT_SECRET="$(openssl rand -base64 32)"
 
+# Plain Cargo builds default to the pretestnet network configuration.
 cargo run --release
 ```
 
@@ -91,7 +92,7 @@ same secret on every node that needs to accept the same JWTs. Store it in your
 deployment's secret manager in production; do not commit it to the repository
 or share it publicly.
 
-**16-step startup sequence (Protocol Version 5):**
+**16-step startup sequence (Protocol Version 6):**
 
 ```
 [1/16]  ✅ SPHINCS+-SHAKE-256f-simple keypair (PK=64 bytes, SK=128 bytes)
@@ -100,7 +101,7 @@ or share it publicly.
 [3/16]  ✅ Wallet services online
 [4/16]  ✅ PAT engine running (6-layer intent-driven architecture)
 [5/16]  ✅ AI advisory ready (deterministic mode, governance-gated)
-[6/16]  ✅ Governance online (1B total stake)
+[6/16]  ✅ Governance engine initialized (configured quorum denominator; not a live stake total)
 [7/16]  ✅ ValidatorRegistry + SlashingEngine initialised
 [8/16]  ✅ STARK prover/verifier ready — no trusted setup required
         ✅ STARK block circuit ready (48-column trace, f128 field)
@@ -112,7 +113,7 @@ or share it publicly.
 [13/16] ✅ MempoolBridge active (500ms drain cycle)
 [14/16] ✅ BlockProducer online (3s slots, PoS-BFT, STARK proofs, P2P gossip)
 [15/16] ✅ Consensus engine — PoS-Normal mode
-[16/16] ✅ JSON-RPC server on 0.0.0.0:8545 — 46 endpoints active
+[16/16] ✅ JSON-RPC server listening on the configured address (default 0.0.0.0:8545)
 ```
 
 ### Configure Sepolia Bridge
@@ -848,10 +849,13 @@ genesis, rather than applied to one validator's local state. For a 500-sender
 benchmark setup and a 10,000-transaction TPS run, see
 [Funding TPS benchmark senders](docs/DEPLOYMENT.md#funding-tps-benchmark-senders).
 
-At startup, `BLEEP_NETWORK_MODE=mainnet` selects the embedded
+At startup, the default Cargo feature selects the pretestnet configuration.
+`BLEEP_NETWORK_MODE=mainnet` explicitly selects the embedded
 `config/mainnet_config.json`; `testnet`, `pretestnet`, and development/test modes
 select `config/testnet_config.json`. When unset, the build's default network
-feature selects the configuration. `BLEEP_CHAIN_ID` can explicitly override
+feature selects the configuration. Mainnet is opt-in; explicitly set
+`BLEEP_NETWORK_MODE=mainnet` only when intending to join mainnet.
+`BLEEP_CHAIN_ID` can explicitly override
 the configured chain ID. The selected ID is included in every block's canonical
 hash. Nodes do not create their own validator set on a fresh state: provision
 `BLEEP_VALIDATOR_REGISTRY_SHA256` from a trusted network source, and for a fresh
@@ -859,6 +863,10 @@ state also provide `BLEEP_VALIDATOR_REGISTRY_SNAPSHOT` pointing to the matching
 registry snapshot. The node verifies the snapshot hash before loading it and
 verifies persisted registries against the same pin. Do not derive the trusted
 hash from an untrusted snapshot.
+
+The testnet chain ID is `BLEEP-Testnet`, but no public validator registry or
+genesis time has been finalized. The configuration files do not create or
+advertise a public testnet.
 
 For isolated local development only, self-registration requires
 `BLEEP_NETWORK_MODE=dev` (or `development`/`test`) and
@@ -914,7 +922,7 @@ and must not be used to join a shared network.
 | Phase 3 | VM & Interoperability — 7-tier VM, PAT engine, BLEEP Connect | ✅ Complete |
 | Phase 4 | Self-Healing & AI Advisory — cross-shard 2PC, STARK circuit, DeterministicInferenceEngine | ✅ Complete |
 | Phase 5 | Hardening & Audit — chaos testing, fuzz targets, internal security audit | ✅ Complete |
-| Phase 6 | External Audit & Public Testnet | 🔄 In progress (Q2 2026) |
+| Phase 6 | External Audit & Public Testnet | Blocked — release gates remain open |
 | Phase 7 | Mainnet Candidate — TGE, Ethereum bridge, SDKs | 🔲 Planned (Q3–Q4 2026) |
 | Phase 8 | Ecosystem Expansion — Cosmos/Polkadot bridges, Move VM, zkEVM | 🔲 Planned (2027) |
 | Phase 9 | Quantum-Safe Mainnet — mandatory PQ enforcement, Ed25519 sunset | 🔲 Planned (2028+) |
@@ -972,7 +980,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the contribution guide, [`SECURITY.
 
 <div align="center">
 
-*BLEEP · Quantum Trust Network · Protocol Version 5 · Pre-Testnet*
+*BLEEP · Quantum Trust Network · Protocol Version 6 · Pre-Testnet*
 
 *This repository is provided for informational and development purposes only. It does not constitute financial or investment advice.*
 
