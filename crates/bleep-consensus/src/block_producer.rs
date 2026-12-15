@@ -1869,13 +1869,34 @@ mod real_transaction_benchmark {
             })
             .collect();
         let (validator_pk, validator_sk) = generate_tx_keypair();
+        let validator_id = hex::encode(&validator_pk[..8]);
+        let vrf_public_key =
+            PoSConsensusEngine::derive_vrf_public_key(&validator_sk).expect("derive VRF key");
+        let (kyber_public_key, _) =
+            bleep_crypto::pq_crypto::KyberKem::keygen().expect("generate validator KEM key");
+        let identity = ValidatorIdentity::new_with_vrf_public_key(
+            validator_id.clone(),
+            kyber_public_key.as_bytes().to_vec(),
+            hex::encode(&validator_pk),
+            vrf_public_key,
+            1_000,
+            0,
+        )
+        .expect("create validator identity");
+        let mut registry = ValidatorRegistry::new();
+        registry
+            .register_validator(identity)
+            .expect("register validator");
+        registry
+            .activate_validator(&validator_id)
+            .expect("activate validator");
         let receiver = "bleep1realbenchmarkreceiver";
+        let timestamp = chrono::Utc::now().timestamp().max(0) as u64;
 
         let signing_start = Instant::now();
         let mut transactions = Vec::with_capacity(TRANSACTION_COUNT);
         for index in 0..TRANSACTION_COUNT {
             let (sender_pk, sender_sk, sender) = &sender_keys[index % sender_keys.len()];
-            let timestamp = 1_700_000_000 + index as u64;
             let nonce = (index / sender_keys.len()) as u64;
             let fee = bleep_core::transaction::MIN_TRANSACTION_FEE;
             let payload = bleep_crypto::tx_signer::tx_payload_v2(
@@ -1915,7 +1936,7 @@ mod real_transaction_benchmark {
         let tx_pool = TransactionPool::new_with_state(
             TRANSACTION_COUNT,
             bleep_crypto::DEFAULT_CHAIN_ID,
-            Some(state),
+            Some(state.clone()),
         );
         let admission_start = Instant::now();
         let mut admitted = 0usize;
@@ -1930,51 +1951,60 @@ mod real_transaction_benchmark {
             "transaction admission health failed"
         );
 
-        let genesis = Block::new(0, vec![], "0".to_string());
+        let genesis = Block::genesis_for_chain(bleep_crypto::DEFAULT_CHAIN_ID);
         let blockchain = Arc::new(RwLock::new(Blockchain::new(
             genesis,
             BlockchainState::new(),
             tx_pool.clone(),
         )));
-        let state = Arc::new(PLMutex::new(StateManager::new()));
-        let (producer, _events) = BlockProducer::new(
-            "real-benchmark-validator".to_string(),
+        let (mut producer, _events) = BlockProducer::new(
+            validator_id,
             1_000,
             tx_pool.clone(),
             blockchain.clone(),
-            state,
+            state.clone(),
             validator_sk,
             validator_pk.clone(),
             None,
         );
+        producer.set_validator_registry(Arc::new(PLMutex::new(registry)));
 
         let production_start = Instant::now();
-        let finalized = producer
-            .produce_one()
-            .await
-            .expect("block production failed")
-            .expect("producer skipped the admitted transaction batch");
+        let mut finalized = None;
+        while tx_pool.pool_size().await > 0 {
+            finalized = Some(
+                producer
+                    .produce_one()
+                    .await
+                    .expect("block production failed")
+                    .expect("producer skipped the admitted transaction batch"),
+            );
+        }
         let production_ms = production_start.elapsed().as_secs_f64() * 1_000.0;
+        let finalized = finalized.expect("no transaction batch was finalized");
 
         let chain = blockchain.read().expect("blockchain read lock");
+        let blocks = chain.chain.iter().skip(1).collect::<Vec<_>>();
         let block = chain.latest_block().expect("committed block missing");
-        let healthy_transactions = block
-            .transactions
+        let healthy_transactions = blocks
             .iter()
+            .flat_map(|block| block.transactions.iter())
             .filter(|transaction| transaction.verify_signature())
             .count();
-        let healthy_block_signature = block
-            .verify_signature(&validator_pk)
-            .expect("block signature verification errored");
-        let healthy_stark = block.verify_zkp();
+        let healthy_block_signature = blocks.iter().all(|block| {
+            block
+                .verify_signature(&validator_pk)
+                .expect("block signature verification errored")
+        });
+        let healthy_stark = blocks.iter().all(|block| block.verify_zkp());
         let height = block.index;
         let proof_bytes = block.zk_proof.len();
         let block_signature_bytes = block.validator_signature.len();
-        let committed_transactions = block.transactions.len();
+        let committed_transactions: usize =
+            blocks.iter().map(|block| block.transactions.len()).sum();
         drop(chain);
 
-        assert_eq!(finalized.height, 1);
-        assert_eq!(height, 1);
+        assert_eq!(finalized.height, height);
         assert_eq!(committed_transactions, TRANSACTION_COUNT);
         assert_eq!(healthy_transactions, TRANSACTION_COUNT);
         assert!(healthy_block_signature, "SPHINCS+ block signature failed");
