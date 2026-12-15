@@ -900,7 +900,10 @@ async fn main() {
         .try_init();
 
     info!("╔══════════════════════════════════════════════════════════════╗");
-    info!("║  BLEEP Blockchain Node — Protocol Version 5 · Sprint 9       ║");
+    info!(
+        "║  BLEEP Blockchain Node — Protocol Version {} · Pre-Testnet       ║",
+        bleep_core::block::CURRENT_PROTOCOL_VERSION
+    );
     info!("║  Proven Execution · Quantum Foundation · Intent Native        ║");
     info!("╚══════════════════════════════════════════════════════════════╝");
 
@@ -2339,7 +2342,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     info!("🏛  [6/16] Initialising governance engine…");
     let governance = Arc::new(Mutex::new(GovernanceEngine::new(1_000_000_000u128)));
     governance.lock().persist()?;
-    info!("  ✅ Governance online (1B total stake).");
+    info!("  ✅ Governance engine initialized (configured quorum denominator; not a live stake total).");
 
     // ── Step 6b: ValidatorRegistry + SlashingEngine ───────────────────────────
     info!("🗳  [7/16] Initialising ValidatorRegistry and SlashingEngine…");
@@ -4244,13 +4247,15 @@ async fn run() -> Result<(), Box<dyn Error>> {
 
     // ── Ready banner ──────────────────────────────────────────────────────────
     //
-    // Reflects the actual Protocol Version 5 / Sprint 9 state of the codebase.
-    // See CHANGELOG.md [1.0.0] for the full Sprint 9 feature set.
+    // Display the protocol version compiled into this node.
     // Benchmark target (≥10,000 TPS) will be validated on Phase 6 public testnet;
     // it is NOT printed here as a fact — only measured results belong in this banner.
     info!("");
     info!("🚀 ════════════════════════════════════════════════════════════════");
-    info!("   BLEEP Node LIVE — Protocol Version 5 · Sprint 9 · Audit Complete");
+    info!(
+        "   BLEEP Node LIVE — Protocol Version {} · Pre-Testnet",
+        bleep_core::block::CURRENT_PROTOCOL_VERSION
+    );
     info!("   Chain: BLEEP-PreTestnet-001  |  10 shards  |  1 validator (genesis)");
     info!("══ Core RPC ═════════════════════════════════════════════════════════");
     info!("   Health:       http://0.0.0.0:8545/rpc/health");

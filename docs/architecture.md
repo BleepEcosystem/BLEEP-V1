@@ -259,7 +259,7 @@ Join us in building a chain that adapts, protects, and survives the future.
 
 ## Signature Availability Layer (SAL)
 
-**Status:** Live — Protocol Version 5, Sprint 10
+**Status:** Pre-Testnet — Protocol Version 6
 
 The SAL is intended to reduce SPHINCS+ block-propagation bandwidth. A signature commitment is not a substitute for checking the signatures or the commitment-root derivation.
 

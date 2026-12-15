@@ -1,6 +1,6 @@
 # BLEEP Roadmap
 
-**Protocol Version 5 · Last updated: December 2026**
+**Protocol Version 6 · Last updated: December 2026**
 
 This document describes the development trajectory for the BLEEP Quantum Trust Network. Completed phases are marked with verified deliverables. Active and planned phases include concrete gates that must be passed before progression.
 
@@ -242,6 +242,6 @@ These are honest gaps documented for contributors and researchers. See [`WHITEPA
 
 ---
 
-*BLEEP · Quantum Trust Network · Protocol Version 5*
+*BLEEP · Quantum Trust Network · Protocol Version 6*
 *© 2026 Muhammad Attahir — Apache 2.0 Licence*
 *Website: [bleepecosystem.com](https://www.bleepecosystem.com) · GitHub: [BleepEcosystem/BLEEP-v1](https://github.com/BleepEcosystem/BLEEP-v1)*
