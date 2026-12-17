@@ -50,7 +50,7 @@ jobs:
           rustc --version
           cargo --version
           {
-            cargo build --release --locked -p bleep-root --bin bleep
+            cargo build --release --locked -p bleep-root --bin bleep --bin bleep-validator-keygen --bin bleep-admin-sign
             cargo build --release --locked -p bleep-cli --bin bleep-cli
           } 2>&1 | tee build.log || {
             echo "::error title=cargo build failed::first error lines follow"
@@ -81,22 +81,22 @@ jobs:
       - name: Package binaries
         run: |
           mkdir -p pkg
-          cp target/release/bleep target/release/bleep-cli pkg/
-          strip pkg/bleep pkg/bleep-cli || true
+          cp target/release/bleep target/release/bleep-cli target/release/bleep-validator-keygen target/release/bleep-admin-sign pkg/
+          strip pkg/bleep pkg/bleep-cli pkg/bleep-validator-keygen pkg/bleep-admin-sign || true
           ls -la pkg
           {
             echo "commit: ${GITHUB_SHA}"
             echo "rustc: $(rustc --version)"
             echo "built-at: $(date -u +%FT%TZ)"
             echo "--- file ---"
-            file pkg/bleep pkg/bleep-cli
+            file pkg/bleep pkg/bleep-cli pkg/bleep-validator-keygen pkg/bleep-admin-sign
             echo "--- ldd bleep ---"
             ldd pkg/bleep || true
             echo "--- ldd bleep-cli ---"
             ldd pkg/bleep-cli || true
           } > pkg/build-info.txt
           cd pkg
-          tar czf bleep-binaries.tar.gz bleep bleep-cli build-info.txt
+          tar czf bleep-binaries.tar.gz bleep bleep-cli bleep-validator-keygen bleep-admin-sign build-info.txt
           sha256sum bleep-binaries.tar.gz | tee SHA256SUMS
           rm -f bleep bleep-cli build-info.txt
           split -b 50m -d bleep-binaries.tar.gz chunk_

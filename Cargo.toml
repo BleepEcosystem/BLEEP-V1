@@ -63,6 +63,10 @@ path = "src/bin/bleep-loadgen.rs"
 name = "bleep-tps-prepare"
 path = "src/bin/bleep-tps-prepare.rs"
 
+[[bin]]
+name = "bleep-admin-sign"
+path = "src/bin/bleep-admin-sign.rs"
+
 [features]
 default = ["pretestnet"]
 mainnet = []
