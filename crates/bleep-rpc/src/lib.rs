@@ -137,6 +137,14 @@ impl RpcState {
     /// Initial testnet faucet balance: 100,000 BLEEP.
     pub const FAUCET_INITIAL_BALANCE: u64 = 10_000_000_000_000;
 
+    /// True when `POST /faucet/{address}` can actually serve a drip on this
+    /// node: the faucet is explicitly enabled for a dev/test network, no
+    /// consensus chain is attached (live nodes reject direct credits with
+    /// HTTP 409), and a `StateManager` is present to credit from.
+    pub fn faucet_available(&self) -> bool {
+        faucet_enabled() && self.blockchain.is_none() && self.state_mgr.is_some()
+    }
+
     pub fn new() -> Self {
         Self {
             start_time: now_secs(),
@@ -2891,10 +2899,23 @@ fn connect_intent_status(
         .and(warp::get())
         .and(with_arc_state(state))
         .map(|id_hex: String, st: Arc<RpcState>| {
-            let id_bytes = hex::decode(&id_hex).unwrap_or_default();
+            // Strict parsing: a malformed or wrongly sized ID is a client
+            // error (400), never silently zero-padded into a different ID.
+            let id_bytes = match hex::decode(&id_hex) {
+                Ok(bytes) if bytes.len() == 32 => bytes,
+                _ => {
+                    return warp::reply::with_status(
+                        warp::reply::json(&ErrResp {
+                            error: format!(
+                                "Invalid intent ID '{id_hex}': expected 64 hex chars (32 bytes)"
+                            ),
+                        }),
+                        warp::http::StatusCode::BAD_REQUEST,
+                    );
+                }
+            };
             let mut id = [0u8; 32];
-            let n = id_bytes.len().min(32);
-            id[..n].copy_from_slice(&id_bytes[..n]);
+            id.copy_from_slice(&id_bytes);
 
             match &st.connect_orchestrator {
                 Some(orc) => match orc.get_transfer_status(id) {
@@ -2956,10 +2977,22 @@ fn connect_relay_tx(
         .and(warp::get())
         .and(with_arc_state(state))
         .map(|id_hex: String, st: Arc<RpcState>| {
-            let id_bytes = hex::decode(&id_hex).unwrap_or_default();
+            // Same strict ID parsing as GET /rpc/connect/intent/{id}.
+            let id_bytes = match hex::decode(&id_hex) {
+                Ok(bytes) if bytes.len() == 32 => bytes,
+                _ => {
+                    return warp::reply::with_status(
+                        warp::reply::json(&ErrResp {
+                            error: format!(
+                                "Invalid intent ID '{id_hex}': expected 64 hex chars (32 bytes)"
+                            ),
+                        }),
+                        warp::http::StatusCode::BAD_REQUEST,
+                    );
+                }
+            };
             let mut id = [0u8; 32];
-            let n = id_bytes.len().min(32);
-            id[..n].copy_from_slice(&id_bytes[..n]);
+            id.copy_from_slice(&id_bytes);
 
             match &st.connect_orchestrator {
                 Some(orc) => match orc.build_sepolia_relay_tx(&id) {
@@ -4961,6 +4994,11 @@ fn explorer_api_transaction(
                         .map(|(transaction_index, tx)| {
                             let transaction = explorer_transaction(tx, block.index);
                             let response = if is_receipt {
+                                // Blocks are preflighted as a whole before they
+                                // are accepted (see bleep-core `apply_block`):
+                                // a transaction only reaches a committed block
+                                // if it executed successfully, so every
+                                // finalized receipt is a success.
                                 serde_json::json!({
                                     "transaction_hash": hash,
                                     "status": "finalized",

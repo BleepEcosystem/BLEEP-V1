@@ -4221,6 +4221,10 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let rpc_height = Arc::clone(&rpc_state.chain_height);
     let rpc_peers = Arc::clone(&rpc_state.peer_count);
 
+    // Captured before `rpc_state` is moved into the route builder: decides
+    // whether the startup banner may advertise a working faucet endpoint.
+    let faucet_available = rpc_state.faucet_available();
+
     // Attach the live producer after it exists so the benchmark endpoint reports
     // real block production and chain height rather than a NOT_READY stub.
     let rpc_state = rpc_state.with_block_producer(Arc::clone(&block_producer));
@@ -4301,7 +4305,11 @@ async fn run() -> Result<(), Box<dyn Error>> {
     info!("   Benchmark:    http://0.0.0.0:8545/rpc/benchmark/latest");
     info!("══ DevNet UI ════════════════════════════════════════════════════════");
     info!("   Explorer:     http://0.0.0.0:8545/explorer");
-    info!("   Faucet:       POST http://0.0.0.0:8545/faucet/{{address}}");
+    if faucet_available {
+        info!("   Faucet:       POST http://0.0.0.0:8545/faucet/{{address}}");
+    } else {
+        info!("   Faucet:       off on this node — fund accounts via genesis allocation or a transfer");
+    }
     info!("   Metrics:      http://0.0.0.0:8545/metrics");
     info!(
         "   P2P:          {} connected peers",
