@@ -4,54 +4,54 @@
 [1m[92m   Compiling[0m proc-macro-error2 v2.0.1 (/home/runner/work/BLEEP-v1/BLEEP-v1/vendor/proc-macro-error2)
 [1m[92m    Checking[0m rocksdb v0.21.0
 [1m[92m   Compiling[0m wasmer-derive v7.4.2
-[1m[92m    Checking[0m wasmer v7.4.2
+[1m[92m    Checking[0m bit-vec v0.10.1
 [1m[92m   Compiling[0m pastey v0.2.3
+[1m[92m    Checking[0m wasmer v7.4.2
 [1m[92m    Checking[0m bleep-sig-availability v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-sig-availability)
 [1m[92m    Checking[0m bleep-connect-crypto v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-interop/bleep-connect-crypto)
 [1m[92m    Checking[0m bleep-state v1.0.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-state)
 [1m[92m    Checking[0m bleep-connect-commitment-chain v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-interop/bleep-connect-commitment-chain)
+[1m[92m    Checking[0m tract-linalg v0.23.8
 [1m[92m    Checking[0m bleep-p2p v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-p2p)
 [1m[92m    Checking[0m bleep-zkp v0.2.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-zkp)
-[1m[92m    Checking[0m bit-vec v0.10.1
 [1m[92m    Checking[0m bit-set v0.11.1
-[1m[92m    Checking[0m tract-linalg v0.23.8
 [1m[92m    Checking[0m schnorrkel v0.11.5
 [1m[92m    Checking[0m rustfft v6.4.1
 [1m[92m    Checking[0m bleep-vm v0.5.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-vm)
 [1m[92m    Checking[0m erased-serde v0.4.10
-[1m[92m    Checking[0m bleep-core v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-core)
 [1m[92m    Checking[0m atomic-waker v1.1.2
-[1m[92m    Checking[0m try-lock v0.2.5
+[1m[92m    Checking[0m bleep-core v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-core)
 [1m[92m    Checking[0m tower-service v0.3.3
+[1m[92m    Checking[0m try-lock v0.2.5
 [1m[92m    Checking[0m anymap3 v1.0.1
 [1m[92m    Checking[0m want v0.3.1
 [1m[92m    Checking[0m h2 v0.4.19
 [1m[92m    Checking[0m xattr v1.6.1
 [1m[92m    Checking[0m filetime v0.2.29
-[1m[92m    Checking[0m bleep-consensus v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-consensus)
 [1m[92m    Checking[0m tar v0.4.46
-[1m[92m    Checking[0m tract-core v0.23.8
 [1m[92m    Checking[0m webpki-roots v1.0.10
-[1m[92m    Checking[0m ipnet v2.12.0
 [1m[92m   Compiling[0m zstd-safe v7.4.0
+[1m[92m    Checking[0m bleep-consensus v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-consensus)
+[1m[92m    Checking[0m ipnet v2.12.0
 [1m[92m    Checking[0m alloc-no-stdlib v2.0.4
 [1m[92m    Checking[0m alloc-stdlib v0.2.4
 [1m[92m    Checking[0m webpki-roots v0.26.11
 [1m[92m    Checking[0m http v0.2.12
+[1m[92m    Checking[0m tract-core v0.23.8
 [1m[92m    Checking[0m sync_wrapper v1.0.2
-[1m[92m    Checking[0m local-waker v0.1.4
 [1m[92m   Compiling[0m bytes v1.11.1
-[1m[92m    Checking[0m tower-layer v0.3.3
-[1m[92m    Checking[0m openssl-probe v0.2.1
-[1m[92m   Compiling[0m pin-project-lite v0.2.17
-[1m[92m   Compiling[0m tracing-core v0.1.36
 [1m[92m    Checking[0m hyper v1.9.0
+[1m[92m    Checking[0m local-waker v0.1.4
+[1m[92m    Checking[0m tower-layer v0.3.3
+[1m[92m   Compiling[0m pin-project-lite v0.2.17
+[1m[92m    Checking[0m openssl-probe v0.2.1
+[1m[92m   Compiling[0m tracing-core v0.1.36
 [1m[92m   Compiling[0m tracing v0.1.44
 [1m[92m    Checking[0m rustls-native-certs v0.8.3
 [1m[92m    Checking[0m tower v0.5.3
+[1m[92m    Checking[0m hyper-util v0.1.20
 [1m[92m   Compiling[0m bytestring v1.5.1
 [1m[92m    Checking[0m ureq v2.12.1
-[1m[92m    Checking[0m hyper-util v0.1.20
 [1m[92m    Checking[0m brotli-decompressor v5.0.3
 [1m[92m    Checking[0m http-body-util v0.1.3
 [1m[92m    Checking[0m tokio-rustls v0.26.4
@@ -59,11 +59,11 @@
 [1m[92m   Compiling[0m cookie v0.16.2
 [1m[92m   Compiling[0m actix-macros v0.2.4
 [1m[92m   Compiling[0m regex-lite v0.1.9
-[1m[92m    Checking[0m actix-rt v2.11.0
 [1m[92m    Checking[0m brotli v8.0.4
+[1m[92m    Checking[0m actix-rt v2.11.0
 [1m[92m    Checking[0m hyper-rustls v0.27.9
-[1m[92m   Compiling[0m actix-router v0.5.4
 [1m[92m    Checking[0m zstd v0.13.4
+[1m[92m   Compiling[0m actix-router v0.5.4
 [1m[92m    Checking[0m tower-http v0.6.11
 [1m[92m    Checking[0m rustls-platform-verifier v0.7.0
 [1m[92m    Checking[0m actix-utils v3.0.1
@@ -73,19 +73,19 @@
 [1m[92m    Checking[0m serde_urlencoded v0.7.1
 [1m[92m    Checking[0m rand_distr v0.6.0
 [1m[92m    Checking[0m sha1 v0.11.0
-[1m[92m    Checking[0m language-tags v0.3.2
 [1m[92m    Checking[0m float-ord v0.3.2
-[1m[92m    Checking[0m reqwest v0.13.3
+[1m[92m    Checking[0m language-tags v0.3.2
 [1m[92m   Compiling[0m actix-web-codegen v4.3.0
+[1m[92m    Checking[0m reqwest v0.13.3
 [1m[92m    Checking[0m actix-server v2.9.4
 [1m[92m    Checking[0m bleep-connect-adapters v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-interop/bleep-connect-adapters)
-[1m[92m    Checking[0m actix-http v3.13.6
 [1m[92m    Checking[0m bleep-connect-layer4-instant v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-interop/bleep-connect-layer4-instant)
 [1m[92m    Checking[0m impl-more v0.3.8
-[1m[92m    Checking[0m bleep-connect-layer2-fullnode v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-interop/bleep-connect-layer2-fullnode)
 [1m[92m    Checking[0m bleep-connect-executor v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-interop/bleep-connect-executor)
-[1m[92m    Checking[0m bleep-connect-layer1-social v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-interop/bleep-connect-layer1-social)
+[1m[92m    Checking[0m bleep-connect-layer2-fullnode v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-interop/bleep-connect-layer2-fullnode)
+[1m[92m    Checking[0m actix-http v3.13.6
 [1m[92m    Checking[0m bleep-connect-layer3-zkproof v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-interop/bleep-connect-layer3-zkproof)
+[1m[92m    Checking[0m bleep-connect-layer1-social v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-interop/bleep-connect-layer1-social)
 [1m[92m    Checking[0m base64 v0.21.7
 [1m[92m    Checking[0m bleep-connect-core v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-interop/bleep-connect-core)
 [1m[92m   Compiling[0m pin-project-internal v1.1.13
@@ -94,45 +94,41 @@
 [1m[92m    Checking[0m pem v3.0.6
 [1m[92m    Checking[0m itertools v0.12.1
 [1m[92m    Checking[0m pin-project v1.1.13
-[1m[92m    Checking[0m clap_lex v1.1.0
-[1m[92m    Checking[0m actix-web v4.15.0
 [1m[92m    Checking[0m strsim v0.11.1
+[1m[92m    Checking[0m clap_lex v1.1.0
 [1m[92m    Checking[0m clap_builder v4.6.0
+[1m[92m    Checking[0m actix-web v4.15.0
 [1m[92m    Checking[0m jsonwebtoken v10.3.0
 [1m[92m   Compiling[0m clap_derive v4.6.1
 [1m[92m    Checking[0m constant_time_eq v0.3.1
 [1m[92m    Checking[0m bleep-economics v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-economics)
-[1m[92m    Checking[0m tract-nnef v0.23.8
-[1m[92m    Checking[0m tract-hir v0.23.8
 [1m[92m    Checking[0m bleep-auth v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-auth)
-[1m[92m    Checking[0m clap v4.6.1
 [1m[92m    Checking[0m bleep-telemetry v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-telemetry)
 [1m[92m    Checking[0m bleep-wallet-core v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-wallet-core)
+[1m[92m    Checking[0m clap v4.6.1
 [1m[92m    Checking[0m bleep-pat v2.0.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-pat)
 [1m[92m   Compiling[0m data-encoding v2.11.0
 [1m[92m   Compiling[0m crunchy v0.2.4
-[1m[92m    Checking[0m tract-extra v0.23.8
-[1m[92m    Checking[0m tract-transformers v0.23.8
-[1m[92m    Checking[0m tract-onnx-opl v0.23.8
 [1m[92m   Compiling[0m data-encoding-macro-internal v0.1.18
 [1m[92m    Checking[0m ed25519 v2.2.3
 [1m[92m   Compiling[0m match-lookup v0.1.2
-[1m[92m   Compiling[0m tiny-keccak v2.0.2
+[1m[92m    Checking[0m tract-nnef v0.23.8
+[1m[92m    Checking[0m tract-hir v0.23.8
 [1m[92m    Checking[0m const-str v0.4.3
-[1m[92m   Compiling[0m unicase v2.9.0
 [1m[92m    Checking[0m foldhash v0.1.5
+[1m[92m   Compiling[0m tiny-keccak v2.0.2
 [1m[92m    Checking[0m unsigned-varint v0.8.0
-[1m[92m    Checking[0m base256emoji v1.0.2
+[1m[92m   Compiling[0m unicase v2.9.0
 [1m[92m   Compiling[0m mime_guess v2.0.5
-[1m[92m    Checking[0m tract-onnx v0.23.8
-[1m[92m    Checking[0m multihash v0.19.5
 [1m[92m    Checking[0m data-encoding-macro v0.1.20
+[1m[92m    Checking[0m multihash v0.19.5
+[1m[92m    Checking[0m base256emoji v1.0.2
 [1m[92m    Checking[0m ed25519-dalek v2.2.0
 [1m[92m   Compiling[0m num-integer v0.1.46
 [1m[92m    Checking[0m quick-protobuf v0.8.1
 [1m[92m   Compiling[0m enum-ordinalize-derive v4.3.2
-[1m[92m    Checking[0m base-x v0.2.11
 [1m[92m    Checking[0m bs58 v0.5.1
+[1m[92m    Checking[0m base-x v0.2.11
 [1m[92m    Checking[0m multibase v0.9.2
 [1m[92m    Checking[0m libp2p-identity v0.2.13
 [1m[92m   Compiling[0m num-bigint v0.4.6
@@ -142,40 +138,43 @@
 [1m[92m    Checking[0m sha1 v0.10.6
 [1m[92m    Checking[0m ark-std v0.6.0
 [1m[92m   Compiling[0m ark-serialize-derive v0.6.0
-[1m[92m    Checking[0m unsigned-varint v0.7.2
-[1m[92m   Compiling[0m once_cell v1.21.4
 [1m[92m   Compiling[0m ucd-trie v0.1.7
-[1m[92m   Compiling[0m const-random-macro v0.1.16
-[1m[92m   Compiling[0m pest v2.8.6
-[1m[92m    Checking[0m ark-serialize v0.6.0
-[1m[92m   Compiling[0m ark-ff-macros v0.6.0
+[1m[92m    Checking[0m tract-extra v0.23.8
+[1m[92m    Checking[0m tract-onnx-opl v0.23.8
+[1m[92m    Checking[0m tract-transformers v0.23.8
+[1m[92m   Compiling[0m once_cell v1.21.4
+[1m[92m    Checking[0m unsigned-varint v0.7.2
 [1m[92m    Checking[0m multistream-select v0.13.0
+[1m[92m   Compiling[0m const-random-macro v0.1.16
+[1m[92m   Compiling[0m ark-ff-macros v0.6.0
+[1m[92m    Checking[0m ark-serialize v0.6.0
+[1m[92m   Compiling[0m pest v2.8.6
 [1m[92m    Checking[0m headers v0.4.1
-[1m[92m   Compiling[0m educe v0.6.0
-[1m[92m    Checking[0m bleep-ai v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-ai)
+[1m[92m    Checking[0m tract-onnx v0.23.8
 [1m[92m    Checking[0m multiaddr v0.18.2
+[1m[92m   Compiling[0m educe v0.6.0
 [1m[92m    Checking[0m hashbrown v0.15.5
 [1m[92m    Checking[0m rw-stream-sink v0.4.0
 [1m[92m   Compiling[0m ark-ff-asm v0.6.0
-[1m[92m    Checking[0m futures-timer v3.0.4
 [1m[92m    Checking[0m scoped-tls v1.0.1
 [1m[92m    Checking[0m web-time v1.1.0
+[1m[92m    Checking[0m futures-timer v3.0.4
 [1m[92m    Checking[0m warp v0.4.3
 [1m[92m    Checking[0m libp2p-core v0.43.2
 [1m[92m    Checking[0m hashlink v0.10.0
 [1m[92m   Compiling[0m pest_meta v2.8.6
-[1m[92m    Checking[0m bleep-governance v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-governance)
 [1m[92m    Checking[0m ark-ff v0.6.0
 [1m[92m    Checking[0m const-random v0.1.18
 [1m[92m    Checking[0m dlv-list v0.5.2
+[1m[92m    Checking[0m bleep-ai v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-ai)
 [1m[92m   Compiling[0m pest_generator v2.8.6
 [1m[92m    Checking[0m libp2p-swarm v0.47.1
 [1m[92m    Checking[0m toml_datetime v0.6.11
 [1m[92m    Checking[0m serde_spanned v0.6.9
-[1m[92m    Checking[0m winnow v0.7.15
 [1m[92m    Checking[0m toml_write v0.1.2
+[1m[92m    Checking[0m winnow v0.7.15
+[1m[92m    Checking[0m bleep-governance v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-governance)
 [1m[92m    Checking[0m toml_edit v0.22.27
-[1m[92m    Checking[0m bleep-rpc v1.0.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-rpc)
 [1m[92m   Compiling[0m pest_derive v2.8.6
 [1m[92m    Checking[0m ordered-multimap v0.7.3
 [1m[92m    Checking[0m hashlink v0.8.4
@@ -184,18 +183,19 @@
 [1m[92m    Checking[0m arraydeque v0.5.1
 [1m[92m    Checking[0m unicode-segmentation v1.13.2
 [1m[92m    Checking[0m minimal-lexical v0.2.1
-[1m[92m    Checking[0m ark-poly v0.6.0
 [1m[92m    Checking[0m nom v7.1.3
+[1m[92m    Checking[0m ark-poly v0.6.0
 [1m[92m    Checking[0m convert_case v0.6.0
 [1m[92m    Checking[0m yaml-rust2 v0.8.1
-[1m[92m    Checking[0m ark-relations v0.6.0
-[1m[92m    Checking[0m ark-ec v0.6.0
-[1m[92m    Checking[0m pasta_curves v0.5.1
 [1m[92m    Checking[0m toml v0.8.23
+[1m[92m    Checking[0m bleep-rpc v1.0.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-rpc)
+[1m[92m    Checking[0m ark-ec v0.6.0
+[1m[92m    Checking[0m ark-relations v0.6.0
+[1m[92m    Checking[0m pasta_curves v0.5.1
 [1m[92m    Checking[0m rust-ini v0.20.0
 [1m[92m    Checking[0m json5 v0.4.1
-[1m[92m    Checking[0m libp2p-allow-block-list v0.6.0
 [1m[92m    Checking[0m libp2p-connection-limits v0.6.0
+[1m[92m    Checking[0m libp2p-allow-block-list v0.6.0
 [1m[92m    Checking[0m ron v0.8.1
 [1m[92m    Checking[0m maybe-rayon v0.1.1
 [1m[92m    Checking[0m pathdiff v0.2.3
@@ -206,32 +206,32 @@
 [1m[92m    Checking[0m bleep-scheduler v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-scheduler)
 [1m[92m    Checking[0m rand_core v0.9.5
 [1m[92m    Checking[0m wait-timeout v0.2.1
-[1m[92m    Checking[0m quick-error v1.2.3
 [1m[92m    Checking[0m bit-vec v0.8.0
-[1m[92m    Checking[0m bit-set v0.8.0
+[1m[92m    Checking[0m quick-error v1.2.3
 [1m[92m    Checking[0m rusty-fork v0.3.1
+[1m[92m    Checking[0m bit-set v0.8.0
+[1m[92m    Checking[0m rand v0.9.4
 [1m[92m    Checking[0m rand_xorshift v0.4.0
 [1m[92m    Checking[0m rand_chacha v0.9.0
-[1m[92m    Checking[0m rand v0.9.4
 [1m[92m    Checking[0m unarray v0.1.4
-[1m[92m    Checking[0m tokio-test v0.4.5
 [1m[92m    Checking[0m proptest v1.11.0
-[1m[92m    Checking[0m ciborium-io v0.2.2
+[1m[92m    Checking[0m tokio-test v0.4.5
 [1m[92m    Checking[0m plotters-backend v0.3.7
-[1m[92m    Checking[0m plotters-svg v0.3.7
+[1m[92m    Checking[0m ciborium-io v0.2.2
 [1m[92m    Checking[0m ciborium-ll v0.2.2
+[1m[92m    Checking[0m plotters-svg v0.3.7
 [1m[92m    Checking[0m cast v0.3.0
 [1m[92m    Checking[0m criterion-plot v0.5.0
-[1m[92m    Checking[0m ciborium v0.2.2
 [1m[92m    Checking[0m plotters v0.3.7
+[1m[92m    Checking[0m ciborium v0.2.2
 [1m[92m    Checking[0m tinytemplate v1.2.1
 [1m[92m    Checking[0m is-terminal v0.4.17
-[1m[92m    Checking[0m anes v0.1.6
 [1m[92m    Checking[0m predicates-core v1.0.10
 [1m[92m    Checking[0m oorandom v11.1.5
+[1m[92m    Checking[0m anes v0.1.6
 [1m[92m    Checking[0m termtree v0.5.1
-[1m[92m    Checking[0m criterion v0.5.1
 [1m[92m    Checking[0m predicates-tree v1.0.13
+[1m[92m    Checking[0m criterion v0.5.1
 [1m[92m    Checking[0m predicates v3.1.4
 [1m[92m    Checking[0m fragile v2.1.0
 [1m[92m   Compiling[0m mockall_derive v0.12.1
@@ -250,183 +250,166 @@
 [1m[92m    Checking[0m shell-words v1.1.1
 [1m[92m    Checking[0m governance-demo v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/tools/governance-demo)
 [1m[92m    Checking[0m mockall v0.12.1
-[1m[91merror[0m[1m: items after a test module[0m
-    [1m[94m--> [0mcrates/bleep-cli/src/cli.rs:1337:1
-     [1m[94m|[0m
-[1m[94m1337[0m [1m[94m|[0m mod tx_response_tests {
-     [1m[94m|[0m [1m[91m^^^^^^^^^^^^^^^^^^^^^[0m
-[1m[94m...[0m
-[1m[94m1373[0m [1m[94m|[0m fn query_balance_local(state_dir: &str, address: &str) -> u128 {
-     [1m[94m|[0m [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
-[1m[94m...[0m
-[1m[94m1382[0m [1m[94m|[0m fn uuid_now() -> String {
-     [1m[94m|[0m [1m[91m^^^^^^^^^^^^^^^^^^^^^^^[0m
-[1m[94m...[0m
-[1m[94m1394[0m [1m[94m|[0m async fn post_stake_tx(rpc: &str, amount: u64, label: &str) -> Result<String> {
-     [1m[94m|[0m [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
-[1m[94m...[0m
-[1m[94m1504[0m [1m[94m|[0m async fn post_unstake_tx(rpc: &str, validator_id: &str) -> Result<String> {
-     [1m[94m|[0m [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
-[1m[94m...[0m
-[1m[94m1532[0m [1m[94m|[0m async fn get_validators(rpc: &str) -> Result<String> {
-     [1m[94m|[0m [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
-[1m[94m...[0m
-[1m[94m1538[0m [1m[94m|[0m async fn get_validator_status(rpc: &str, validator_id: &str) -> Result<String> {
-     [1m[94m|[0m [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
-[1m[94m...[0m
-[1m[94m1544[0m [1m[94m|[0m async fn post_slashing_evidence(rpc: &str, evidence_json: &str) -> Result<String> {
-     [1m[94m|[0m [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
-     [1m[94m|[0m
-     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#items_after_test_module
-     [1m[94m= [0m[1mnote[0m: `-D clippy::items-after-test-module` implied by `-D warnings`
-     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::items_after_test_module)]`
-     [1m[94m= [0m[1mhelp[0m: move the items to before the test module was defined
-
-[1m[91merror[0m: could not compile `bleep-cli` (bin "bleep-cli" test) due to 1 previous error
-[1m[33mwarning[0m: build failed, waiting for other jobs to finish...
-[1m[91merror[0m[1m: clamp-like pattern without using clamp function[0m
-   [1m[94m--> [0mcrates/bleep-rpc/src/lib.rs:170:42
-    [1m[94m|[0m
-[1m[94m170[0m [1m[94m|[0m [1m[94m...[0m                   .map(|count| count.get().saturating_mul(2).min(8).max(1))
-    [1m[94m|[0m                                    [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m [1m[91mhelp: replace with clamp: `count.get().saturating_mul(2).clamp(1, 8)`[0m
-    [1m[94m|[0m
-    [1m[94m= [0m[1mnote[0m: clamp will panic if max < min
-    [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#manual_clamp
-    [1m[94m= [0m[1mnote[0m: `-D clippy::manual-clamp` implied by `-D warnings`
-    [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::manual_clamp)]`
-
-[1m[91merror[0m[1m: enclosing `Ok` and `?` operator are unneeded[0m
-    [1m[94m--> [0mcrates/bleep-rpc/src/lib.rs:1168:28
-     [1m[94m|[0m
-[1m[94m1168[0m [1m[94m|[0m                     return Ok::<_, warp::Rejection>(mempool_saturated_response(pending)?);
-     [1m[94m|[0m                            [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
-     [1m[94m|[0m
-     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#needless_question_mark
-     [1m[94m= [0m[1mnote[0m: `-D clippy::needless-question-mark` implied by `-D warnings`
-     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::needless_question_mark)]`
-[1m[96mhelp[0m: remove the enclosing `Ok` and `?` operator
-     [1m[94m|[0m
-[1m[94m1168[0m [91m- [0m                    return [91mOk::<_, warp::Rejection>([0mmempool_saturated_response(pending)[91m?)[0m;
-[1m[94m1168[0m [92m+ [0m                    return mempool_saturated_response(pending);
-     [1m[94m|[0m
-
-[1m[91merror[0m[1m: enclosing `Ok` and `?` operator are unneeded[0m
-    [1m[94m--> [0mcrates/bleep-rpc/src/lib.rs:1245:32
-     [1m[94m|[0m
-[1m[94m1245[0m [1m[94m|[0m                         return Ok(mempool_saturated_response(pending)?);
-     [1m[94m|[0m                                [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
-     [1m[94m|[0m
-     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#needless_question_mark
-[1m[96mhelp[0m: remove the enclosing `Ok` and `?` operator
-     [1m[94m|[0m
-[1m[94m1245[0m [91m- [0m                        return [91mOk([0mmempool_saturated_response(pending)[91m?)[0m;
-[1m[94m1245[0m [92m+ [0m                        return mempool_saturated_response(pending);
-     [1m[94m|[0m
-
-[1m[91merror[0m[1m: returning the result of a `let` binding from a block[0m
-    [1m[94m--> [0mcrates/bleep-rpc/src/lib.rs:5018:29
-     [1m[94m|[0m
-[1m[94m4998[0m [1m[94m|[0m [1m[94m/[0m [1m[94m...[0m                   let response = if is_receipt {
-[1m[94m...[0m    [1m[94m|[0m
-[1m[94m5016[0m [1m[94m|[0m [1m[94m|[0m [1m[94m...[0m                       transaction
-[1m[94m5017[0m [1m[94m|[0m [1m[94m|[0m [1m[94m...[0m                   };
-     [1m[94m|[0m [1m[94m|________________________-[0m [1m[94munnecessary `let` binding[0m
-[1m[94m5018[0m [1m[94m|[0m   [1m[94m...[0m                   response
-     [1m[94m|[0m                         [1m[91m^^^^^^^^[0m
-     [1m[94m|[0m
-     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#let_and_return
-     [1m[94m= [0m[1mnote[0m: `-D clippy::let-and-return` implied by `-D warnings`
-     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::let_and_return)]`
-[1m[96mhelp[0m: return the expression directly
-     [1m[94m|[0m
-[1m[94m4998[0m [92m~ [0m                            
-[1m[94m4999[0m [92m~ [0m                            [92mif is_receipt {[0m
-[1m[94m5000[0m [92m+                                 // Blocks are preflighted as a whole before they[0m
-[1m[94m5001[0m [92m+                                 // are accepted (see bleep-core `apply_block`):[0m
-[1m[94m5002[0m [92m+                                 // a transaction only reaches a committed block[0m
-[1m[94m5003[0m [92m+                                 // if it executed successfully, so every[0m
-[1m[94m5004[0m [92m+                                 // finalized receipt is a success.[0m
-[1m[94m5005[0m [92m+                                 serde_json::json!({[0m
-[1m[94m5006[0m [92m+                                     "transaction_hash": hash,[0m
-[1m[94m5007[0m [92m+                                     "status": "finalized",[0m
-[1m[94m5008[0m [92m+                                     "execution_status": "success",[0m
-[1m[94m5009[0m [92m+                                     "block_height": block.index,[0m
-[1m[94m5010[0m [92m+                                     "block_hash": block.compute_hash(),[0m
-[1m[94m5011[0m [92m+                                     "transaction_index": transaction_index,[0m
-[1m[94m5012[0m [92m+                                     "confirmations": latest_height.saturating_sub(block.index).saturating_add(1),[0m
-[1m[94m5013[0m [92m+                                     "state_root": block.shard_state_root.clone(),[0m
-[1m[94m5014[0m [92m+                                     "transaction": transaction,[0m
-[1m[94m5015[0m [92m+                                 })[0m
-[1m[94m5016[0m [92m+                             } else {[0m
-[1m[94m5017[0m [92m+                                 transaction[0m
-[1m[94m5018[0m [92m+                             }[0m
-     [1m[94m|[0m
-
-[1m[91merror[0m[1m: manual checked division[0m
-    [1m[94m--> [0mcrates/bleep-rpc/src/lib.rs:5139:41
-     [1m[94m|[0m
-[1m[94m5139[0m [1m[94m|[0m               let disk_usage_percent = if disk_total_bytes == 0 {
-     [1m[94m|[0m                                           [1m[91m^^^^^^^^^^^^^^^^^^^^^[0m [1m[91mcheck performed here[0m
-[1m[94m...[0m
-[1m[94m5142[0m [1m[94m|[0m [1m[94m/[0m                 disk_total_bytes
-[1m[94m5143[0m [1m[94m|[0m [1m[94m|[0m                     .saturating_sub(disk_free_bytes.min(disk_total_bytes))
-[1m[94m5144[0m [1m[94m|[0m [1m[94m|[0m                     .saturating_mul(100)
-[1m[94m5145[0m [1m[94m|[0m [1m[94m|[0m                     / disk_total_bytes
-     [1m[94m|[0m [1m[94m|______________________________________-[0m [1m[94mdivision performed here[0m
-     [1m[94m|[0m
-     [1m[94m= [0m[1mhelp[0m: consider using `checked_div`
-     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#manual_checked_ops
-     [1m[94m= [0m[1mnote[0m: `-D clippy::manual-checked-ops` implied by `-D warnings`
-     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::manual_checked_ops)]`
-
-[1m[91merror[0m: could not compile `bleep-rpc` (lib) due to 5 previous errors
 [1m[92m    Checking[0m bleep-indexer v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-indexer)
-[1m[91merror[0m[1m: this `MutexGuard` is held across an await point[0m
-    [1m[94m--> [0mcrates/bleep-rpc/src/lib.rs:6072:13
-     [1m[94m|[0m
-[1m[94m6072[0m [1m[94m|[0m         let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().unwrap();
-     [1m[94m|[0m             [1m[91m^^^^^^^^^^^^^^^^^^^[0m
-     [1m[94m|[0m
-     [1m[94m= [0m[1mhelp[0m: consider using an async-aware `Mutex` type or ensuring the `MutexGuard` is dropped before calling `await`
-[1m[92mnote[0m: these are all the await points this lock is held through
-    [1m[94m--> [0mcrates/bleep-rpc/src/lib.rs:6099:14
-     [1m[94m|[0m
-[1m[94m6099[0m [1m[94m|[0m             .await;
-     [1m[94m|[0m              [1m[92m^^^^^[0m
-     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#await_holding_lock
-     [1m[94m= [0m[1mnote[0m: `-D clippy::await-holding-lock` implied by `-D warnings`
-     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::await_holding_lock)]`
+[1m[92m    Checking[0m bleep-root v1.0.0 (/home/runner/work/BLEEP-v1/BLEEP-v1)
+[1m[91merror[0m[1m: very complex type used. Consider factoring parts into `type` definitions[0m
+   [1m[94m--> [0msrc/bin/bleep-loadgen.rs:284:6
+    [1m[94m|[0m
+[1m[94m284[0m [1m[94m|[0m ) -> Result<Vec<(Vec<u8>, String, String, String)>> {
+    [1m[94m|[0m      [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#type_complexity
+    [1m[94m= [0m[1mnote[0m: `-D clippy::type-complexity` implied by `-D warnings`
+    [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::type_complexity)]`
 
-[1m[91merror[0m[1m: this `MutexGuard` is held across an await point[0m
-    [1m[94m--> [0mcrates/bleep-rpc/src/lib.rs:6123:13
-     [1m[94m|[0m
-[1m[94m6123[0m [1m[94m|[0m         let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().unwrap();
-     [1m[94m|[0m             [1m[91m^^^^^^^^^^^^^^^^^^^[0m
-     [1m[94m|[0m
-     [1m[94m= [0m[1mhelp[0m: consider using an async-aware `Mutex` type or ensuring the `MutexGuard` is dropped before calling `await`
-[1m[92mnote[0m: these are all the await points this lock is held through
-    [1m[94m--> [0mcrates/bleep-rpc/src/lib.rs:6148:14
-     [1m[94m|[0m
-[1m[94m6148[0m [1m[94m|[0m             .await;
-     [1m[94m|[0m              [1m[92m^^^^^[0m
-[1m[94m...[0m
-[1m[94m6157[0m [1m[94m|[0m             .await;
-     [1m[94m|[0m              [1m[92m^^^^^[0m
-     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#await_holding_lock
+[1m[91merror[0m[1m: the borrowed expression implements the required traits[0m
+   [1m[94m--> [0msrc/bin/bleep-loadgen.rs:328:44
+    [1m[94m|[0m
+[1m[94m328[0m [1m[94m|[0m             let signing_hash = hex::encode(&payload);
+    [1m[94m|[0m                                            [1m[91m^^^^^^^^[0m [1m[91mhelp: change this to: `payload`[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#needless_borrows_for_generic_args
+    [1m[94m= [0m[1mnote[0m: `-D clippy::needless-borrows-for-generic-args` implied by `-D warnings`
+    [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::needless_borrows_for_generic_args)]`
 
-[1m[91merror[0m[1m: this `MutexGuard` is held across an await point[0m
-    [1m[94m--> [0mcrates/bleep-rpc/src/lib.rs:6185:13
-     [1m[94m|[0m
-[1m[94m6185[0m [1m[94m|[0m         let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().unwrap();
-     [1m[94m|[0m             [1m[91m^^^^^^^^^^^^^^^^^^^[0m
-     [1m[94m|[0m
-     [1m[94m= [0m[1mhelp[0m: consider using an async-aware `Mutex` type or ensuring the `MutexGuard` is dropped before calling `await`
-[1m[92mnote[0m: these are all the await points this lock is held through
-    [1m[94m--> [0mcrates/bleep-rpc/src/lib.rs:6199:14
-     [1m[94m|[0m
-[1m[94m6199[0m [1m[94m|[0m             .await;
-     [1m[94m|[0m              [1m[92m^^^^^[0m
-     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#await_holding_lock
+[1m[91merror[0m[1m: this function has too many arguments (10/7)[0m
+   [1m[94m--> [0msrc/bin/bleep-loadgen.rs:389:1
+    [1m[94m|[0m
+[1m[94m389[0m [1m[94m|[0m [1m[91m/[0m async fn run_load(
+[1m[94m390[0m [1m[94m|[0m [1m[91m|[0m     client: &reqwest::Client,
+[1m[94m391[0m [1m[94m|[0m [1m[91m|[0m     rpc_endpoints: &[String],
+[1m[94m392[0m [1m[94m|[0m [1m[91m|[0m     observer_rpc: &str,
+[1m[94m...[0m   [1m[91m|[0m
+[1m[94m399[0m [1m[94m|[0m [1m[91m|[0m     settle_timeout: u64,
+[1m[94m400[0m [1m[94m|[0m [1m[91m|[0m ) -> Result<(Vec<TxResult>, Summary)> {
+    [1m[94m|[0m [1m[91m|_____________________________________^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#too_many_arguments
+    [1m[94m= [0m[1mnote[0m: `-D clippy::too-many-arguments` implied by `-D warnings`
+    [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::too_many_arguments)]`
 
-[1m[91merror[0m: could not compile `bleep-rpc` (lib test) due to 8 previous errors
+[1m[91merror[0m: could not compile `bleep-root` (bin "bleep-loadgen") due to 3 previous errors
+[1m[33mwarning[0m: build failed, waiting for other jobs to finish...
+[1m[91merror[0m[1m: unneeded `return` statement[0m
+   [1m[94m--> [0msrc/bin/bleep-validator-keygen.rs:107:13
+    [1m[94m|[0m
+[1m[94m107[0m [1m[94m|[0m             return Ok(());
+    [1m[94m|[0m             [1m[91m^^^^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#needless_return
+    [1m[94m= [0m[1mnote[0m: `-D clippy::needless-return` implied by `-D warnings`
+    [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::needless_return)]`
+[1m[96mhelp[0m: remove `return`
+    [1m[94m|[0m
+[1m[94m107[0m [91m- [0m            [91mreturn Ok(());[0m
+[1m[94m107[0m [92m+ [0m            [92mOk(())[0m
+    [1m[94m|[0m
+
+[1m[91merror[0m[1m: unneeded `return` statement[0m
+   [1m[94m--> [0msrc/bin/bleep-validator-keygen.rs:113:13
+    [1m[94m|[0m
+[1m[94m113[0m [1m[94m|[0m             return create_local_registry(output, args.map(PathBuf::from));
+    [1m[94m|[0m             [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#needless_return
+[1m[96mhelp[0m: remove `return`
+    [1m[94m|[0m
+[1m[94m113[0m [91m- [0m            [91mreturn create_local_registry(output, args.map(PathBuf::from));[0m
+[1m[94m113[0m [92m+ [0m            [92mcreate_local_registry(output, args.map(PathBuf::from))[0m
+    [1m[94m|[0m
+
+[1m[91merror[0m[1m: unneeded `return` statement[0m
+   [1m[94m--> [0msrc/bin/bleep-validator-keygen.rs:119:13
+    [1m[94m|[0m
+[1m[94m119[0m [1m[94m|[0m             return create_validator_keys(PathBuf::from(state_dir));
+    [1m[94m|[0m             [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#needless_return
+[1m[96mhelp[0m: remove `return`
+    [1m[94m|[0m
+[1m[94m119[0m [91m- [0m            [91mreturn create_validator_keys(PathBuf::from(state_dir));[0m
+[1m[94m119[0m [92m+ [0m            [92mcreate_validator_keys(PathBuf::from(state_dir))[0m
+    [1m[94m|[0m
+
+[1m[91merror[0m[1m: unneeded `return` statement[0m
+   [1m[94m--> [0msrc/bin/bleep-validator-keygen.rs:121:17
+    [1m[94m|[0m
+[1m[94m121[0m [1m[94m|[0m         None => return Err("usage: bleep-validator-keygen STATE_DIR".into()),
+    [1m[94m|[0m                 [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#needless_return
+[1m[96mhelp[0m: remove `return`
+    [1m[94m|[0m
+[1m[94m121[0m [91m- [0m        None => [91mreturn Err("usage: bleep-validator-keygen STATE_DIR".into())[0m,
+[1m[94m121[0m [92m+ [0m        None => [92mErr("usage: bleep-validator-keygen STATE_DIR".into())[0m,
+    [1m[94m|[0m
+
+[1m[91merror[0m: could not compile `bleep-root` (bin "bleep-validator-keygen") due to 4 previous errors
+[1m[91merror[0m: could not compile `bleep-root` (bin "bleep-validator-keygen" test) due to 4 previous errors
+[1m[91merror[0m: could not compile `bleep-root` (bin "bleep-loadgen" test) due to 3 previous errors
+[1m[91merror[0m[1m: unused import: `std::collections::HashMap`[0m
+   [1m[94m--> [0mtests/sprint9_integration.rs:184:9
+    [1m[94m|[0m
+[1m[94m184[0m [1m[94m|[0m     use std::collections::HashMap;
+    [1m[94m|[0m         [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `-D unused-imports` implied by `-D warnings`
+    [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(unused_imports)]`
+
+[1m[91merror[0m: could not compile `bleep-root` (test "sprint9_integration") due to 1 previous error
+[1m[91merror[0m[1m: very complex type used. Consider factoring parts into `type` definitions[0m
+   [1m[94m--> [0msrc/bin/main.rs:423:6
+    [1m[94m|[0m
+[1m[94m423[0m [1m[94m|[0m ) -> Result<(Vec<u8>, Vec<u8>, KyberPublicKey), Box<dyn Error>> {
+    [1m[94m|[0m      [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#type_complexity
+    [1m[94m= [0m[1mnote[0m: `-D clippy::type-complexity` implied by `-D warnings`
+    [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::type_complexity)]`
+
+[1m[91merror[0m[1m: very complex type used. Consider factoring parts into `type` definitions[0m
+   [1m[94m--> [0msrc/bin/main.rs:689:6
+    [1m[94m|[0m
+[1m[94m689[0m [1m[94m|[0m ) -> Result<(Vec<(String, Vec<u8>)>, Vec<(String, u128)>), String> {
+    [1m[94m|[0m      [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#type_complexity
+
+[1m[91merror[0m[1m: this `if` statement can be collapsed[0m
+    [1m[94m--> [0msrc/bin/main.rs:3440:25
+     [1m[94m|[0m
+[1m[94m3440[0m [1m[94m|[0m [1m[91m/[0m                         if !inbound_pbft_finality
+[1m[94m3441[0m [1m[94m|[0m [1m[91m|[0m                             .matches_committee_with_stakes(&committee_keys, &committee_stakes)
+[1m[94m3442[0m [1m[94m|[0m [1m[91m|[0m                         {
+[1m[94m3443[0m [1m[94m|[0m [1m[91m|[0m                             if inbound_pbft_finality
+[1m[94m...[0m    [1m[91m|[0m
+[1m[94m3452[0m [1m[94m|[0m [1m[91m|[0m                         }
+     [1m[94m|[0m [1m[91m|_________________________^[0m
+     [1m[94m|[0m
+     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#collapsible_if
+     [1m[94m= [0m[1mnote[0m: `-D clippy::collapsible-if` implied by `-D warnings`
+     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::collapsible_if)]`
+[1m[96mhelp[0m: collapse nested if block
+     [1m[94m|[0m
+[1m[94m3441[0m [92m~ [0m                            .matches_committee_with_stakes(&committee_keys, &committee_stakes)
+[1m[94m3442[0m [92m~ [0m                            [92m&&[0m inbound_pbft_finality
+[1m[94m3443[0m [1m[94m|[0m                                 .sync_committee_with_stakes(
+ [1m[94m...[0m
+[1m[94m3449[0m [1m[94m|[0m                                 continue;
+[1m[94m3450[0m [92m~ [0m                            }
+     [1m[94m|[0m
+
+[1m[91merror[0m: could not compile `bleep-root` (bin "bleep" test) due to 3 previous errors
+[1m[91merror[0m: could not compile `bleep-root` (bin "bleep") due to 3 previous errors
+[1m[91merror[E0015][0m[1m: cannot call non-const associated function `tokio::sync::Mutex::<()>::new` in statics[0m
+    [1m[94m--> [0mcrates/bleep-rpc/src/lib.rs:5320:63
+     [1m[94m|[0m
+[1m[94m5320[0m [1m[94m|[0m     static FAUCET_NETWORK_MODE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::new(());
+     [1m[94m|[0m                                                               [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+     [1m[94m|[0m
+     [1m[94m= [0m[1mnote[0m: calls in statics are limited to constant functions, tuple structs and tuple variants
+     [1m[94m= [0m[1mnote[0m: consider wrapping this expression in `std::sync::LazyLock::new(|| ...)`
+
+[1mFor more information about this error, try `rustc --explain E0015`.[0m
+[1m[91merror[0m: could not compile `bleep-rpc` (lib test) due to 1 previous error
 CLIPPY_EXIT=101
