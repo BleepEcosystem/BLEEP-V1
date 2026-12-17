@@ -1,0 +1,121 @@
+name: BLEEP Devnet Build
+
+# Builds the release `bleep` node + `bleep-cli` and publishes the binaries
+# to the `bin-artifacts` branch (split into <100 MB chunks) so they can be
+# fetched back over plain git from environments without crates.io/rustup egress.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    name: Release build + publish artifacts
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake clang libclang-dev llvm-dev \
+            librocksdb-dev libsnappy-dev liblz4-dev libzstd-dev \
+            protobuf-compiler libssl-dev pkg-config perl nasm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # pinned action
+        with:
+          toolchain: 1.98.1
+
+      - name: Cache cargo
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-release-bleep-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build release binaries
+        run: |
+          set -o pipefail
+          rustc --version
+          cargo --version
+          {
+            cargo build --release --locked -p bleep-root --bin bleep
+            cargo build --release --locked -p bleep-cli --bin bleep-cli
+          } 2>&1 | tee build.log || {
+            echo "::error title=cargo build failed::first error lines follow"
+            grep -E "^(error|error\[|warning: unused)" build.log | head -40 | while IFS= read -r l; do
+              echo "::error::$l"
+            done
+            exit 1
+          }
+
+      - name: Publish build log on failure
+        if: failure()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${RUNNER_TEMP}/logrepo"
+          cd "${RUNNER_TEMP}/logrepo"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan logs-tmp
+          git rm -rfq . || true
+          cp "${GITHUB_WORKSPACE}/build.log" build.log 2>/dev/null || echo "no build.log" > build.log
+          git add -f build.log
+          git commit -m "build log for run ${GITHUB_RUN_ID} (${GITHUB_SHA})"
+          git push -f origin HEAD:refs/heads/bin-logs
+
+      - name: Package binaries
+        run: |
+          mkdir -p pkg
+          cp target/release/bleep target/release/bleep-cli pkg/
+          strip pkg/bleep pkg/bleep-cli || true
+          ls -la pkg
+          {
+            echo "commit: ${GITHUB_SHA}"
+            echo "rustc: $(rustc --version)"
+            echo "built-at: $(date -u +%FT%TZ)"
+            echo "--- file ---"
+            file pkg/bleep pkg/bleep-cli
+            echo "--- ldd bleep ---"
+            ldd pkg/bleep || true
+            echo "--- ldd bleep-cli ---"
+            ldd pkg/bleep-cli || true
+          } > pkg/build-info.txt
+          cd pkg
+          tar czf bleep-binaries.tar.gz bleep bleep-cli build-info.txt
+          sha256sum bleep-binaries.tar.gz | tee SHA256SUMS
+          rm -f bleep bleep-cli build-info.txt
+          split -b 50m -d bleep-binaries.tar.gz chunk_
+          rm -f bleep-binaries.tar.gz
+          ls -la
+
+      - name: Publish to bin-artifacts branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${RUNNER_TEMP}/art"
+          cd "${RUNNER_TEMP}/art"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan bin-artifacts-tmp
+          git rm -rfq . || true
+          cp "${GITHUB_WORKSPACE}"/pkg/chunk_* "${GITHUB_WORKSPACE}"/pkg/SHA256SUMS .
+          git add -f chunk_* SHA256SUMS
+          git commit -m "bleep release binaries for ${GITHUB_SHA}"
+          git push -f origin HEAD:refs/heads/bin-artifacts
