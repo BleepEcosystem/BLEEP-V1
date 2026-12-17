@@ -78,7 +78,9 @@ jobs:
 
       - name: Run Clippy (all crates, all features)
         run: |
-          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings \
+          # --keep-going: report errors from every crate in one pass instead
+          # of aborting queued crates at the first failure.
+          cargo clippy --keep-going --locked --workspace --all-targets --all-features -- -D warnings \
             > ci-reports/clippy.txt 2>&1 || echo "CLIPPY_EXIT=$?" >> ci-reports/clippy.txt
           tail -c 3000 ci-reports/clippy.txt || true
 

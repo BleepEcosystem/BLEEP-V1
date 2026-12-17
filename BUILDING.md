@@ -216,9 +216,10 @@ BLEEP uses GitHub Actions for CI. Workflows are in `.github/workflows/`:
 
 | Workflow | Trigger | Purpose |
 |---|---|---|
-| `ci.yml` | Push / PR to `main` | Full test suite, clippy, fmt check |
-| `security.yml` | Push to `main` | Security audit checks |
-| `bench.yml` | Push to `main` | Performance benchmarks |
+| `ci.yml` | Push / PR to `main`, manual | Full test suite, clippy, fmt check |
+| `security.yml` | Push to `main`, PR, weekly, manual | cargo-audit, cargo-deny, cargo-fuzz, CodeQL |
+| `bench.yml` | Push to `main`, PR, manual | Performance benchmarks |
+| `bleep-devnet-build.yml` | PR to `main`, manual | Release binary build; artifact publish on manual dispatch only |
 | `release.yml` | Tag push | Release build and artefact publication |
 
 All PRs must pass CI before merge.
