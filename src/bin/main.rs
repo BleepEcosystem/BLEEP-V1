@@ -421,9 +421,7 @@ fn write_private_key_file(path: &Path, contents: &[u8]) -> Result<(), Box<dyn Er
 /// (sphincs secret key, sphincs public key, kyber public key).
 type LoadedValidatorKeys = (Vec<u8>, Vec<u8>, KyberPublicKey);
 
-fn load_or_create_validator_keys(
-    key_dir: &Path,
-) -> Result<LoadedValidatorKeys, Box<dyn Error>> {
+fn load_or_create_validator_keys(key_dir: &Path) -> Result<LoadedValidatorKeys, Box<dyn Error>> {
     std::fs::create_dir_all(key_dir)?;
     let public_path = key_dir.join("sphincs.public");
     let secret_path = key_dir.join("sphincs.secret");
