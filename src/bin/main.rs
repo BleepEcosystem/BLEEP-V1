@@ -3180,7 +3180,8 @@ async fn run() -> Result<(), Box<dyn Error>> {
                                 bleep_core::transaction::ZKTransaction,
                                 _,
                             >(
-                                &msg.payload, bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>()
+                                &msg.payload,
+                                bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
                             ) {
                                 Ok((transaction, consumed)) if consumed == msg.payload.len() => {
                                     transaction

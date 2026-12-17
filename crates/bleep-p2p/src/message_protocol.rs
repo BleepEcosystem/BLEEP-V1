@@ -256,9 +256,12 @@ impl MessageProtocol {
 
     async fn decode_wire(stream: &mut TcpStream) -> P2PResult<WireFrame> {
         let payload = Self::read_frame_payload(stream).await?;
-        bincode::serde::decode_from_slice::<WireFrame, _>(&payload, bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>())
-            .map(|(v, _)| v)
-            .map_err(|e| P2PError::Serialization(e.to_string()))
+        bincode::serde::decode_from_slice::<WireFrame, _>(
+            &payload,
+            bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
+        )
+        .map(|(v, _)| v)
+        .map_err(|e| P2PError::Serialization(e.to_string()))
     }
 
     async fn read_frame_payload(stream: &mut TcpStream) -> P2PResult<Vec<u8>> {
@@ -468,9 +471,12 @@ impl MessageProtocol {
     /// Decode a length-prefixed frame from a TCP stream.
     pub async fn decode_frame(stream: &mut TcpStream) -> P2PResult<SecureMessage> {
         let payload = Self::read_frame_payload(stream).await?;
-        bincode::serde::decode_from_slice::<SecureMessage, _>(&payload, bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>())
-            .map(|(v, _)| v)
-            .map_err(|e| P2PError::Serialization(e.to_string()))
+        bincode::serde::decode_from_slice::<SecureMessage, _>(
+            &payload,
+            bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
+        )
+        .map(|(v, _)| v)
+        .map_err(|e| P2PError::Serialization(e.to_string()))
     }
 
     // ── SEND ─────────────────────────────────────────────────────────────────

@@ -36,10 +36,12 @@ impl StarkProof {
 
     /// Deserialize from bytes
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Box<dyn std::error::Error>> {
-        let proof =
-            bincode::serde::decode_from_slice::<Self, _>(bytes, bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>())
-                .map(|(v, _)| v)
-                .map_err(|e| std::io::Error::other(e.to_string()))?;
+        let proof = bincode::serde::decode_from_slice::<Self, _>(
+            bytes,
+            bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
+        )
+        .map(|(v, _)| v)
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
         Ok(proof)
     }
 }

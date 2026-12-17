@@ -379,8 +379,11 @@ impl NodeIdentity {
             ));
         }
         let (persisted, consumed): (PersistedNodeIdentity, usize) =
-            bincode::serde::decode_from_slice(&bytes, bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>())
-                .map_err(|error| P2PError::Serialization(error.to_string()))?;
+            bincode::serde::decode_from_slice(
+                &bytes,
+                bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
+            )
+            .map_err(|error| P2PError::Serialization(error.to_string()))?;
         if consumed != bytes.len() || persisted.version != 1 {
             return Err(P2PError::Crypto(
                 "Persisted P2P identity has an unsupported format".into(),

@@ -1801,7 +1801,6 @@ mod real_transaction_benchmark {
             drop(chain);
         }
 
-
         {
             let state = state.lock();
             assert_eq!(state.block_height(), 1);
