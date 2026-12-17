@@ -2732,18 +2732,6 @@
       └── spki v0.8.1
           └── pkcs8 v0.11.0 (*)
 
-[0m[1m[38;5;11mwarning[license-exception-not-encountered][0m[1m: license exception was not encountered[0m
-   [0m[36m┌─[0m /home/runner/work/BLEEP-v1/BLEEP-v1/.github-deny.toml:41:37
-   [0m[36m│[0m
-[0m[36m41[0m [0m[36m│[0m     { allow = ["OpenSSL"], crate = "[0m[33mring[0m" },
-   [0m[36m│[0m                                     [0m[33m━━━━[0m [0m[33munmatched license exception[0m
-
-[0m[1m[38;5;11mwarning[license-exception-not-encountered][0m[1m: license exception was not encountered[0m
-   [0m[36m┌─[0m /home/runner/work/BLEEP-v1/BLEEP-v1/.github-deny.toml:42:51
-   [0m[36m│[0m
-[0m[36m42[0m [0m[36m│[0m     { allow = ["ISC", "MIT", "OpenSSL"], crate = "[0m[33mwebpki[0m" },
-   [0m[36m│[0m                                                   [0m[33m━━━━━━[0m [0m[33munmatched license exception[0m
-
 [0m[1m[38;5;11mwarning[duplicate][0m[1m: found 2 duplicate entries for crate 'derive_more'[0m
     [0m[36m┌─[0m /home/runner/work/BLEEP-v1/BLEEP-v1/Cargo.lock:202:1
     [0m[36m│[0m  
@@ -2793,18 +2781,6 @@
       │       └── wasmer-compiler-cranelift v7.4.2
       │           └── wasmer v7.4.2 (*)
       └── wasmer v7.4.2 (*)
-
-[0m[1m[38;5;11mwarning[license-not-encountered][0m[1m: license was not encountered[0m
-   [0m[36m┌─[0m /home/runner/work/BLEEP-v1/BLEEP-v1/.github-deny.toml:34:6
-   [0m[36m│[0m
-[0m[36m34[0m [0m[36m│[0m     "[0m[33mOpenSSL[0m",
-   [0m[36m│[0m      [0m[33m━━━━━━━[0m [0m[33munmatched license allowance[0m
-
-[0m[1m[38;5;11mwarning[license-not-encountered][0m[1m: license was not encountered[0m
-   [0m[36m┌─[0m /home/runner/work/BLEEP-v1/BLEEP-v1/.github-deny.toml:28:6
-   [0m[36m│[0m
-[0m[36m28[0m [0m[36m│[0m     "[0m[33mUnicode-DFS-2016[0m",
-   [0m[36m│[0m      [0m[33m━━━━━━━━━━━━━━━━[0m [0m[33munmatched license allowance[0m
 
 [0m[1m[38;5;11mwarning[duplicate][0m[1m: found 2 duplicate entries for crate 'digest'[0m
     [0m[36m┌─[0m /home/runner/work/BLEEP-v1/BLEEP-v1/Cargo.lock:205:1
@@ -3187,6 +3163,30 @@
       ├── sha3 v0.11.0
       │   └── slh-dsa v0.2.0-rc.5 (*)
       └── slh-dsa v0.2.0-rc.5 (*)
+
+[0m[1m[38;5;11mwarning[license-exception-not-encountered][0m[1m: license exception was not encountered[0m
+   [0m[36m┌─[0m /home/runner/work/BLEEP-v1/BLEEP-v1/.github-deny.toml:41:37
+   [0m[36m│[0m
+[0m[36m41[0m [0m[36m│[0m     { allow = ["OpenSSL"], crate = "[0m[33mring[0m" },
+   [0m[36m│[0m                                     [0m[33m━━━━[0m [0m[33munmatched license exception[0m
+
+[0m[1m[38;5;11mwarning[license-exception-not-encountered][0m[1m: license exception was not encountered[0m
+   [0m[36m┌─[0m /home/runner/work/BLEEP-v1/BLEEP-v1/.github-deny.toml:42:51
+   [0m[36m│[0m
+[0m[36m42[0m [0m[36m│[0m     { allow = ["ISC", "MIT", "OpenSSL"], crate = "[0m[33mwebpki[0m" },
+   [0m[36m│[0m                                                   [0m[33m━━━━━━[0m [0m[33munmatched license exception[0m
+
+[0m[1m[38;5;11mwarning[license-not-encountered][0m[1m: license was not encountered[0m
+   [0m[36m┌─[0m /home/runner/work/BLEEP-v1/BLEEP-v1/.github-deny.toml:34:6
+   [0m[36m│[0m
+[0m[36m34[0m [0m[36m│[0m     "[0m[33mOpenSSL[0m",
+   [0m[36m│[0m      [0m[33m━━━━━━━[0m [0m[33munmatched license allowance[0m
+
+[0m[1m[38;5;11mwarning[license-not-encountered][0m[1m: license was not encountered[0m
+   [0m[36m┌─[0m /home/runner/work/BLEEP-v1/BLEEP-v1/.github-deny.toml:28:6
+   [0m[36m│[0m
+[0m[36m28[0m [0m[36m│[0m     "[0m[33mUnicode-DFS-2016[0m",
+   [0m[36m│[0m      [0m[33m━━━━━━━━━━━━━━━━[0m [0m[33munmatched license allowance[0m
 
 [0m[1m[38;5;11mwarning[duplicate][0m[1m: found 2 duplicate entries for crate 'foldhash'[0m
     [0m[36m┌─[0m /home/runner/work/BLEEP-v1/BLEEP-v1/Cargo.lock:237:1

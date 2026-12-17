@@ -4,98 +4,127 @@
 [1m[92m   Compiling[0m proc-macro-error2 v2.0.1 (/home/runner/work/BLEEP-v1/BLEEP-v1/vendor/proc-macro-error2)
 [1m[92m    Checking[0m rocksdb v0.21.0
 [1m[92m   Compiling[0m wasmer-derive v7.4.2
-[1m[92m    Checking[0m bit-vec v0.10.1
 [1m[92m   Compiling[0m pastey v0.2.3
-[1m[92m    Checking[0m wasmer v7.4.2
 [1m[92m    Checking[0m bleep-sig-availability v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-sig-availability)
 [1m[92m    Checking[0m bleep-connect-crypto v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-interop/bleep-connect-crypto)
 [1m[92m    Checking[0m bleep-state v1.0.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-state)
+[1m[92m    Checking[0m wasmer v7.4.2
 [1m[92m    Checking[0m bleep-connect-commitment-chain v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-interop/bleep-connect-commitment-chain)
-[1m[92m    Checking[0m tract-linalg v0.23.8
+[1m[92m    Checking[0m bit-vec v0.10.1
+[1m[92m    Checking[0m bit-set v0.11.1
 [1m[92m    Checking[0m bleep-p2p v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-p2p)
 [1m[92m    Checking[0m bleep-zkp v0.2.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-zkp)
-[1m[92m    Checking[0m bit-set v0.11.1
+[1m[92m    Checking[0m tract-linalg v0.23.8
 [1m[92m    Checking[0m schnorrkel v0.11.5
-[1m[92m    Checking[0m bleep-vm v0.5.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-vm)
 [1m[92m    Checking[0m rustfft v6.4.1
+[1m[92m    Checking[0m bleep-vm v0.5.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-vm)
+[1m[92m    Checking[0m bleep-core v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-core)
 [1m[92m    Checking[0m erased-serde v0.4.10
-[1m[92m    Checking[0m anymap3 v1.0.1
 [1m[92m    Checking[0m atomic-waker v1.1.2
-[1m[92m    Checking[0m try-lock v0.2.5
+[1m[92m    Checking[0m anymap3 v1.0.1
 [1m[92m    Checking[0m tower-service v0.3.3
+[1m[92m    Checking[0m try-lock v0.2.5
 [1m[92m    Checking[0m want v0.3.1
 [1m[92m    Checking[0m h2 v0.4.19
-[1m[91merror[0m[1m: casting to the same type is unnecessary (`u64` -> `u64`)[0m
-  [1m[94m--> [0mcrates/bleep-state/src/state_manager.rs:92:29
-   [1m[94m|[0m
-[1m[94m92[0m [1m[94m|[0m         let fragment_size = stats.f_frsize as u64;
-   [1m[94m|[0m                             [1m[91m^^^^^^^^^^^^^^^^^^^^^[0m [1m[91mhelp: try: `stats.f_frsize`[0m
-   [1m[94m|[0m
-   [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#unnecessary_cast
-   [1m[94m= [0m[1mnote[0m: `-D clippy::unnecessary-cast` implied by `-D warnings`
-   [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::unnecessary_cast)]`
-
-[1m[91merror[0m[1m: casting to the same type is unnecessary (`u64` -> `u64`)[0m
-  [1m[94m--> [0mcrates/bleep-state/src/state_manager.rs:94:25
-   [1m[94m|[0m
-[1m[94m94[0m [1m[94m|[0m             free_bytes: (stats.f_bavail as u64).saturating_mul(fragment_size),
-   [1m[94m|[0m                         [1m[91m^^^^^^^^^^^^^^^^^^^^^^^[0m [1m[91mhelp: try: `stats.f_bavail`[0m
-   [1m[94m|[0m
-   [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#unnecessary_cast
-
-[1m[91merror[0m[1m: casting to the same type is unnecessary (`u64` -> `u64`)[0m
-  [1m[94m--> [0mcrates/bleep-state/src/state_manager.rs:95:26
-   [1m[94m|[0m
-[1m[94m95[0m [1m[94m|[0m             total_bytes: (stats.f_blocks as u64).saturating_mul(fragment_size),
-   [1m[94m|[0m                          [1m[91m^^^^^^^^^^^^^^^^^^^^^^^[0m [1m[91mhelp: try: `stats.f_blocks`[0m
-   [1m[94m|[0m
-   [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#unnecessary_cast
-
-[1m[91merror[0m[1m: this function has too many arguments (8/7)[0m
-   [1m[94m--> [0mcrates/bleep-state/src/state_manager.rs:586:5
+[1m[92m    Checking[0m xattr v1.6.1
+[1m[92m    Checking[0m filetime v0.2.29
+[1m[92m    Checking[0m tar v0.4.46
+[1m[92m    Checking[0m webpki-roots v1.0.10
+[1m[92m   Compiling[0m zstd-safe v7.4.0
+[1m[92m    Checking[0m alloc-no-stdlib v2.0.4
+[1m[92m    Checking[0m ipnet v2.12.0
+[1m[92m    Checking[0m bleep-consensus v0.1.0 (/home/runner/work/BLEEP-v1/BLEEP-v1/crates/bleep-consensus)
+[1m[92m    Checking[0m alloc-stdlib v0.2.4
+[1m[92m    Checking[0m webpki-roots v0.26.11
+[1m[92m    Checking[0m http v0.2.12
+[1m[92m    Checking[0m tract-core v0.23.8
+[1m[92m    Checking[0m sync_wrapper v1.0.2
+[1m[92m    Checking[0m local-waker v0.1.4
+[1m[92m   Compiling[0m tracing-core v0.1.36
+[1m[92m   Compiling[0m pin-project-lite v0.2.17
+[1m[92m   Compiling[0m bytes v1.11.1
+[1m[92m    Checking[0m hyper v1.9.0
+[1m[92m    Checking[0m tower-layer v0.3.3
+[1m[92m    Checking[0m openssl-probe v0.2.1
+[1m[92m    Checking[0m rustls-native-certs v0.8.3
+[1m[92m    Checking[0m tower v0.5.3
+[1m[92m   Compiling[0m bytestring v1.5.1
+[1m[92m   Compiling[0m tracing v0.1.44
+[1m[92m    Checking[0m hyper-util v0.1.20
+[1m[92m    Checking[0m ureq v2.12.1
+[1m[91merror[0m[1m: very complex type used. Consider factoring parts into `type` definitions[0m
+   [1m[94m--> [0mcrates/bleep-consensus/src/pbft_engine.rs:362:24
     [1m[94m|[0m
-[1m[94m586[0m [1m[94m|[0m [1m[91m/[0m     pub fn persist_canonical_block_with_finality<T: serde::Serialize>(
-[1m[94m587[0m [1m[94m|[0m [1m[91m|[0m         &mut self,
-[1m[94m588[0m [1m[94m|[0m [1m[91m|[0m         block: &T,
-[1m[94m589[0m [1m[94m|[0m [1m[91m|[0m         index: u64,
-[1m[94m...[0m   [1m[91m|[0m
-[1m[94m594[0m [1m[94m|[0m [1m[91m|[0m         finality_certificate: &[u8],
-[1m[94m595[0m [1m[94m|[0m [1m[91m|[0m     ) -> StateResult<()> {
-    [1m[94m|[0m [1m[91m|________________________^[0m
+[1m[94m362[0m [1m[94m|[0m     view_change_votes: Arc<Mutex<HashMap<(u64, u64), HashMap<String, PbftViewChangeVote>>>>,
+    [1m[94m|[0m                        [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
     [1m[94m|[0m
-    [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#too_many_arguments
-    [1m[94m= [0m[1mnote[0m: `-D clippy::too-many-arguments` implied by `-D warnings`
-    [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::too_many_arguments)]`
+    [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#type_complexity
+    [1m[94m= [0m[1mnote[0m: `-D clippy::type-complexity` implied by `-D warnings`
+    [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::type_complexity)]`
 
-[1m[91merror[0m[1m: this function has too many arguments (8/7)[0m
-   [1m[94m--> [0mcrates/bleep-state/src/state_manager.rs:607:5
-    [1m[94m|[0m
-[1m[94m607[0m [1m[94m|[0m [1m[91m/[0m     fn persist_canonical_block_inner<T: serde::Serialize>(
-[1m[94m608[0m [1m[94m|[0m [1m[91m|[0m         &mut self,
-[1m[94m609[0m [1m[94m|[0m [1m[91m|[0m         block: &T,
-[1m[94m610[0m [1m[94m|[0m [1m[91m|[0m         index: u64,
-[1m[94m...[0m   [1m[91m|[0m
-[1m[94m615[0m [1m[94m|[0m [1m[91m|[0m         finality_certificate: Option<&[u8]>,
-[1m[94m616[0m [1m[94m|[0m [1m[91m|[0m     ) -> StateResult<()> {
-    [1m[94m|[0m [1m[91m|________________________^[0m
-    [1m[94m|[0m
-    [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#too_many_arguments
-
-[1m[91merror[0m[1m: consider using `sort_by_key`[0m
-    [1m[94m--> [0mcrates/bleep-state/src/state_manager.rs:1602:5
+[1m[91merror[0m[1m: this `if` statement can be collapsed[0m
+    [1m[94m--> [0mcrates/bleep-consensus/src/pbft_engine.rs:1609:9
      [1m[94m|[0m
-[1m[94m1602[0m [1m[94m|[0m     snapshots.sort_by(|left, right| right.0.cmp(&left.0));
-     [1m[94m|[0m     [1m[91m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+[1m[94m1609[0m [1m[94m|[0m [1m[91m/[0m         if expired {
+[1m[94m1610[0m [1m[94m|[0m [1m[91m|[0m             if !self.prepare_locks.lock().contains_key(&height) {
+[1m[94m1611[0m [1m[94m|[0m [1m[91m|[0m                 self.abandon_proposal(height)?;
+[1m[94m1612[0m [1m[94m|[0m [1m[91m|[0m             }
+[1m[94m1613[0m [1m[94m|[0m [1m[91m|[0m         }
+     [1m[94m|[0m [1m[91m|_________^[0m
      [1m[94m|[0m
-     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#unnecessary_sort_by
-     [1m[94m= [0m[1mnote[0m: `-D clippy::unnecessary-sort-by` implied by `-D warnings`
-     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::unnecessary_sort_by)]`
-[1m[96mhelp[0m: try
+     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#collapsible_if
+     [1m[94m= [0m[1mnote[0m: `-D clippy::collapsible-if` implied by `-D warnings`
+     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::collapsible_if)]`
+[1m[96mhelp[0m: collapse nested if block
      [1m[94m|[0m
-[1m[94m1602[0m [91m- [0m    snapshots.[91msort_by(|left, right| right.0.cmp(&left.0))[0m;
-[1m[94m1602[0m [92m+ [0m    snapshots.[92msort_by_key(|left| std::cmp::Reverse(left.0))[0m;
+[1m[94m1609[0m [92m~ [0m        if expired
+[1m[94m1610[0m [92m~ [0m            [92m&&[0m !self.prepare_locks.lock().contains_key(&height) {
+[1m[94m1611[0m [1m[94m|[0m                 self.abandon_proposal(height)?;
+[1m[94m1612[0m [92m~ [0m            }
      [1m[94m|[0m
 
-[1m[91merror[0m: could not compile `bleep-state` (lib) due to 6 previous errors
+[1m[91merror[0m[1m: enclosing `Ok` and `?` operator are unneeded[0m
+    [1m[94m--> [0mcrates/bleep-consensus/src/pbft_engine.rs:1979:9
+     [1m[94m|[0m
+[1m[94m1979[0m [1m[94m|[0m [1m[91m/[0m         Ok(Self::from_validator_keys(
+[1m[94m1980[0m [1m[94m|[0m [1m[91m|[0m             known_validators,
+[1m[94m1981[0m [1m[94m|[0m [1m[91m|[0m             HashMap::new(),
+[1m[94m1982[0m [1m[94m|[0m [1m[91m|[0m             validator_stakes,
+[1m[94m1983[0m [1m[94m|[0m [1m[91m|[0m         )?)
+     [1m[94m|[0m [1m[91m|___________^[0m
+     [1m[94m|[0m
+     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#needless_question_mark
+     [1m[94m= [0m[1mnote[0m: `-D clippy::needless-question-mark` implied by `-D warnings`
+     [1m[94m= [0m[1mhelp[0m: to override `-D warnings` add `#[allow(clippy::needless_question_mark)]`
+[1m[96mhelp[0m: remove the enclosing `Ok` and `?` operator
+     [1m[94m|[0m
+[1m[94m1979[0m [92m~ [0m        Self::from_validator_keys(
+[1m[94m1980[0m [1m[94m|[0m             known_validators,
+[1m[94m1981[0m [1m[94m|[0m             HashMap::new(),
+[1m[94m1982[0m [1m[94m|[0m             validator_stakes,
+[1m[94m1983[0m [92m~ [0m        )
+     [1m[94m|[0m
+
+[1m[91merror[0m[1m: enclosing `Ok` and `?` operator are unneeded[0m
+    [1m[94m--> [0mcrates/bleep-consensus/src/pbft_engine.rs:2038:9
+     [1m[94m|[0m
+[1m[94m2038[0m [1m[94m|[0m [1m[91m/[0m         Ok(Self::from_validator_keys(
+[1m[94m2039[0m [1m[94m|[0m [1m[91m|[0m             known_validators,
+[1m[94m2040[0m [1m[94m|[0m [1m[91m|[0m             public_keys,
+[1m[94m2041[0m [1m[94m|[0m [1m[91m|[0m             validator_stakes,
+[1m[94m2042[0m [1m[94m|[0m [1m[91m|[0m         )?)
+     [1m[94m|[0m [1m[91m|___________^[0m
+     [1m[94m|[0m
+     [1m[94m= [0m[1mhelp[0m: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#needless_question_mark
+[1m[96mhelp[0m: remove the enclosing `Ok` and `?` operator
+     [1m[94m|[0m
+[1m[94m2038[0m [92m~ [0m        Self::from_validator_keys(
+[1m[94m2039[0m [1m[94m|[0m             known_validators,
+[1m[94m2040[0m [1m[94m|[0m             public_keys,
+[1m[94m2041[0m [1m[94m|[0m             validator_stakes,
+[1m[94m2042[0m [92m~ [0m        )
+     [1m[94m|[0m
+
+[1m[91merror[0m: could not compile `bleep-consensus` (lib) due to 4 previous errors
 [1m[33mwarning[0m: build failed, waiting for other jobs to finish...
 CLIPPY_EXIT=101
