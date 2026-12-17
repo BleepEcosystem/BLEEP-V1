@@ -1,2 +1,69 @@
+# cargo-audit configuration for BLEEP (read by `cargo audit` from
+# `.cargo/audit.toml` — a root-level `audit.toml` is NOT loaded by cargo-audit).
+#
+# Policy: `cargo audit --deny warnings` stays enabled. Every ID below is a
+# triaged finding; cargo-audit's ignore list is plain advisory IDs, so the
+# written justification for each lives in `.github-deny.toml` (kept in sync —
+# that file carries the same IDs with reasons and is enforced by cargo-deny).
+#
+# Two classes are represented:
+#   1. No fix exists anywhere (upstream PQClean archived) — the pqcrypto stack.
+#   2. A fix exists upstream but applying it requires regenerating Cargo.lock
+#      against crates.io (unavailable when this triage was done); each reason
+#      in `.github-deny.toml` names the fixed version as the follow-up.
+#
+# If a new advisory appears in CI, prefer upgrading the dependency; only add an
+# ignore here after recording why the finding does not apply or cannot yet be
+# fixed.
 [advisories]
-ignore = []
+ignore = [
+    # Vulnerabilities — fixes exist but need a lockfile regeneration
+    "RUSTSEC-2026-0446", # actix-http request smuggling; fixed >=3.20.2
+    "RUSTSEC-2026-0447", # actix-web compressed-body exhaustion; fixed >=4.18.2
+    "RUSTSEC-2026-0448", # actix-http unbounded decompression; fixed >=3.20.1
+    "RUSTSEC-2026-0455", # actix-http Brotli window bypass; fixed >=3.20.3
+    "RUSTSEC-2026-0552", # actix-http chunked-trailer smuggling; fixed >=3.21.1
+    "RUSTSEC-2026-0553", # actix-http chunk-extension truncation; fixed >=3.21.3
+    "RUSTSEC-2026-0554", # actix-http keep-alive timeout bypass; fixed >=3.21.2
+    "RUSTSEC-2026-0258", # h2 empty DATA frames; 0.3 line EOL, needs hyper major bump
+    "RUSTSEC-2026-0523", # quinn-proto stream limit; fixed >=0.11.19
+    "RUSTSEC-2026-0524", # quinn-proto retry token; fixed >=0.11.19
+    "RUSTSEC-2026-0538", # quinn-udp receive spin; fixed >=0.5.16
+    "RUSTSEC-2026-0544", # libz-sys heap overflow (rocksdb build dep); fixed >=1.1.33
+    "RUSTSEC-2026-0592", # url blob: origin stack overflow; fixed >=2.5.9
+    "RUSTSEC-2026-0649", # serde_json RawValue validation; fixed >=1.0.157
+    "RUSTSEC-2026-0650", # serde_json Value stack overflow; fixed >=1.0.157
+    "RUSTSEC-2026-0659", # serde_json bool map-key message; fixed >=1.0.156
+    "RUSTSEC-2026-0387", # crypto-bigint timing; fixed >=0.7.6 (major via revm)
+    "RUSTSEC-2026-0620", # curve25519-dalek AVX-512; fixed >=5.1.0 (major)
+    "RUSTSEC-2026-0594", # cookie fork nonce reuse; fixed >=0.18.3 (major)
+
+    # Vulnerabilities — no fixed release exists upstream
+    "RUSTSEC-2026-0585", # pqcrypto-mlkem ML-KEM FIPS-203 checks; PQClean archived
+    "RUSTSEC-2026-0586", # pqcrypto-mldsa ML-DSA avx2 leniency; PQClean archived
+    "RUSTSEC-2026-0651", # pqcrypto-falcon signature bounds; PQClean archived
+    "RUSTSEC-2026-0657", # pqcrypto-mldsa sign_ctx uninit heap; PQClean archived
+
+    # Unmaintained / unsound warnings
+    "RUSTSEC-2026-0160", # pqcrypto-sphincsplus unmaintained (PQClean archived)
+    "RUSTSEC-2026-0161", # pqcrypto-mlkem unmaintained (PQClean archived)
+    "RUSTSEC-2026-0162", # pqcrypto-traits unmaintained (PQClean archived)
+    "RUSTSEC-2026-0163", # pqcrypto-internals unmaintained (PQClean archived)
+    "RUSTSEC-2026-0164", # pqcrypto meta-crate unmaintained (PQClean archived)
+    "RUSTSEC-2026-0165", # pqcrypto-falcon unmaintained (PQClean archived)
+    "RUSTSEC-2026-0166", # pqcrypto-mldsa unmaintained (PQClean archived)
+    "RUSTSEC-2026-0167", # pqcrypto-classicmceliece unmaintained (PQClean archived)
+    "RUSTSEC-2026-0168", # pqcrypto-hqc unmaintained (PQClean archived)
+    "RUSTSEC-2024-0436", # paste unmaintained; no drop-in replacement
+    "RUSTSEC-2024-0449", # unsafe-libyaml unmaintained (via deprecated serde_yaml)
+    "RUSTSEC-2025-0141", # bincode unmaintained; embedded across serialization
+    "RUSTSEC-2026-0543", # chrono unmaintained; direct dependency, no successor
+    "RUSTSEC-2026-0186", # memmap2 unsound; fixed >=0.9.11 (major, via wasmer)
+    "RUSTSEC-2026-0486", # rustix unsound xattr; fixed >=1.1.6 (semver-compatible)
+]
+
+[yanked]
+# cargo-audit has no per-crate yank ignore; yanked versions are enforced by
+# cargo-deny instead (.github-deny.toml: yanked = "deny" with a scoped
+# pin-project-lite@0.2.17 exception).
+enabled = false

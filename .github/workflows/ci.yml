@@ -314,7 +314,19 @@ jobs:
     if: github.event_name == 'pull_request'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Check dependency graph support
+        id: dg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/dependency-graph/sbom" >/dev/null 2>&1; then
+            echo "supported=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "supported=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Dependency graph is disabled on this repository — dependency review skipped. Enable it under Settings -> Code security -> Dependency graph to enforce this check."
+          fi
       - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        if: steps.dg.outputs.supported == 'true'
 
   # ------------------------------------------------------------------ #
   #  8. CONSTITUTIONAL INVARIANT CHECK                                   #

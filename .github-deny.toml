@@ -1,9 +1,9 @@
 # cargo-deny configuration for BLEEP
 # https://embarkstudios.github.io/cargo-deny/
 #
-# Kept in sync with audit.toml: the [advisories].ignore list there and here
-# must contain the same triaged findings (cargo-audit and cargo-deny are run
-# as separate CI gates).
+# Kept in sync with .cargo/audit.toml: the advisory IDs in [advisories].ignore
+# there and here must match (cargo-audit and cargo-deny are separate CI gates;
+# this file additionally carries the written reason for each ignore).
 
 [graph]
 targets = [
@@ -72,7 +72,7 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 unmaintained = "transitive"
 yanked = "deny"
 
-# Triaged findings — must stay in sync with audit.toml.
+# Triaged findings — same advisory IDs as .cargo/audit.toml (with reasons).
 ignore = [
     # ── Vulnerabilities: fixes exist but need a lockfile regeneration ────────
     { id = "RUSTSEC-2026-0446", reason = "actix-http request smuggling; fixed in >=3.20.2. bleep-ai pins actix-web 4.15 (actix-http 3.13.6); semver-compatible upgrade tracked, needs crates.io access to rebuild Cargo.lock." },
