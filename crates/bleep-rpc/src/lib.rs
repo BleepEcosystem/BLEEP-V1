@@ -5317,7 +5317,9 @@ mod tests {
 
     // Tokio (not std) mutex: the guard is held across this module's `await`s
     // while serializing faucet env-var mutation between parallel tests.
-    static FAUCET_NETWORK_MODE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::new(());
+    // LazyLock because tokio's Mutex::new is not a const fn.
+    static FAUCET_NETWORK_MODE_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
+        std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
 
     #[tokio::test]
     async fn limited_json_body_accepts_bounded_and_rejects_oversized_payloads() {

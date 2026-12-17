@@ -418,9 +418,12 @@ fn write_private_key_file(path: &Path, contents: &[u8]) -> Result<(), Box<dyn Er
     Ok(())
 }
 
+/// (sphincs secret key, sphincs public key, kyber public key).
+type LoadedValidatorKeys = (Vec<u8>, Vec<u8>, KyberPublicKey);
+
 fn load_or_create_validator_keys(
     key_dir: &Path,
-) -> Result<(Vec<u8>, Vec<u8>, KyberPublicKey), Box<dyn Error>> {
+) -> Result<LoadedValidatorKeys, Box<dyn Error>> {
     std::fs::create_dir_all(key_dir)?;
     let public_path = key_dir.join("sphincs.public");
     let secret_path = key_dir.join("sphincs.secret");
@@ -684,9 +687,12 @@ fn registered_proposer_signing_key(
     Ok(registered_key)
 }
 
+/// (validator id → SPHINCS+ public key, validator id → stake).
+type CommitteeSnapshot = (Vec<(String, Vec<u8>)>, Vec<(String, u128)>);
+
 fn pbft_committee_snapshot(
     active_validators: &[&ValidatorIdentity],
-) -> Result<(Vec<(String, Vec<u8>)>, Vec<(String, u128)>), String> {
+) -> Result<CommitteeSnapshot, String> {
     let active_validators = active_validators
         .iter()
         .filter(|validator| validator.can_participate())
@@ -3439,16 +3445,14 @@ async fn run() -> Result<(), Box<dyn Error>> {
                         };
                         if !inbound_pbft_finality
                             .matches_committee_with_stakes(&committee_keys, &committee_stakes)
-                        {
-                            if inbound_pbft_finality
+                            && inbound_pbft_finality
                                 .sync_committee_with_stakes(
                                     committee_keys.clone(),
                                     committee_stakes.clone(),
                                 )
                                 .is_err()
-                            {
-                                continue;
-                            }
+                        {
+                            continue;
                         }
                         for record in response.records {
                             let block = record.block;
