@@ -167,7 +167,7 @@ impl RpcState {
                     .and_then(|value| value.parse().ok())
                     .unwrap_or_else(|| {
                         std::thread::available_parallelism()
-                            .map(|count| count.get().saturating_mul(2).min(8).max(1))
+                            .map(|count| count.get().saturating_mul(2).clamp(1, 8))
                             .unwrap_or(1)
                     }),
             )),
@@ -1165,7 +1165,7 @@ pub fn rpc_routes_with_state(
                 let transaction_bytes = bleep_core::transaction::transaction_size(&tx);
                 let projected_bytes = pending_bytes.saturating_add(transaction_bytes);
                 if pending >= max_entries || projected_bytes > max_bytes {
-                    return Ok::<_, warp::Rejection>(mempool_saturated_response(pending)?);
+                    return mempool_saturated_response(pending);
                 }
 
                 let sig_hash = bleep_sig_availability::hash_sig(&tx.signature);
@@ -1242,7 +1242,7 @@ pub fn rpc_routes_with_state(
                     if pending >= max_entries
                         || pending_bytes.saturating_add(transaction_bytes) > max_bytes
                     {
-                        return Ok(mempool_saturated_response(pending)?);
+                        return mempool_saturated_response(pending);
                     }
                     let body = serde_json::to_string(&serde_json::json!({
                         "tx_id": tx_id,
@@ -4995,7 +4995,7 @@ fn explorer_api_transaction(
                         .find(|(_, tx)| hex::encode(tx.tx_hash()) == hash)
                         .map(|(transaction_index, tx)| {
                             let transaction = explorer_transaction(tx, block.index);
-                            let response = if is_receipt {
+                            if is_receipt {
                                 // Blocks are preflighted as a whole before they
                                 // are accepted (see bleep-core `apply_block`):
                                 // a transaction only reaches a committed block
@@ -5014,8 +5014,7 @@ fn explorer_api_transaction(
                                 })
                             } else {
                                 transaction
-                            };
-                            response
+                            }
                         })
                 });
                 match found {
@@ -5136,14 +5135,11 @@ fn metrics_prometheus(
             let disk_total_bytes = st
                 .disk_total_bytes
                 .load(std::sync::atomic::Ordering::Relaxed);
-            let disk_usage_percent = if disk_total_bytes == 0 {
-                0
-            } else {
-                disk_total_bytes
-                    .saturating_sub(disk_free_bytes.min(disk_total_bytes))
-                    .saturating_mul(100)
-                    / disk_total_bytes
-            };
+            let disk_usage_percent = disk_total_bytes
+                .saturating_sub(disk_free_bytes.min(disk_total_bytes))
+                .saturating_mul(100)
+                .checked_div(disk_total_bytes)
+                .unwrap_or(0);
             let pool_pending_count = match st.transaction_pool.as_ref() {
                 Some(pool) => pool.pool_size().await,
                 None => 0,
@@ -5319,7 +5315,9 @@ mod tests {
         }
     }
 
-    static FAUCET_NETWORK_MODE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // Tokio (not std) mutex: the guard is held across this module's `await`s
+    // while serializing faucet env-var mutation between parallel tests.
+    static FAUCET_NETWORK_MODE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::new(());
 
     #[tokio::test]
     async fn limited_json_body_accepts_bounded_and_rejects_oversized_payloads() {
@@ -6069,7 +6067,7 @@ mod tests {
 
     #[tokio::test]
     async fn faucet_refuses_uncommitted_credit_when_consensus_is_active() {
-        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().unwrap();
+        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().await;
         let address = "BLEEP1faucetaddress".to_string();
 
         let state_mgr = Arc::new(Mutex::new(StateManager::new()));
@@ -6120,7 +6118,7 @@ mod tests {
 
     #[tokio::test]
     async fn faucet_ip_spoofing_blocked() {
-        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().unwrap();
+        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().await;
         let previous_network_mode = std::env::var_os("BLEEP_NETWORK_MODE");
         let previous_faucet_enabled = std::env::var_os("BLEEP_FAUCET_ENABLED");
         std::env::set_var("BLEEP_NETWORK_MODE", "test");
@@ -6182,7 +6180,7 @@ mod tests {
 
     #[tokio::test]
     async fn faucet_is_available_on_testnet_with_explicit_opt_in() {
-        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().unwrap();
+        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().await;
         let previous_network_mode = std::env::var_os("BLEEP_NETWORK_MODE");
         let previous_faucet_enabled = std::env::var_os("BLEEP_FAUCET_ENABLED");
         std::env::set_var("BLEEP_NETWORK_MODE", "testnet");

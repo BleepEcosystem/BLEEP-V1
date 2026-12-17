@@ -1333,41 +1333,6 @@ async fn get_account_state(rpc: &str, address: &str) -> Result<(String, u64, Str
     Ok((resp.balance, resp.nonce, resp.state_root))
 }
 
-#[cfg(test)]
-mod tx_response_tests {
-    use super::parse_tx_response;
-
-    #[test]
-    fn accepts_only_accepted_transaction_responses() {
-        let response = r#"{"tx_id":"tx-123","status":"accepted"}"#;
-        assert_eq!(
-            parse_tx_response(reqwest::StatusCode::OK, response).unwrap(),
-            "tx-123"
-        );
-    }
-
-    #[test]
-    fn reports_rpc_rejections_as_errors() {
-        let response = r#"{"tx_id":"rejected","status":"validation_failed"}"#;
-        let error = parse_tx_response(reqwest::StatusCode::OK, response)
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("validation_failed"));
-    }
-
-    #[test]
-    fn reports_http_failures_as_errors() {
-        let error = parse_tx_response(
-            reqwest::StatusCode::UNAUTHORIZED,
-            r#"{"error":"invalid session"}"#,
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(error.contains("HTTP 401"));
-        assert!(error.contains("invalid session"));
-    }
-}
-
 // ── Local state query (no running node required) ───────────────────────────
 
 fn query_balance_local(state_dir: &str, address: &str) -> u128 {
@@ -1553,4 +1518,39 @@ async fn post_slashing_evidence(rpc: &str, evidence_json: &str) -> Result<String
         .text()
         .await?;
     Ok(resp)
+}
+
+#[cfg(test)]
+mod tx_response_tests {
+    use super::parse_tx_response;
+
+    #[test]
+    fn accepts_only_accepted_transaction_responses() {
+        let response = r#"{"tx_id":"tx-123","status":"accepted"}"#;
+        assert_eq!(
+            parse_tx_response(reqwest::StatusCode::OK, response).unwrap(),
+            "tx-123"
+        );
+    }
+
+    #[test]
+    fn reports_rpc_rejections_as_errors() {
+        let response = r#"{"tx_id":"rejected","status":"validation_failed"}"#;
+        let error = parse_tx_response(reqwest::StatusCode::OK, response)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("validation_failed"));
+    }
+
+    #[test]
+    fn reports_http_failures_as_errors() {
+        let error = parse_tx_response(
+            reqwest::StatusCode::UNAUTHORIZED,
+            r#"{"error":"invalid session"}"#,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("HTTP 401"));
+        assert!(error.contains("invalid session"));
+    }
 }
