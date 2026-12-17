@@ -160,13 +160,13 @@ fn main() {
             }
             "exit" | "quit" => break,
             "snapshot" => {
-                if parts.is_empty() || parts.len() % 2 != 0 {
+                if parts.is_empty() || !parts.len().is_multiple_of(2) {
                     println!("usage: snapshot <address> <stake> [<address> <stake> ...]");
                     continue;
                 }
                 let mut stakes = HashMap::new();
                 let mut valid = true;
-                for pair in parts.chunks_exact(2) {
+                for pair in parts.as_chunks::<2>().0 {
                     let stake = match pair[1].parse::<u128>() {
                         Ok(stake) => stake,
                         Err(_) => {

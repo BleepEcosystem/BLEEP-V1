@@ -1749,69 +1749,75 @@ mod real_transaction_benchmark {
         assert_eq!(finalized.tx_count, 2);
         assert_eq!(tx_pool.pool_size().await, 0);
 
-        let chain = blockchain.read().expect("read canonical chain");
-        let block = chain.latest_block().expect("committed block");
-        assert!(block.verify_zkp_with_blocks_per_epoch(BLOCKS_PER_EPOCH));
-        assert!(!block.verify_zkp_with_blocks_per_epoch(BLOCKS_PER_EPOCH + 1));
-        let mut tampered_proof_block = block.clone();
-        let last_proof_byte = tampered_proof_block
-            .zk_proof
-            .last_mut()
-            .expect("generated block has a STARK proof");
-        *last_proof_byte ^= 1;
-        assert!(
-            !tampered_proof_block.verify_zkp(),
-            "a byte-flipped valid STARK proof must be rejected"
-        );
-        let mut invalid_tx_signature_block = block.clone();
-        let last_tx_signature_byte = invalid_tx_signature_block.transactions[0]
-            .signature
-            .last_mut()
-            .expect("generated transaction has a signature");
-        *last_tx_signature_byte ^= 1;
-        assert!(
-            invalid_tx_signature_block.verify_zkp_with_blocks_per_epoch(BLOCKS_PER_EPOCH),
-            "the STARK remains valid when conventional transaction-signature data is tampered"
-        );
-        assert!(
-            !bleep_core::block_validation::BlockValidator::validate_full_block_for_network(
-                &Block::genesis_for_chain(chain_id),
-                &invalid_tx_signature_block,
-                &validator_pk,
-                BLOCKS_PER_EPOCH,
-            ),
-            "conventional transaction authentication must reject a block with a valid STARK"
-        );
-        assert_eq!(block.transactions.len(), 2);
-        assert_eq!(
-            hex::encode(block.transactions[0].tx_hash()),
-            transaction.get_hash()
-        );
-        assert!(block.transactions[0].verify_signature());
-        assert_eq!(
-            block.shard_state_root,
-            hex::encode(state.lock().state_root())
-        );
-        assert_eq!(
-            block.shard_state_root,
-            hex::encode(sequential_reference.state_root()),
-            "parallel VM batches must preserve sequential state-root semantics"
-        );
-        drop(chain);
+        {
+            let chain = blockchain.read().expect("read canonical chain");
+            let block = chain.latest_block().expect("committed block");
+            assert!(block.verify_zkp_with_blocks_per_epoch(BLOCKS_PER_EPOCH));
+            assert!(!block.verify_zkp_with_blocks_per_epoch(BLOCKS_PER_EPOCH + 1));
+            let mut tampered_proof_block = block.clone();
+            let last_proof_byte = tampered_proof_block
+                .zk_proof
+                .last_mut()
+                .expect("generated block has a STARK proof");
+            *last_proof_byte ^= 1;
+            assert!(
+                !tampered_proof_block.verify_zkp(),
+                "a byte-flipped valid STARK proof must be rejected"
+            );
+            let mut invalid_tx_signature_block = block.clone();
+            let last_tx_signature_byte = invalid_tx_signature_block.transactions[0]
+                .signature
+                .last_mut()
+                .expect("generated transaction has a signature");
+            *last_tx_signature_byte ^= 1;
+            assert!(
+                invalid_tx_signature_block.verify_zkp_with_blocks_per_epoch(BLOCKS_PER_EPOCH),
+                "the STARK remains valid when conventional transaction-signature data is tampered"
+            );
+            assert!(
+                !bleep_core::block_validation::BlockValidator::validate_full_block_for_network(
+                    &Block::genesis_for_chain(chain_id),
+                    &invalid_tx_signature_block,
+                    &validator_pk,
+                    BLOCKS_PER_EPOCH,
+                ),
+                "conventional transaction authentication must reject a block with a valid STARK"
+            );
+            assert_eq!(block.transactions.len(), 2);
+            assert_eq!(
+                hex::encode(block.transactions[0].tx_hash()),
+                transaction.get_hash()
+            );
+            assert!(block.transactions[0].verify_signature());
+            assert_eq!(
+                block.shard_state_root,
+                hex::encode(state.lock().state_root())
+            );
+            assert_eq!(
+                block.shard_state_root,
+                hex::encode(sequential_reference.state_root()),
+                "parallel VM batches must preserve sequential state-root semantics"
+            );
+            drop(chain);
+        }
 
-        let state = state.lock();
-        assert_eq!(state.block_height(), 1);
-        assert_eq!(state.get_nonce(&sender), 1);
-        assert_eq!(state.get_balance(&sender), 899);
-        assert_eq!(state.get_balance(receiver), u128::from(amount));
-        assert_eq!(state.get_nonce(&sender2), 1);
-        assert_eq!(state.get_balance(&sender2), 899);
-        assert_eq!(state.get_balance(receiver2), u128::from(amount));
-        assert_eq!(
-            state.get_balance("bleep:treasury:transaction-fees"),
-            2 * u128::from(fee)
-        );
-        drop(state);
+
+        {
+            let state = state.lock();
+            assert_eq!(state.block_height(), 1);
+            assert_eq!(state.get_nonce(&sender), 1);
+            assert_eq!(state.get_balance(&sender), 899);
+            assert_eq!(state.get_balance(receiver), u128::from(amount));
+            assert_eq!(state.get_nonce(&sender2), 1);
+            assert_eq!(state.get_balance(&sender2), 899);
+            assert_eq!(state.get_balance(receiver2), u128::from(amount));
+            assert_eq!(
+                state.get_balance("bleep:treasury:transaction-fees"),
+                2 * u128::from(fee)
+            );
+            drop(state);
+        }
+
         assert!(
             !tx_pool.add_transaction(transaction).await,
             "a finalized nonce cannot be replayed"

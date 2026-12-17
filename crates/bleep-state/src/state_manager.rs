@@ -1871,7 +1871,7 @@ mod tests {
         assert_eq!(reopened.block_height(), 1);
         assert_eq!(reopened.get_balance("alice"), 123);
         let blocks: Vec<String> = reopened
-            .load_canonical_blocks(chain_id, &genesis_hash, |block| format!("{block}-hash"))
+            .load_canonical_blocks(chain_id, genesis_hash, |block| format!("{block}-hash"))
             .expect("load canonical history");
         assert_eq!(blocks.len(), 1);
         assert_eq!(blocks[0], block);
