@@ -5,6 +5,8 @@ name: BLEEP Devnet Build
 # fetched back over plain git from environments without crates.io/rustup egress.
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
 
 env:
   CARGO_TERM_COLOR: always
