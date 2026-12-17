@@ -65,7 +65,7 @@ impl PostQuantumProof {
 
     /// Deserialize from bytes
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
-        bincode::serde::decode_from_slice::<Self, _>(bytes, bincode::config::standard())
+        bincode::serde::decode_from_slice::<Self, _>(bytes, bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>())
             .map(|(v, _)| v)
             .map_err(|e| format!("Deserialization failed: {e}"))
     }

@@ -256,7 +256,7 @@ impl MessageProtocol {
 
     async fn decode_wire(stream: &mut TcpStream) -> P2PResult<WireFrame> {
         let payload = Self::read_frame_payload(stream).await?;
-        bincode::serde::decode_from_slice::<WireFrame, _>(&payload, bincode::config::standard())
+        bincode::serde::decode_from_slice::<WireFrame, _>(&payload, bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>())
             .map(|(v, _)| v)
             .map_err(|e| P2PError::Serialization(e.to_string()))
     }
@@ -468,7 +468,7 @@ impl MessageProtocol {
     /// Decode a length-prefixed frame from a TCP stream.
     pub async fn decode_frame(stream: &mut TcpStream) -> P2PResult<SecureMessage> {
         let payload = Self::read_frame_payload(stream).await?;
-        bincode::serde::decode_from_slice::<SecureMessage, _>(&payload, bincode::config::standard())
+        bincode::serde::decode_from_slice::<SecureMessage, _>(&payload, bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>())
             .map(|(v, _)| v)
             .map_err(|e| P2PError::Serialization(e.to_string()))
     }
@@ -681,11 +681,14 @@ mod tests {
     use crate::peer_manager::{PeerManager, PeerManagerConfig};
     use crate::quantum_crypto::{KyberKeypair, SphincsKeypair};
 
-    fn make_proto() -> (
+    /// (message protocol, outbound-message receiver, peer manager) harness.
+    type ProtoHarness = (
         Arc<MessageProtocol>,
         mpsc::Receiver<(NodeId, SecureMessage, Vec<u8>)>,
         Arc<PeerManager>,
-    ) {
+    );
+
+    fn make_proto() -> ProtoHarness {
         let identity = SphincsKeypair::generate();
         let kyber = KyberKeypair::generate();
         let local_id = NodeId::from_bytes(&identity.public_key_bytes());

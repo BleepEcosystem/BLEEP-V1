@@ -3180,7 +3180,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                                 bleep_core::transaction::ZKTransaction,
                                 _,
                             >(
-                                &msg.payload, bincode::config::standard()
+                                &msg.payload, bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>()
                             ) {
                                 Ok((transaction, consumed)) if consumed == msg.payload.len() => {
                                     transaction
@@ -3400,7 +3400,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                         let response: BlockSyncRangeResponse =
                             match bincode::serde::decode_from_slice(
                                 &msg.payload,
-                                bincode::config::standard(),
+                                bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
                             ) {
                                 Ok((response, consumed)) if consumed == msg.payload.len() => {
                                     response
@@ -3501,7 +3501,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                             _,
                         >(
                             &msg.payload,
-                            bincode::config::standard(),
+                            bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
                         ) {
                             Ok((response, consumed)) if consumed == msg.payload.len() => response,
                             Ok(_) => {
@@ -3655,7 +3655,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                             match bincode::serde::decode_from_slice::<
                                 bleep_consensus::PbftMessage,
                                 _,
-                            >(&msg.payload, bincode::config::standard())
+                            >(&msg.payload, bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>())
                             .map(|(message, _)| message)
                             {
                                 Ok(message) => message,
@@ -3849,7 +3849,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                     let block: bleep_core::block::Block =
                         match bincode::serde::decode_from_slice::<bleep_core::block::Block, _>(
                             &msg.payload,
-                            bincode::config::standard(),
+                            bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
                         ) {
                             Ok((block, consumed)) if consumed == msg.payload.len() => block,
                             Ok(_) => {

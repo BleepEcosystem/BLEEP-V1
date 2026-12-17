@@ -448,7 +448,7 @@ impl BleepConnectOrchestrator {
 
         let intent: InstantIntent = bincode::serde::decode_from_slice::<InstantIntent, _>(
             tx_bytes,
-            bincode::config::standard(),
+            bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
         )
         .map(|(v, _)| v)
         .map_err(|e| BleepConnectError::SerializationError(e.to_string()))?;

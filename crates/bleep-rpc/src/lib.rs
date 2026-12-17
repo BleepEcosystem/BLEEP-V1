@@ -1285,7 +1285,7 @@ pub fn rpc_routes_with_state(
                 let (tx, consumed) = match bincode::serde::decode_from_slice::<
                     bleep_core::transaction::ZKTransaction,
                     _,
-                >(&body, bincode::config::standard())
+                >(&body, bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>())
                 {
                     Ok(decoded) => decoded,
                     Err(error) => {
