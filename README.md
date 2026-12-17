@@ -75,7 +75,7 @@ source "$HOME/.cargo/env"
 ### Run a Node
 
 ```bash
-git clone https://github.com/BleepEcosystem/BLEEP-v1.git
+git clone https://github.com/darulfikr62-droid/BLEEP-v1.git
 cd BLEEP-v1
 
 # Generate a high-entropy JWT signing secret (32 random bytes, Base64-encoded).
