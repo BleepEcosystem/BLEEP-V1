@@ -2,6 +2,7 @@
 name    = "bleep-state"
 version = "1.0.0"
 edition = "2021"
+license = "MIT OR Apache-2.0"
 
 [dependencies]
 log          = "0.4.21"
