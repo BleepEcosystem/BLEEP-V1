@@ -1,0 +1,329 @@
+[0m[0m[1m[32m    Fetching[0m advisory database from `https://github.com/RustSec/advisory-db.git`
+[0m[0m[1m[32m      Loaded[0m 1659 security advisories (from /home/runner/.cargo/advisory-db)
+[0m[0m[1m[32m    Updating[0m crates.io index
+[0m[0m[1m[32m    Scanning[0m Cargo.lock for vulnerabilities (871 crate dependencies)
+[0m[0m[1m[31mCrate:    [0m actix-http
+[0m[0m[1m[31mVersion:  [0m 3.13.6
+[0m[0m[1m[31mTitle:    [0m Bare LF in chunked trailers can consume pipelined requests or stall body decoding
+[0m[0m[1m[31mDate:     [0m 2026-11-16
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0552
+[0m[0m[1m[31mURL:      [0m https://github.com/actix/actix-web/releases/tag/actix-http-v3.21.1
+[0m[0m[1m[31mSeverity: [0m 6.3 (medium)
+[0m[0m[1m[31mSolution: [0m Upgrade to >=3.21.1
+
+[0m[0m[1m[31mCrate:    [0m actix-http
+[0m[0m[1m[31mVersion:  [0m 3.13.6
+[0m[0m[1m[31mTitle:    [0m Unbounded decompression can exhaust memory and CPU resources
+[0m[0m[1m[31mDate:     [0m 2026-11-06
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0448
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0448
+[0m[0m[1m[31mSolution: [0m Upgrade to >=3.20.1
+
+[0m[0m[1m[31mCrate:    [0m actix-http
+[0m[0m[1m[31mVersion:  [0m 3.13.6
+[0m[0m[1m[31mTitle:    [0m Large-window Brotli bodies bypass decompression memory limits
+[0m[0m[1m[31mDate:     [0m 2026-11-06
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0455
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0455
+[0m[0m[1m[31mSolution: [0m Upgrade to >=3.20.3
+
+[0m[0m[1m[31mCrate:    [0m actix-http
+[0m[0m[1m[31mVersion:  [0m 3.13.6
+[0m[0m[1m[31mTitle:    [0m Malformed quoted chunk extensions can end HTTP/1.1 request bodies early
+[0m[0m[1m[31mDate:     [0m 2026-11-16
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0553
+[0m[0m[1m[31mURL:      [0m https://github.com/actix/actix-web/releases/tag/actix-http-v3.21.3
+[0m[0m[1m[31mSeverity: [0m 6.3 (medium)
+[0m[0m[1m[31mSolution: [0m Upgrade to >=3.21.3
+
+[0m[0m[1m[31mCrate:    [0m actix-http
+[0m[0m[1m[31mVersion:  [0m 3.13.6
+[0m[0m[1m[31mTitle:    [0m Partial requests on keep-alive connections can bypass the request header timeout
+[0m[0m[1m[31mDate:     [0m 2026-11-16
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0554
+[0m[0m[1m[31mURL:      [0m https://github.com/actix/actix-web/releases/tag/actix-http-v3.21.2
+[0m[0m[1m[31mSeverity: [0m 6.9 (medium)
+[0m[0m[1m[31mSolution: [0m Upgrade to >=3.21.2
+
+[0m[0m[1m[31mCrate:    [0m actix-http
+[0m[0m[1m[31mVersion:  [0m 3.13.6
+[0m[0m[1m[31mTitle:    [0m Request smuggling through malformed chunked request trailers
+[0m[0m[1m[31mDate:     [0m 2026-11-06
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0446
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0446
+[0m[0m[1m[31mSolution: [0m Upgrade to >=3.20.2
+
+[0m[0m[1m[31mCrate:    [0m actix-web
+[0m[0m[1m[31mVersion:  [0m 4.15.0
+[0m[0m[1m[31mTitle:    [0m Compressed request bodies can exhaust memory before extractor limits apply
+[0m[0m[1m[31mDate:     [0m 2026-11-06
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0447
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0447
+[0m[0m[1m[31mSolution: [0m Upgrade to >=4.18.2
+
+[0m[0m[1m[31mCrate:    [0m cookie
+[0m[0m[1m[31mVersion:  [0m 0.16.2
+[0m[0m[1m[31mTitle:    [0m Private cookie nonces can repeat in processes that fork
+[0m[0m[1m[31mDate:     [0m 2026-11-23
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0594
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0594
+[0m[0m[1m[31mSeverity: [0m 6.5 (medium)
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.18.3
+
+[0m[0m[1m[31mCrate:    [0m crypto-bigint
+[0m[0m[1m[31mVersion:  [0m 0.5.5
+[0m[0m[1m[31mTitle:    [0m Multiple timing variability issues in operations intended to be constant-time
+[0m[0m[1m[31mDate:     [0m 2026-10-23
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0387
+[0m[0m[1m[31mURL:      [0m https://github.com/RustCrypto/crypto-bigint/pull/1365
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.7.6
+
+[0m[0m[1m[31mCrate:    [0m curve25519-dalek
+[0m[0m[1m[31mVersion:  [0m 4.1.3
+[0m[0m[1m[31mTitle:    [0m Scalar Multiplication Arithmetic Bug in AVX-512 Backend
+[0m[0m[1m[31mDate:     [0m 2026-11-29
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0620
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0620
+[0m[0m[1m[31mSolution: [0m Upgrade to >=5.1.0
+
+[0m[0m[1m[31mCrate:    [0m h2
+[0m[0m[1m[31mVersion:  [0m 0.3.27
+[0m[0m[1m[31mTitle:    [0m h2 unbounded empty DATA frames
+[0m[0m[1m[31mDate:     [0m 2026-08-17
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0258
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0258
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.4.16
+
+[0m[0m[1m[31mCrate:    [0m libz-sys
+[0m[0m[1m[31mVersion:  [0m 1.1.31
+[0m[0m[1m[31mTitle:    [0m libz-sys: heap buffer overflow
+[0m[0m[1m[31mDate:     [0m 2026-11-11
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0544
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0544
+[0m[0m[1m[31mSolution: [0m Upgrade to >=1.1.33
+
+[0m[0m[1m[31mCrate:    [0m pqcrypto-falcon
+[0m[0m[1m[31mVersion:  [0m 0.4.1
+[0m[0m[1m[31mTitle:    [0m Deserialised `DetachedSignature` length is unchecked, out-of-bounds read in the Falcon verifier
+[0m[0m[1m[31mDate:     [0m 2026-12-06
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0651
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0651
+[0m[0m[1m[31mSeverity: [0m 5.3 (medium)
+[0m[0m[1m[31mSolution: [0m No fixed upgrade is available!
+
+[0m[0m[1m[31mCrate:    [0m pqcrypto-mldsa
+[0m[0m[1m[31mVersion:  [0m 0.1.2
+[0m[0m[1m[31mTitle:    [0m `sign_ctx` returns uninitialised heap memory for a context longer than 255 bytes
+[0m[0m[1m[31mDate:     [0m 2026-12-06
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0657
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0657
+[0m[0m[1m[31mSeverity: [0m 5.9 (medium)
+[0m[0m[1m[31mSolution: [0m No fixed upgrade is available!
+
+[0m[0m[1m[31mCrate:    [0m pqcrypto-mldsa
+[0m[0m[1m[31mVersion:  [0m 0.1.2
+[0m[0m[1m[31mTitle:    [0m ML-DSA verification accepts non-conforming signatures with the `avx2` feature
+[0m[0m[1m[31mDate:     [0m 2026-11-20
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0586
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0586
+[0m[0m[1m[31mSolution: [0m No fixed upgrade is available!
+
+[0m[0m[1m[31mCrate:    [0m pqcrypto-mlkem
+[0m[0m[1m[31mVersion:  [0m 0.1.1
+[0m[0m[1m[31mTitle:    [0m ML-KEM does not perform the FIPS 203 input checks
+[0m[0m[1m[31mDate:     [0m 2026-11-20
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0585
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0585
+[0m[0m[1m[31mSolution: [0m No fixed upgrade is available!
+
+[0m[0m[1m[31mCrate:    [0m quinn-proto
+[0m[0m[1m[31mVersion:  [0m 0.11.18
+[0m[0m[1m[31mTitle:    [0m MAX_STREAM_DATA frame can open streams beyond the stream limit
+[0m[0m[1m[31mDate:     [0m 2026-09-30
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0523
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0523
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.11.19
+
+[0m[0m[1m[31mCrate:    [0m quinn-proto
+[0m[0m[1m[31mVersion:  [0m 0.11.18
+[0m[0m[1m[31mTitle:    [0m Long Retry token can panic or exhaust memory in a QUIC client
+[0m[0m[1m[31mDate:     [0m 2026-09-30
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0524
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0524
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.11.19
+
+[0m[0m[1m[31mCrate:    [0m quinn-udp
+[0m[0m[1m[31mVersion:  [0m 0.5.14
+[0m[0m[1m[31mTitle:    [0m Receive loop can spin after a truncated datagram
+[0m[0m[1m[31mDate:     [0m 2026-09-30
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0538
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0538
+[0m[0m[1m[31mSolution: [0m Upgrade to >=0.5.16, <0.6.0 OR >=0.6.3
+
+[0m[0m[1m[31mCrate:    [0m serde_json
+[0m[0m[1m[31mVersion:  [0m 1.0.149
+[0m[0m[1m[31mTitle:    [0m Parsing Value from untrusted input can overflow stack
+[0m[0m[1m[31mDate:     [0m 2026-12-06
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0650
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0650
+[0m[0m[1m[31mSolution: [0m Upgrade to >=1.0.157
+
+[0m[0m[1m[31mCrate:    [0m serde_json
+[0m[0m[1m[31mVersion:  [0m 1.0.149
+[0m[0m[1m[31mTitle:    [0m Deserializing RawValue from Map skips JSON validation
+[0m[0m[1m[31mDate:     [0m 2026-12-06
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0649
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0649
+[0m[0m[1m[31mSolution: [0m Upgrade to >=1.0.157
+
+[0m[0m[1m[31mCrate:    [0m serde_json
+[0m[0m[1m[31mVersion:  [0m 1.0.149
+[0m[0m[1m[31mTitle:    [0m Deserialization of `bool` in a map key can produce non-UTF-8 error message
+[0m[0m[1m[31mDate:     [0m 2026-12-06
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0659
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0659
+[0m[0m[1m[31mSolution: [0m Upgrade to >=1.0.156
+
+[0m[0m[1m[31mCrate:    [0m url
+[0m[0m[1m[31mVersion:  [0m 2.5.8
+[0m[0m[1m[31mTitle:    [0m Stack overflow in `Url::origin()` on nested `blob:` URLs
+[0m[0m[1m[31mDate:     [0m 2026-11-20
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0592
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0592
+[0m[0m[1m[31mSolution: [0m Upgrade to >=2.5.9
+
+[0m[0m[1m[31mCrate:    [0m bincode
+[0m[0m[1m[31mVersion:  [0m 1.3.3
+[0m[0m[1m[31mWarning:  [0m unmaintained
+[0m[0m[1m[31mTitle:    [0m Bincode is unmaintained
+[0m[0m[1m[31mDate:     [0m 2025-12-16
+[0m[0m[1m[31mID:       [0m RUSTSEC-2025-0141
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2025-0141
+
+[0m[0m[1m[31mCrate:    [0m bincode
+[0m[0m[1m[31mVersion:  [0m 2.0.1
+[0m[0m[1m[31mWarning:  [0m unmaintained
+[0m[0m[1m[31mTitle:    [0m Bincode is unmaintained
+[0m[0m[1m[31mDate:     [0m 2025-12-16
+[0m[0m[1m[31mID:       [0m RUSTSEC-2025-0141
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2025-0141
+
+[0m[0m[1m[31mCrate:    [0m chrono
+[0m[0m[1m[31mVersion:  [0m 0.4.44
+[0m[0m[1m[31mWarning:  [0m unmaintained
+[0m[0m[1m[31mTitle:    [0m chrono is unmaintained
+[0m[0m[1m[31mDate:     [0m 2026-09-14
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0543
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0543
+
+[0m[0m[1m[31mCrate:    [0m paste
+[0m[0m[1m[31mVersion:  [0m 1.0.15
+[0m[0m[1m[31mWarning:  [0m unmaintained
+[0m[0m[1m[31mTitle:    [0m paste - no longer maintained
+[0m[0m[1m[31mDate:     [0m 2024-10-07
+[0m[0m[1m[31mID:       [0m RUSTSEC-2024-0436
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2024-0436
+
+[0m[0m[1m[31mCrate:    [0m pqcrypto
+[0m[0m[1m[31mVersion:  [0m 0.18.1
+[0m[0m[1m[31mWarning:  [0m unmaintained
+[0m[0m[1m[31mTitle:    [0m `pqcrypto` is unmaintained: upstream PQClean project being archived
+[0m[0m[1m[31mDate:     [0m 2026-06-04
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0164
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0164
+
+[0m[0m[1m[31mCrate:    [0m pqcrypto-classicmceliece
+[0m[0m[1m[31mVersion:  [0m 0.2.1
+[0m[0m[1m[31mWarning:  [0m unmaintained
+[0m[0m[1m[31mTitle:    [0m `pqcrypto-classicmceliece` is unmaintained: upstream PQClean project being archived
+[0m[0m[1m[31mDate:     [0m 2026-06-04
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0167
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0167
+
+[0m[0m[1m[31mCrate:    [0m pqcrypto-falcon
+[0m[0m[1m[31mVersion:  [0m 0.4.1
+[0m[0m[1m[31mWarning:  [0m unmaintained
+[0m[0m[1m[31mTitle:    [0m `pqcrypto-falcon` is unmaintained: upstream PQClean project being archived
+[0m[0m[1m[31mDate:     [0m 2026-06-04
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0165
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0165
+
+[0m[0m[1m[31mCrate:    [0m pqcrypto-hqc
+[0m[0m[1m[31mVersion:  [0m 0.2.2
+[0m[0m[1m[31mWarning:  [0m unmaintained
+[0m[0m[1m[31mTitle:    [0m `pqcrypto-hqc` is unmaintained: upstream PQClean project being archived
+[0m[0m[1m[31mDate:     [0m 2026-06-04
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0168
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0168
+
+[0m[0m[1m[31mCrate:    [0m pqcrypto-internals
+[0m[0m[1m[31mVersion:  [0m 0.2.11
+[0m[0m[1m[31mWarning:  [0m unmaintained
+[0m[0m[1m[31mTitle:    [0m `pqcrypto-internals` is unmaintained: upstream PQClean project being archived
+[0m[0m[1m[31mDate:     [0m 2026-06-04
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0163
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0163
+
+[0m[0m[1m[31mCrate:    [0m pqcrypto-mldsa
+[0m[0m[1m[31mVersion:  [0m 0.1.2
+[0m[0m[1m[31mWarning:  [0m unmaintained
+[0m[0m[1m[31mTitle:    [0m `pqcrypto-mldsa` is unmaintained: upstream PQClean project being archived
+[0m[0m[1m[31mDate:     [0m 2026-06-04
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0166
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0166
+
+[0m[0m[1m[31mCrate:    [0m pqcrypto-mlkem
+[0m[0m[1m[31mVersion:  [0m 0.1.1
+[0m[0m[1m[31mWarning:  [0m unmaintained
+[0m[0m[1m[31mTitle:    [0m `pqcrypto-mlkem` is unmaintained: upstream PQClean project being archived
+[0m[0m[1m[31mDate:     [0m 2026-06-04
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0161
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0161
+
+[0m[0m[1m[31mCrate:    [0m pqcrypto-sphincsplus
+[0m[0m[1m[31mVersion:  [0m 0.7.2
+[0m[0m[1m[31mWarning:  [0m unmaintained
+[0m[0m[1m[31mTitle:    [0m `pqcrypto-sphincsplus` is unmaintained: upstream PQClean project being archived
+[0m[0m[1m[31mDate:     [0m 2026-06-04
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0160
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0160
+
+[0m[0m[1m[31mCrate:    [0m pqcrypto-traits
+[0m[0m[1m[31mVersion:  [0m 0.3.5
+[0m[0m[1m[31mWarning:  [0m unmaintained
+[0m[0m[1m[31mTitle:    [0m `pqcrypto-traits` is unmaintained: upstream PQClean project being archived
+[0m[0m[1m[31mDate:     [0m 2026-06-04
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0162
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0162
+
+[0m[0m[1m[31mCrate:    [0m unsafe-libyaml
+[0m[0m[1m[31mVersion:  [0m 0.2.11
+[0m[0m[1m[31mWarning:  [0m unmaintained
+[0m[0m[1m[31mTitle:    [0m unsafe-libyaml is unmaintained
+[0m[0m[1m[31mDate:     [0m 2024-03-25
+[0m[0m[1m[31mID:       [0m RUSTSEC-2024-0449
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2024-0449
+
+[0m[0m[1m[31mCrate:    [0m memmap2
+[0m[0m[1m[31mVersion:  [0m 0.6.2
+[0m[0m[1m[31mWarning:  [0m unsound
+[0m[0m[1m[31mTitle:    [0m Unchecked pointer offset in crate `memmap2`
+[0m[0m[1m[31mDate:     [0m 2026-06-20
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0186
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0186
+
+[0m[0m[1m[31mCrate:    [0m rustix
+[0m[0m[1m[31mVersion:  [0m 1.1.4
+[0m[0m[1m[31mWarning:  [0m unsound
+[0m[0m[1m[31mTitle:    [0m xattr functions mark unwritten bytes as initialized when given a zero-length buffer
+[0m[0m[1m[31mDate:     [0m 2026-10-27
+[0m[0m[1m[31mID:       [0m RUSTSEC-2026-0486
+[0m[0m[1m[31mURL:      [0m https://rustsec.org/advisories/RUSTSEC-2026-0486
+
+[0m[0m[1m[31mCrate:    [0m pin-project-lite
+[0m[0m[1m[31mVersion:  [0m 0.2.17
+[0m[0m[1m[31mWarning:  [0m yanked
+
+[0m[0m[1m[31merror:[0m 23 vulnerabilities found!
+[0m[0m[1m[31merror:[0m 17 denied warnings found!
+AUDIT_EXIT=1
