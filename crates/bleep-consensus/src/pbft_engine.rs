@@ -341,6 +341,9 @@ struct PendingPbftVotes {
     votes: Vec<PendingPbftVote>,
 }
 
+/// Per-`(height, view)` map of validator -> view-change vote.
+type ViewChangeVotes = Arc<Mutex<HashMap<(u64, u64), HashMap<String, PbftViewChangeVote>>>>;
+
 /// Live transport and quorum state for the running node.
 ///
 /// Proposal blocks are only candidates. The producer may commit one after this
@@ -359,7 +362,7 @@ pub struct LivePbftFinality {
     local_prepare_sent: Arc<Mutex<HashSet<u64>>>,
     local_commit_sent: Arc<Mutex<HashSet<u64>>>,
     pending_votes: Arc<Mutex<HashMap<(u64, String), PendingPbftVotes>>>,
-    view_change_votes: Arc<Mutex<HashMap<(u64, u64), HashMap<String, PbftViewChangeVote>>>>,
+    view_change_votes: ViewChangeVotes,
     view_change_prepared_proposals: Arc<Mutex<HashMap<(u64, u64), Block>>>,
     finalized: Notify,
 }
@@ -1606,10 +1609,8 @@ impl LivePbftFinality {
             .proposal_started_at
             .get(&height)
             .is_some_and(|started_at| started_at.elapsed() >= PBFT_VIEW_TIMEOUT);
-        if expired {
-            if !self.prepare_locks.lock().contains_key(&height) {
-                self.abandon_proposal(height)?;
-            }
+        if expired && !self.prepare_locks.lock().contains_key(&height) {
+            self.abandon_proposal(height)?;
         }
         Ok(())
     }
@@ -1976,11 +1977,7 @@ impl PbftConsensusEngine {
             });
         }
         let validator_stakes = known_validators.iter().map(|id| (id.clone(), 1)).collect();
-        Ok(Self::from_validator_keys(
-            known_validators,
-            HashMap::new(),
-            validator_stakes,
-        )?)
+        Self::from_validator_keys(known_validators, HashMap::new(), validator_stakes)
     }
 
     /// Create a PBFT engine with SPHINCS+ public keys for every voting validator.
@@ -2035,11 +2032,7 @@ impl PbftConsensusEngine {
             });
         }
         let validator_stakes = Self::validated_stakes(&known_validators, validator_stakes)?;
-        Ok(Self::from_validator_keys(
-            known_validators,
-            public_keys,
-            validator_stakes,
-        )?)
+        Self::from_validator_keys(known_validators, public_keys, validator_stakes)
     }
 
     fn from_validator_keys(
