@@ -32,7 +32,7 @@ Before starting a node, provision a unique random JWT secret for it and export i
 - Creates `~/.bleep/validators/validator-1/state/`.
 - Generates real ML-KEM-1024 and SPHINCS+-SHAKE-256f-simple keys under `state/keys/` if they are absent. Re-running it never regenerates existing keys. The key files are stored with mode `0600`.
 - Creates an operator session and performs registration through RPC.
-- On testnet, requests one faucet drip when the configured account balance is below the requested stake. Faucet top-up is never attempted on mainnet.
+- On testnet, requests one faucet drip when the configured account balance is below the requested stake. The drip succeeds only on standalone dev/test RPC nodes (`BLEEP_FAUCET_ENABLED=true` with no consensus chain attached); on a live consensus node the request is rejected with HTTP 409 and funding must come from a genesis allocation or a transfer from a funded account. Faucet top-up is never attempted on mainnet.
 - Writes `~/.bleep/validators/validator-1/config.toml`.
 - Prints one prominent backup instruction for `validator.key`.
 - Starts the validator.
