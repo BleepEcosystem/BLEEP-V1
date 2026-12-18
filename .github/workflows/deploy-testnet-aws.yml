@@ -1,0 +1,54 @@
+name: Deploy BLEEP testnet (AWS)
+
+# Provisions a4-validator BLEEP private testnet on AWS (see deploy/aws/README.md).
+# Requires repository secrets AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY (scoped
+# IAM user — see README for the exact policy). RPC stays loopback-only; access
+# is via SSM Session Manager / SSH key stored in SSM.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'What to run'
+        type: choice
+        options: [deploy, status, destroy]
+        default: deploy
+      region:
+        description: 'AWS region'
+        type: string
+        default: eu-west-1
+      instance_type:
+        description: 'EC2 instance type (t3.micro is free-tier eligible)'
+        type: string
+        default: t3.micro
+      use_spot:
+        description: 'Use spot instances (~70% cheaper, reclaimable)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bleep-testnet-aws
+  cancel-in-progress: false
+
+jobs:
+  aws:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ inputs.region }}
+
+      - name: Run ${{ inputs.action }}
+        env:
+          AWS_REGION: ${{ inputs.region }}
+          BLEEP_INSTANCE_TYPE: ${{ inputs.instance_type }}
+          BLEEP_USE_SPOT: ${{ inputs.use_spot }}
+        run: bash "deploy/aws/${{ inputs.action }}.sh"
