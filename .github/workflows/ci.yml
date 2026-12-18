@@ -222,7 +222,7 @@ jobs:
       - name: Test workspace against Cargo.lock
         run: |
           set -o pipefail
-          cargo test --locked --workspace --all-features --jobs 1 -- --nocapture \
+          cargo test --locked --workspace --all-features --jobs 1 --no-fail-fast -- --nocapture \
             2>&1 | tee test-results.txt || {
             echo "::error title=Workspace Tests failed::failing tests below"
             sed 's/\x1b\[[0-9;]*m//g' test-results.txt > test-results.txt.clean
@@ -322,6 +322,7 @@ jobs:
             --tests \
             --all-features \
             --jobs 1 \
+            --no-fail-fast \
             -- \
             --nocapture \
             2>&1 | tee integration-results.txt || {
