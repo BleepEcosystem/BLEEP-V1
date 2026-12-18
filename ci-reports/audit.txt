@@ -1,3 +1,0 @@
-[0m[0m[1m[32m    Fetching[0m advisory database from `https://github.com/RustSec/advisory-db.git`
-[0m[0m[1m[32m      Loaded[0m 1659 security advisories (from /home/runner/.cargo/advisory-db)
-[0m[0m[1m[32m    Scanning[0m Cargo.lock for vulnerabilities (871 crate dependencies)
