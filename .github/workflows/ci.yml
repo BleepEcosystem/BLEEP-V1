@@ -19,6 +19,9 @@ env:
   CARGO_INCREMENTAL: 0
   CARGO_BUILD_JOBS: 1
   RUST_BACKTRACE: 1
+  # 64 MiB stacks for libtest worker threads: the full suite nests deep
+  # warp/auth/crypto frames that overflow the default 2 MiB thread stack.
+  RUST_MIN_STACK: 67108864
   LIBCLANG_PATH: /usr/lib/llvm-14/lib
 
 jobs:
