@@ -226,7 +226,7 @@ jobs:
             2>&1 | tee test-results.txt || {
             echo "::error title=Workspace Tests failed::failing tests below"
             sed 's/\x1b\[[0-9;]*m//g' test-results.txt > test-results.txt.clean
-            grep -E "^---- |panicked at|^error: test failed|^error\[E|FAILED$" test-results.txt.clean | head -8 \
+            grep -E "^---- |panicked at|^error: test failed|^error\[E|FAILED$|assertion|^ +left:|^ +right:" test-results.txt.clean | head -8 \
               | while IFS= read -r l; do echo "::error::$l"; done
             echo "::error title=Workspace Tests failed output tail::$(tail -n 40 test-results.txt.clean | sed ':a;N;$!ba;s/\n/%0A/g')"
             exit 1
@@ -239,7 +239,7 @@ jobs:
             2>&1 | tee smoke-auth.txt || {
             echo "::error title=Genesis admin auth smoke failed::failing tests below"
             sed 's/\x1b\[[0-9;]*m//g' smoke-auth.txt > smoke-auth.txt.clean
-            grep -E "^---- |panicked at|^error: test failed|^error\[E|FAILED$" smoke-auth.txt.clean | head -8 \
+            grep -E "^---- |panicked at|^error: test failed|^error\[E|FAILED$|assertion|^ +left:|^ +right:" smoke-auth.txt.clean | head -8 \
               | while IFS= read -r l; do echo "::error::$l"; done
             echo "::error title=Genesis admin auth smoke failed output tail::$(tail -n 40 smoke-auth.txt.clean | sed ':a;N;$!ba;s/\n/%0A/g')"
             exit 1
@@ -252,7 +252,7 @@ jobs:
             2>&1 | tee smoke-pbft.txt || {
             echo "::error title=PBFT e2e smoke failed::failing tests below"
             sed 's/\x1b\[[0-9;]*m//g' smoke-pbft.txt > smoke-pbft.txt.clean
-            grep -E "^---- |panicked at|^error: test failed|^error\[E|FAILED$" smoke-pbft.txt.clean | head -8 \
+            grep -E "^---- |panicked at|^error: test failed|^error\[E|FAILED$|assertion|^ +left:|^ +right:" smoke-pbft.txt.clean | head -8 \
               | while IFS= read -r l; do echo "::error::$l"; done
             echo "::error title=PBFT e2e smoke failed output tail::$(tail -n 40 smoke-pbft.txt.clean | sed ':a;N;$!ba;s/\n/%0A/g')"
             exit 1
@@ -265,7 +265,7 @@ jobs:
             2>&1 | tee smoke-epochs.txt || {
             echo "::error title=Committed block epochs test failed::failing tests below"
             sed 's/\x1b\[[0-9;]*m//g' smoke-epochs.txt > smoke-epochs.txt.clean
-            grep -E "^---- |panicked at|^error: test failed|^error\[E|FAILED$" smoke-epochs.txt.clean | head -8 \
+            grep -E "^---- |panicked at|^error: test failed|^error\[E|FAILED$|assertion|^ +left:|^ +right:" smoke-epochs.txt.clean | head -8 \
               | while IFS= read -r l; do echo "::error::$l"; done
             echo "::error title=Committed block epochs test failed output tail::$(tail -n 40 smoke-epochs.txt.clean | sed ':a;N;$!ba;s/\n/%0A/g')"
             exit 1
@@ -327,7 +327,7 @@ jobs:
             2>&1 | tee integration-results.txt || {
             echo "::error title=Integration Tests failed::failing tests below"
             sed 's/\x1b\[[0-9;]*m//g' integration-results.txt > integration-results.txt.clean
-            grep -E "^---- |panicked at|^error: test failed|^error\[E|FAILED$" integration-results.txt.clean | head -8 \
+            grep -E "^---- |panicked at|^error: test failed|^error\[E|FAILED$|assertion|^ +left:|^ +right:" integration-results.txt.clean | head -8 \
               | while IFS= read -r l; do echo "::error::$l"; done
             echo "::error title=Integration Tests failed output tail::$(tail -n 40 integration-results.txt.clean | sed ':a;N;$!ba;s/\n/%0A/g')"
             exit 1

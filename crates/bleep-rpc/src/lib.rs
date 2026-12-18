@@ -5907,7 +5907,9 @@ mod tests {
             }))
             .reply(&routes)
             .await;
-        assert_eq!(duplicate.status(), warp::http::StatusCode::BAD_REQUEST);
+        // Re-submitting a transaction that is still pending is well-formed
+        // but cannot be admitted twice; the API reports 422 for that.
+        assert_eq!(duplicate.status(), warp::http::StatusCode::UNPROCESSABLE_ENTITY);
 
         assert_eq!(pool.prune_expired(chrono::Duration::seconds(10)).await, 1);
         let dropped_status = request()
