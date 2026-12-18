@@ -68,23 +68,44 @@ jobs:
           rustup toolchain install nightly --component rustfmt --profile minimal
           cargo +nightly install cargo-fuzz --locked
 
+      # Each fuzz step tees its output and, on failure, surfaces the crash or
+      # build error as ::error:: annotations (job logs are not always
+      # retrievable through the API).
       - name: Fuzz P2P message parsing
         working-directory: crates/bleep-p2p
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-fuzz-target
-        run: cargo +nightly fuzz run fuzz_secure_message_deserialize -- -max_total_time=30
+        run: |
+          set -o pipefail
+          cargo +nightly fuzz run fuzz_secure_message_deserialize -- -max_total_time=30 2>&1 | tee fuzz-p2p.log || {
+            echo "::error title=Fuzz P2P message parsing failed::diagnostics follow"
+            grep -E "ERROR:|panic|SUMMARY|AddressSanitizer|runtime error|error\[|^error" fuzz-p2p.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
 
       - name: Fuzz block deserialization
         working-directory: crates/bleep-core
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-fuzz-target
-        run: cargo +nightly fuzz run fuzz_block_deserialize -- -max_total_time=30
+        run: |
+          set -o pipefail
+          cargo +nightly fuzz run fuzz_block_deserialize -- -max_total_time=30 2>&1 | tee fuzz-core.log || {
+            echo "::error title=Fuzz block deserialization failed::diagnostics follow"
+            grep -E "ERROR:|panic|SUMMARY|AddressSanitizer|runtime error|error\[|^error" fuzz-core.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
 
       - name: Fuzz RPC request parsing
         working-directory: crates/bleep-rpc
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-fuzz-target
-        run: cargo +nightly fuzz run fuzz_rpc_parsers -- -max_total_time=30
+        run: |
+          set -o pipefail
+          cargo +nightly fuzz run fuzz_rpc_parsers -- -max_total_time=30 2>&1 | tee fuzz-rpc.log || {
+            echo "::error title=Fuzz RPC request parsing failed::diagnostics follow"
+            grep -E "ERROR:|panic|SUMMARY|AddressSanitizer|runtime error|error\[|^error" fuzz-rpc.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
 
   # ------------------------------------------------------------------ #
   #  CodeQL — static analysis for Rust                                   #

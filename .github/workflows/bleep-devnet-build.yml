@@ -104,6 +104,9 @@ jobs:
           ls -la
 
       - name: Publish to bin-artifacts branch
+        # Only manual dispatches publish artifacts; pull_request builds must
+        # never overwrite the shared bin-artifacts branch with PR binaries.
+        if: github.event_name == 'workflow_dispatch'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |

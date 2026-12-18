@@ -310,10 +310,12 @@ mod tests {
         let decrypted_outer = aes_gcm_decrypt(&key1, &outer.encrypted_payload).unwrap();
 
         // The decrypted outer contains the inner OnionLayer serialised
-        let inner_layer: OnionLayer =
-            bincode::serde::decode_from_slice(&decrypted_outer, bincode::config::standard())
-                .map(|(v, _)| v)
-                .unwrap();
+        let inner_layer: OnionLayer = bincode::serde::decode_from_slice(
+            &decrypted_outer,
+            bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
+        )
+        .map(|(v, _)| v)
+        .unwrap();
 
         // Peel inner layer (relay2 peels it)
         let key2 = hop_key(&secrets[1], &relay2, 1);

@@ -89,10 +89,12 @@ pub fn filesystem_space(path: &Path) -> StateResult<DiskSpace> {
             ));
         }
         let stats = unsafe { stats.assume_init() };
-        let fragment_size = stats.f_frsize as u64;
+        // f_frsize/f_bavail/f_blocks are c_ulong (u64 on all supported
+        // LP64 targets: x86_64/aarch64 Linux) — no cast needed.
+        let fragment_size = stats.f_frsize;
         Ok(DiskSpace {
-            free_bytes: (stats.f_bavail as u64).saturating_mul(fragment_size),
-            total_bytes: (stats.f_blocks as u64).saturating_mul(fragment_size),
+            free_bytes: stats.f_bavail.saturating_mul(fragment_size),
+            total_bytes: stats.f_blocks.saturating_mul(fragment_size),
         })
     }
     #[cfg(not(unix))]
@@ -583,6 +585,11 @@ impl StateManager {
 
     /// Persist a canonical block and its authenticated consensus certificate
     /// atomically with the state transition and canonical tip.
+    ///
+    /// The argument list is the canonical block reference (height, hashes,
+    /// chain id) plus the certificate; grouping them into a parameter struct
+    /// is a tracked refactor, so the clippy arity lint is acknowledged here.
+    #[allow(clippy::too_many_arguments)]
     pub fn persist_canonical_block_with_finality<T: serde::Serialize>(
         &mut self,
         block: &T,
@@ -604,6 +611,9 @@ impl StateManager {
         )
     }
 
+    // Same canonical-block reference arity as the public wrapper above;
+    // see the note on `persist_canonical_block_with_finality`.
+    #[allow(clippy::too_many_arguments)]
     fn persist_canonical_block_inner<T: serde::Serialize>(
         &mut self,
         block: &T,
@@ -1599,7 +1609,7 @@ fn prune_snapshots(db_path: &Path, current: &Path, retain: usize) -> StateResult
             snapshots.push((created_at, path));
         }
     }
-    snapshots.sort_by(|left, right| right.0.cmp(&left.0));
+    snapshots.sort_by_key(|left| std::cmp::Reverse(left.0));
     let mut retained = 0usize;
     for (_, path) in snapshots {
         if path == current {
@@ -1861,7 +1871,7 @@ mod tests {
         assert_eq!(reopened.block_height(), 1);
         assert_eq!(reopened.get_balance("alice"), 123);
         let blocks: Vec<String> = reopened
-            .load_canonical_blocks(chain_id, &genesis_hash, |block| format!("{block}-hash"))
+            .load_canonical_blocks(chain_id, genesis_hash, |block| format!("{block}-hash"))
             .expect("load canonical history");
         assert_eq!(blocks.len(), 1);
         assert_eq!(blocks[0], block);

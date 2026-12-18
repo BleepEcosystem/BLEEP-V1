@@ -181,7 +181,6 @@ mod governance_live_integration {
         governance_vote_signing_payload, GovernableParam, GovernanceConfig, LiveGovernanceEngine,
         ProposalState, VerifiedVoter, Vote,
     };
-    use std::collections::HashMap;
 
     struct TestVoter {
         address: String,

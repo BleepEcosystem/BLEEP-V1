@@ -118,7 +118,7 @@ impl ChainStorage {
             Some(bytes) => {
                 let block = bincode::serde::decode_from_slice::<CommitmentBlock, _>(
                     &bytes,
-                    bincode::config::standard(),
+                    bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
                 )
                 .map(|(v, _)| v)
                 .map_err(|e| BleepConnectError::SerializationError(e.to_string()))?;
@@ -173,7 +173,7 @@ impl ChainStorage {
             Some(bytes) => Ok(Some(
                 bincode::serde::decode_from_slice::<StateCommitment, _>(
                     &bytes,
-                    bincode::config::standard(),
+                    bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
                 )
                 .map(|(v, _)| v)
                 .map_err(|e| BleepConnectError::SerializationError(e.to_string()))?,

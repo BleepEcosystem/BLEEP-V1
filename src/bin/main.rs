@@ -418,9 +418,10 @@ fn write_private_key_file(path: &Path, contents: &[u8]) -> Result<(), Box<dyn Er
     Ok(())
 }
 
-fn load_or_create_validator_keys(
-    key_dir: &Path,
-) -> Result<(Vec<u8>, Vec<u8>, KyberPublicKey), Box<dyn Error>> {
+/// (sphincs secret key, sphincs public key, kyber public key).
+type LoadedValidatorKeys = (Vec<u8>, Vec<u8>, KyberPublicKey);
+
+fn load_or_create_validator_keys(key_dir: &Path) -> Result<LoadedValidatorKeys, Box<dyn Error>> {
     std::fs::create_dir_all(key_dir)?;
     let public_path = key_dir.join("sphincs.public");
     let secret_path = key_dir.join("sphincs.secret");
@@ -684,9 +685,12 @@ fn registered_proposer_signing_key(
     Ok(registered_key)
 }
 
+/// (validator id → SPHINCS+ public key, validator id → stake).
+type CommitteeSnapshot = (Vec<(String, Vec<u8>)>, Vec<(String, u128)>);
+
 fn pbft_committee_snapshot(
     active_validators: &[&ValidatorIdentity],
-) -> Result<(Vec<(String, Vec<u8>)>, Vec<(String, u128)>), String> {
+) -> Result<CommitteeSnapshot, String> {
     let active_validators = active_validators
         .iter()
         .filter(|validator| validator.can_participate())
@@ -3180,7 +3184,8 @@ async fn run() -> Result<(), Box<dyn Error>> {
                                 bleep_core::transaction::ZKTransaction,
                                 _,
                             >(
-                                &msg.payload, bincode::config::standard()
+                                &msg.payload,
+                                bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
                             ) {
                                 Ok((transaction, consumed)) if consumed == msg.payload.len() => {
                                     transaction
@@ -3400,7 +3405,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                         let response: BlockSyncRangeResponse =
                             match bincode::serde::decode_from_slice(
                                 &msg.payload,
-                                bincode::config::standard(),
+                                bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
                             ) {
                                 Ok((response, consumed)) if consumed == msg.payload.len() => {
                                     response
@@ -3438,16 +3443,14 @@ async fn run() -> Result<(), Box<dyn Error>> {
                         };
                         if !inbound_pbft_finality
                             .matches_committee_with_stakes(&committee_keys, &committee_stakes)
-                        {
-                            if inbound_pbft_finality
+                            && inbound_pbft_finality
                                 .sync_committee_with_stakes(
                                     committee_keys.clone(),
                                     committee_stakes.clone(),
                                 )
                                 .is_err()
-                            {
-                                continue;
-                            }
+                        {
+                            continue;
                         }
                         for record in response.records {
                             let block = record.block;
@@ -3501,7 +3504,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                             _,
                         >(
                             &msg.payload,
-                            bincode::config::standard(),
+                            bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
                         ) {
                             Ok((response, consumed)) if consumed == msg.payload.len() => response,
                             Ok(_) => {
@@ -3655,7 +3658,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                             match bincode::serde::decode_from_slice::<
                                 bleep_consensus::PbftMessage,
                                 _,
-                            >(&msg.payload, bincode::config::standard())
+                            >(&msg.payload, bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>())
                             .map(|(message, _)| message)
                             {
                                 Ok(message) => message,
@@ -3849,7 +3852,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                     let block: bleep_core::block::Block =
                         match bincode::serde::decode_from_slice::<bleep_core::block::Block, _>(
                             &msg.payload,
-                            bincode::config::standard(),
+                            bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
                         ) {
                             Ok((block, consumed)) if consumed == msg.payload.len() => block,
                             Ok(_) => {
@@ -4221,6 +4224,10 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let rpc_height = Arc::clone(&rpc_state.chain_height);
     let rpc_peers = Arc::clone(&rpc_state.peer_count);
 
+    // Captured before `rpc_state` is moved into the route builder: decides
+    // whether the startup banner may advertise a working faucet endpoint.
+    let faucet_available = rpc_state.faucet_available();
+
     // Attach the live producer after it exists so the benchmark endpoint reports
     // real block production and chain height rather than a NOT_READY stub.
     let rpc_state = rpc_state.with_block_producer(Arc::clone(&block_producer));
@@ -4301,7 +4308,11 @@ async fn run() -> Result<(), Box<dyn Error>> {
     info!("   Benchmark:    http://0.0.0.0:8545/rpc/benchmark/latest");
     info!("══ DevNet UI ════════════════════════════════════════════════════════");
     info!("   Explorer:     http://0.0.0.0:8545/explorer");
-    info!("   Faucet:       POST http://0.0.0.0:8545/faucet/{{address}}");
+    if faucet_available {
+        info!("   Faucet:       POST http://0.0.0.0:8545/faucet/{{address}}");
+    } else {
+        info!("   Faucet:       off on this node — fund accounts via genesis allocation or a transfer");
+    }
     info!("   Metrics:      http://0.0.0.0:8545/metrics");
     info!(
         "   P2P:          {} connected peers",

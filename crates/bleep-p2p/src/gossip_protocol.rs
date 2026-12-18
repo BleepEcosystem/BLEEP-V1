@@ -88,9 +88,10 @@ impl GossipProtocol {
         Arc::new(GossipProtocol {
             peer_manager,
             message_protocol,
-            seen: Arc::new(Mutex::new(LruCache::new(unsafe {
-                std::num::NonZeroUsize::new_unchecked(SEEN_CACHE_CAPACITY)
-            }))),
+            seen: Arc::new(Mutex::new(LruCache::new(
+                std::num::NonZeroUsize::new(SEEN_CACHE_CAPACITY)
+                    .expect("SEEN_CACHE_CAPACITY must be non-zero"),
+            ))),
             pending: Arc::new(Mutex::new(VecDeque::new())),
             priority_pending: Arc::new(Mutex::new(VecDeque::new())),
         })

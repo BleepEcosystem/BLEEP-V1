@@ -50,7 +50,8 @@ jobs:
 
       - name: Run Criterion benchmarks
         run: |
-          cargo bench --locked --workspace --no-fail-fast 2>&1 | tee bench-results.txt || true
+          set -o pipefail
+          cargo bench --locked --workspace --no-fail-fast 2>&1 | tee bench-results.txt
 
       - name: Upload benchmark results
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3

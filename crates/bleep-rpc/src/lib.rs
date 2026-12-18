@@ -137,6 +137,14 @@ impl RpcState {
     /// Initial testnet faucet balance: 100,000 BLEEP.
     pub const FAUCET_INITIAL_BALANCE: u64 = 10_000_000_000_000;
 
+    /// True when `POST /faucet/{address}` can actually serve a drip on this
+    /// node: the faucet is explicitly enabled for a dev/test network, no
+    /// consensus chain is attached (live nodes reject direct credits with
+    /// HTTP 409), and a `StateManager` is present to credit from.
+    pub fn faucet_available(&self) -> bool {
+        faucet_enabled() && self.blockchain.is_none() && self.state_mgr.is_some()
+    }
+
     pub fn new() -> Self {
         Self {
             start_time: now_secs(),
@@ -159,7 +167,7 @@ impl RpcState {
                     .and_then(|value| value.parse().ok())
                     .unwrap_or_else(|| {
                         std::thread::available_parallelism()
-                            .map(|count| count.get().saturating_mul(2).min(8).max(1))
+                            .map(|count| count.get().saturating_mul(2).clamp(1, 8))
                             .unwrap_or(1)
                     }),
             )),
@@ -1157,7 +1165,7 @@ pub fn rpc_routes_with_state(
                 let transaction_bytes = bleep_core::transaction::transaction_size(&tx);
                 let projected_bytes = pending_bytes.saturating_add(transaction_bytes);
                 if pending >= max_entries || projected_bytes > max_bytes {
-                    return Ok::<_, warp::Rejection>(mempool_saturated_response(pending)?);
+                    return mempool_saturated_response(pending);
                 }
 
                 let sig_hash = bleep_sig_availability::hash_sig(&tx.signature);
@@ -1234,7 +1242,7 @@ pub fn rpc_routes_with_state(
                     if pending >= max_entries
                         || pending_bytes.saturating_add(transaction_bytes) > max_bytes
                     {
-                        return Ok(mempool_saturated_response(pending)?);
+                        return mempool_saturated_response(pending);
                     }
                     let body = serde_json::to_string(&serde_json::json!({
                         "tx_id": tx_id,
@@ -1277,8 +1285,10 @@ pub fn rpc_routes_with_state(
                 let (tx, consumed) = match bincode::serde::decode_from_slice::<
                     bleep_core::transaction::ZKTransaction,
                     _,
-                >(&body, bincode::config::standard())
-                {
+                >(
+                    &body,
+                    bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
+                ) {
                     Ok(decoded) => decoded,
                     Err(error) => {
                         log::warn!("Rejected binary transaction: invalid bincode payload: {error}");
@@ -2891,10 +2901,23 @@ fn connect_intent_status(
         .and(warp::get())
         .and(with_arc_state(state))
         .map(|id_hex: String, st: Arc<RpcState>| {
-            let id_bytes = hex::decode(&id_hex).unwrap_or_default();
+            // Strict parsing: a malformed or wrongly sized ID is a client
+            // error (400), never silently zero-padded into a different ID.
+            let id_bytes = match hex::decode(&id_hex) {
+                Ok(bytes) if bytes.len() == 32 => bytes,
+                _ => {
+                    return warp::reply::with_status(
+                        warp::reply::json(&ErrResp {
+                            error: format!(
+                                "Invalid intent ID '{id_hex}': expected 64 hex chars (32 bytes)"
+                            ),
+                        }),
+                        warp::http::StatusCode::BAD_REQUEST,
+                    );
+                }
+            };
             let mut id = [0u8; 32];
-            let n = id_bytes.len().min(32);
-            id[..n].copy_from_slice(&id_bytes[..n]);
+            id.copy_from_slice(&id_bytes);
 
             match &st.connect_orchestrator {
                 Some(orc) => match orc.get_transfer_status(id) {
@@ -2956,10 +2979,22 @@ fn connect_relay_tx(
         .and(warp::get())
         .and(with_arc_state(state))
         .map(|id_hex: String, st: Arc<RpcState>| {
-            let id_bytes = hex::decode(&id_hex).unwrap_or_default();
+            // Same strict ID parsing as GET /rpc/connect/intent/{id}.
+            let id_bytes = match hex::decode(&id_hex) {
+                Ok(bytes) if bytes.len() == 32 => bytes,
+                _ => {
+                    return warp::reply::with_status(
+                        warp::reply::json(&ErrResp {
+                            error: format!(
+                                "Invalid intent ID '{id_hex}': expected 64 hex chars (32 bytes)"
+                            ),
+                        }),
+                        warp::http::StatusCode::BAD_REQUEST,
+                    );
+                }
+            };
             let mut id = [0u8; 32];
-            let n = id_bytes.len().min(32);
-            id[..n].copy_from_slice(&id_bytes[..n]);
+            id.copy_from_slice(&id_bytes);
 
             match &st.connect_orchestrator {
                 Some(orc) => match orc.build_sepolia_relay_tx(&id) {
@@ -4960,7 +4995,12 @@ fn explorer_api_transaction(
                         .find(|(_, tx)| hex::encode(tx.tx_hash()) == hash)
                         .map(|(transaction_index, tx)| {
                             let transaction = explorer_transaction(tx, block.index);
-                            let response = if is_receipt {
+                            if is_receipt {
+                                // Blocks are preflighted as a whole before they
+                                // are accepted (see bleep-core `apply_block`):
+                                // a transaction only reaches a committed block
+                                // if it executed successfully, so every
+                                // finalized receipt is a success.
                                 serde_json::json!({
                                     "transaction_hash": hash,
                                     "status": "finalized",
@@ -4974,8 +5014,7 @@ fn explorer_api_transaction(
                                 })
                             } else {
                                 transaction
-                            };
-                            response
+                            }
                         })
                 });
                 match found {
@@ -5096,14 +5135,11 @@ fn metrics_prometheus(
             let disk_total_bytes = st
                 .disk_total_bytes
                 .load(std::sync::atomic::Ordering::Relaxed);
-            let disk_usage_percent = if disk_total_bytes == 0 {
-                0
-            } else {
-                disk_total_bytes
-                    .saturating_sub(disk_free_bytes.min(disk_total_bytes))
-                    .saturating_mul(100)
-                    / disk_total_bytes
-            };
+            let disk_usage_percent = disk_total_bytes
+                .saturating_sub(disk_free_bytes.min(disk_total_bytes))
+                .saturating_mul(100)
+                .checked_div(disk_total_bytes)
+                .unwrap_or(0);
             let pool_pending_count = match st.transaction_pool.as_ref() {
                 Some(pool) => pool.pool_size().await,
                 None => 0,
@@ -5279,7 +5315,11 @@ mod tests {
         }
     }
 
-    static FAUCET_NETWORK_MODE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // Tokio (not std) mutex: the guard is held across this module's `await`s
+    // while serializing faucet env-var mutation between parallel tests.
+    // LazyLock because tokio's Mutex::new is not a const fn.
+    static FAUCET_NETWORK_MODE_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
+        std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
 
     #[tokio::test]
     async fn limited_json_body_accepts_bounded_and_rejects_oversized_payloads() {
@@ -5867,7 +5907,12 @@ mod tests {
             }))
             .reply(&routes)
             .await;
-        assert_eq!(duplicate.status(), warp::http::StatusCode::BAD_REQUEST);
+        // Re-submitting a transaction that is still pending is well-formed
+        // but cannot be admitted twice; the API reports 422 for that.
+        assert_eq!(
+            duplicate.status(),
+            warp::http::StatusCode::UNPROCESSABLE_ENTITY
+        );
 
         assert_eq!(pool.prune_expired(chrono::Duration::seconds(10)).await, 1);
         let dropped_status = request()
@@ -6029,7 +6074,7 @@ mod tests {
 
     #[tokio::test]
     async fn faucet_refuses_uncommitted_credit_when_consensus_is_active() {
-        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().unwrap();
+        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().await;
         let address = "BLEEP1faucetaddress".to_string();
 
         let state_mgr = Arc::new(Mutex::new(StateManager::new()));
@@ -6080,7 +6125,7 @@ mod tests {
 
     #[tokio::test]
     async fn faucet_ip_spoofing_blocked() {
-        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().unwrap();
+        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().await;
         let previous_network_mode = std::env::var_os("BLEEP_NETWORK_MODE");
         let previous_faucet_enabled = std::env::var_os("BLEEP_FAUCET_ENABLED");
         std::env::set_var("BLEEP_NETWORK_MODE", "test");
@@ -6142,7 +6187,7 @@ mod tests {
 
     #[tokio::test]
     async fn faucet_is_available_on_testnet_with_explicit_opt_in() {
-        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().unwrap();
+        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().await;
         let previous_network_mode = std::env::var_os("BLEEP_NETWORK_MODE");
         let previous_faucet_enabled = std::env::var_os("BLEEP_FAUCET_ENABLED");
         std::env::set_var("BLEEP_NETWORK_MODE", "testnet");
