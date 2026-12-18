@@ -220,16 +220,45 @@ jobs:
         run: |
           set -o pipefail
           cargo test --locked --workspace --all-features --jobs 1 -- --nocapture \
-            2>&1 | tee test-results.txt
+            2>&1 | tee test-results.txt || {
+            echo "::error title=Workspace Tests failed::failing tests below"
+            grep -E "^---- |panicked at|^error: test failed|FAILED$" test-results.txt \
+              | head -60 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
 
       - name: Smoke test genesis administrator authentication and transaction submission
-        run: cargo test --locked -p bleep-rpc tests_sprint8::bootstrap_admin_auth_smoke -- --exact
+        run: |
+          set -o pipefail
+          cargo test --locked -p bleep-rpc tests_sprint8::bootstrap_admin_auth_smoke -- --exact \
+            2>&1 | tee smoke-auth.txt || {
+            echo "::error title=Genesis admin auth smoke failed"
+            grep -E "^---- |panicked at|FAILED$" smoke-auth.txt | head -30 \
+              | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
 
       - name: Smoke test PBFT rejection and replacement
-        run: cargo run --locked -p bleep-consensus --example e2e_tx
+        run: |
+          set -o pipefail
+          cargo run --locked -p bleep-consensus --example e2e_tx \
+            2>&1 | tee smoke-pbft.txt || {
+            echo "::error title=PBFT e2e smoke failed"
+            grep -iE "panicked|assertion|error" smoke-pbft.txt | head -30 \
+              | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
 
       - name: Test three-validator state roots across five epochs
-        run: cargo test --locked -p bleep-root --bin bleep committed_block_tests -- --nocapture
+        run: |
+          set -o pipefail
+          cargo test --locked -p bleep-root --bin bleep committed_block_tests -- --nocapture \
+            2>&1 | tee smoke-epochs.txt || {
+            echo "::error title=Committed block epochs test failed"
+            grep -E "^---- |panicked at|FAILED$" smoke-epochs.txt | head -30 \
+              | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
 
       - name: Upload test results
         if: always()
@@ -276,13 +305,20 @@ jobs:
 
       - name: Run workspace integration tests
         run: |
+          set -o pipefail
           cargo test --locked \
             --workspace \
             --tests \
             --all-features \
             --jobs 1 \
             -- \
-            --nocapture
+            --nocapture \
+            2>&1 | tee integration-results.txt || {
+            echo "::error title=Integration Tests failed::failing tests below"
+            grep -E "^---- |panicked at|^error: test failed|FAILED$" integration-results.txt \
+              | head -60 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
 
   # ------------------------------------------------------------------ #
   #  6. SECURITY AUDIT                                                   #
