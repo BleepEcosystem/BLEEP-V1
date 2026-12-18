@@ -1290,7 +1290,10 @@ fn parse_tx_response(status: reqwest::StatusCode, body: &str) -> Result<String> 
 
     let response: serde_json::Value = serde_json::from_str(body)
         .map_err(|e| anyhow!("Invalid transaction response from RPC: {e}"))?;
-    if response.get("status").and_then(serde_json::Value::as_str) != Some("accepted") {
+    let status = response.get("status").and_then(serde_json::Value::as_str);
+    // The RPC acknowledges admitted transactions with `accepted_durable`
+    // (HTTP 202); `accepted` is kept for compatibility with older nodes.
+    if !matches!(status, Some("accepted") | Some("accepted_durable")) {
         return Err(anyhow!(
             "Transaction was rejected by RPC: {}",
             response
@@ -1525,11 +1528,22 @@ mod tx_response_tests {
     use super::parse_tx_response;
 
     #[test]
-    fn accepts_only_accepted_transaction_responses() {
+    fn accepts_legacy_accepted_transaction_responses() {
         let response = r#"{"tx_id":"tx-123","status":"accepted"}"#;
         assert_eq!(
             parse_tx_response(reqwest::StatusCode::OK, response).unwrap(),
             "tx-123"
+        );
+    }
+
+    #[test]
+    fn accepts_accepted_durable_transaction_responses() {
+        // The RPC returns HTTP 202 with status `accepted_durable` on success;
+        // this must be treated as an accepted transaction, not a rejection.
+        let response = r#"{"tx_id":"tx-456","status":"accepted_durable"}"#;
+        assert_eq!(
+            parse_tx_response(reqwest::StatusCode::ACCEPTED, response).unwrap(),
+            "tx-456"
         );
     }
 
