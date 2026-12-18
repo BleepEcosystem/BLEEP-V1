@@ -78,7 +78,7 @@ impl P2PNode {
         // Handle incoming messages
         let mut buffer = Vec::new();
         if stream.read_to_end(&mut buffer).is_ok() {
-            if let Ok(message) = bincode::serde::decode_from_slice::<P2PMessage>(&buffer, bincode::config::standard()).map(|(v, _)| v) {
+            if let Ok(message) = bincode::serde::decode_from_slice::<P2PMessage>(&buffer, bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>()).map(|(v, _)| v) {
                 match message {
                     P2PMessage::NewBlock(block) => {
                         println!("Received new block from {}: {:?}", peer_addr, block);

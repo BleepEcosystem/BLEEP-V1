@@ -46,13 +46,12 @@ if [[ -z "$ADDRESS" ]]; then
 fi
 
 echo "Requesting faucet drip for wallet: $ADDRESS"
-RESPONSE=$(curl -sS -X POST "$RPC/faucet/$ADDRESS")
-STATUS=$?
-
-if [[ $STATUS -ne 0 || "$RESPONSE" == "" ]]; then
+HTTP_BODY=$(curl -sS -X POST -w '\n%{http_code}' "$RPC/faucet/$ADDRESS") || {
   echo "Error: faucet request failed. Check node availability at $RPC."
   exit 1
-fi
+}
+RESPONSE=$(printf '%s' "$HTTP_BODY" | sed '$d')
+STATUS_CODE=$(printf '%s' "$HTTP_BODY" | tail -n 1)
 
 if command -v jq >/dev/null 2>&1; then
   echo "$RESPONSE" | jq .
@@ -60,6 +59,32 @@ else
   echo "$RESPONSE"
 fi
 
-echo
-echo "Wallet balance after faucet drip:"
-"$BIN" wallet balance
+case "$STATUS_CODE" in
+  200)
+    echo
+    echo "Wallet balance after faucet drip:"
+    "$BIN" wallet balance
+    ;;
+  403)
+    echo
+    echo "Faucet is disabled on this node (HTTP 403)."
+    echo "The faucet only runs on standalone dev/test RPC nodes with"
+    echo "BLEEP_FAUCET_ENABLED=true. On a live consensus node, fund the"
+    echo "wallet from a genesis-funded account instead, e.g.:"
+    echo "  ./scripts/fund-and-send-transaction.sh --to $ADDRESS --amount 100"
+    exit 1
+    ;;
+  409)
+    echo
+    echo "Faucet refused the drip (HTTP 409): consensus is active on this"
+    echo "node, so credits must be committed through the chain."
+    echo "Fund the wallet from a genesis-funded account instead, e.g.:"
+    echo "  ./scripts/fund-and-send-transaction.sh --to $ADDRESS --amount 100"
+    exit 1
+    ;;
+  *)
+    echo
+    echo "Error: faucet request failed with HTTP $STATUS_CODE."
+    exit 1
+    ;;
+esac

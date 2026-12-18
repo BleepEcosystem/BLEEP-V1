@@ -54,6 +54,9 @@ impl P2PNode {
 
     /// Enqueue a transaction for P2P broadcast.
     /// Returns a synthetic transaction ID derived from the payload hash.
+    // The shim currently has no failure mode; the Result keeps the signature
+    // compatible with a fallible broadcast implementation later.
+    #[allow(clippy::result_unit_err)]
     pub fn broadcast_message(&self, msg: P2PMessage) -> Result<String, ()> {
         match msg {
             P2PMessage::NewTransaction(data) => {
@@ -342,7 +345,7 @@ impl Wallet {
 
         let sig =
             tx_signer::sign_tx_payload_for_address(&payload, &self.private_key, &self.address)
-                .map_err(|e| WalletError::SigningError(e))?;
+                .map_err(WalletError::SigningError)?;
 
         log::debug!(
             "[Wallet] Signed tx id={} sig_len={} bytes",

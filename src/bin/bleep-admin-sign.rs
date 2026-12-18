@@ -22,9 +22,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err(usage.into());
     }
 
-    let secret = hex::decode(
-        fs::read_to_string(state_dir.join("keys").join("sphincs.secret"))?.trim(),
-    )?;
+    let secret =
+        hex::decode(fs::read_to_string(state_dir.join("keys").join("sphincs.secret"))?.trim())?;
     let payload = hex::decode(payload_hex.trim())?;
     let signature = bleep_crypto::sign_tx_payload(&payload, &secret)?;
     println!("{}", hex::encode(signature));

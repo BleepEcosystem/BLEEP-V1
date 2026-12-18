@@ -104,21 +104,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &secret,
             )?;
             println!("{}", hex::encode(signature));
-            return Ok(());
+            Ok(())
         }
         Some("local-registry") => {
             let output = PathBuf::from(args.next().ok_or(
                 "usage: bleep-validator-keygen local-registry OUTPUT STATE_DIR STATE_DIR STATE_DIR [STATE_DIR ...]",
             )?);
-            return create_local_registry(output, args.map(PathBuf::from));
+            create_local_registry(output, args.map(PathBuf::from))
         }
         Some(state_dir) => {
             if args.next().is_some() {
                 return Err("usage: bleep-validator-keygen STATE_DIR".into());
             }
-            return create_validator_keys(PathBuf::from(state_dir));
+            create_validator_keys(PathBuf::from(state_dir))
         }
-        None => return Err("usage: bleep-validator-keygen STATE_DIR".into()),
+        None => Err("usage: bleep-validator-keygen STATE_DIR".into()),
     }
 }
 

@@ -42,7 +42,7 @@ edition = "2021"
 authors = ["Muhammad Attahir"]
 license = "MIT OR Apache-2.0"
 description = "BLEEP Blockchain - AI-powered, quantum-secure, cross-chain decentralized ecosystem."
-repository = "https://github.com/bleep-project/bleep"
+repository = "https://github.com/darulfikr62-droid/BLEEP-v1"
 
 [[bin]]
 name = "bleep_admin"

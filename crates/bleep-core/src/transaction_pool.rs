@@ -589,6 +589,9 @@ mod tests {
         make_signed_tx_with_key(&pk, &sk, &sender, receiver, amount, 1, timestamp, 0)
     }
 
+    // Test helper: explicit key/field arguments keep fixtures readable;
+    // grouping them into a params struct is not worth it for tests.
+    #[allow(clippy::too_many_arguments)]
     fn make_signed_tx_with_key(
         pk: &[u8],
         sk: &[u8],
@@ -610,7 +613,7 @@ mod tests {
         };
         let chain_id = bleep_crypto::DEFAULT_CHAIN_ID.to_string();
         let payload = bleep_crypto::tx_signer::tx_payload_v2(
-            &chain_id, &sender, receiver, amount, fee, timestamp, nonce,
+            &chain_id, sender, receiver, amount, fee, timestamp, nonce,
         );
         let sig = sign_tx_payload(&payload, sk).expect("sign");
         let mut signature = Vec::with_capacity(pk.len() + sig.len());

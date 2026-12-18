@@ -171,7 +171,7 @@ Inspect chain and account state.
 
 ### `faucet`
 
-Request testnet BLP funds.
+Request testnet BLEEP funds.
 
 | Subcommand | Description |
 |------------|-------------|
@@ -187,7 +187,11 @@ bleep-cli faucet status
 ```
 
 > Testnet faucet drip: **10 BLEEP** per address per 24 hours.
-> New wallets on testnet automatically receive 10 BLEEP on creation.
+> New wallets on testnet automatically request 10 BLEEP on creation.
+> The faucet only answers on standalone dev/test RPC nodes
+> (`BLEEP_FAUCET_ENABLED=true`, no consensus chain attached). On a live
+> consensus node it returns HTTP 409 — fund accounts from a genesis
+> allocation or a transfer instead.
 
 ---
 

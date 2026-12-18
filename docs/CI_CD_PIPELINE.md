@@ -251,7 +251,7 @@ The pipeline generates metrics available in:
 
 ```bash
 # View workflow logs
-gh run list --repo BleepEcosystem/BLEEP-V1
+gh run list --repo darulfikr62-droid/BLEEP-v1
 gh run view <RUN_ID>
 
 # Docker Compose services

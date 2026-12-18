@@ -1,3 +1,0 @@
-# No advisory suppressions. CI should report all cargo-audit warnings.
-[advisories]
-ignore = []

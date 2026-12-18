@@ -55,13 +55,16 @@ pub(crate) fn storage_backend_key(contract: [u8; 32], key: [u8; 32]) -> [u8; 32]
     hasher.finalize().into()
 }
 
+/// Pending storage writes for a contract: key -> (previous value, new value).
+type StorageWrites = BTreeMap<[u8; 32], (Option<[u8; 32]>, [u8; 32])>;
+
 struct HostEnv {
     contract: [u8; 32],
     gas_remaining: Arc<AtomicU64>,
     logs: Arc<RwLock<Vec<String>>>,
     storage_backend: SharedStorageBackend,
     memory: Option<Memory>,
-    storage_writes: BTreeMap<[u8; 32], (Option<[u8; 32]>, [u8; 32])>,
+    storage_writes: StorageWrites,
 }
 
 fn charge_gas(gas_remaining: &AtomicU64, cost: u64) -> Result<(), RuntimeError> {

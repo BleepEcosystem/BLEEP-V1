@@ -274,6 +274,10 @@ async fn sender_nonces(
         .collect()
 }
 
+/// One pre-signed transaction: (wire request body, sender address,
+/// submission id, transaction identifier).
+type PresignedTx = (Vec<u8>, String, String, String);
+
 fn presign(
     offered_tps: u64,
     duration_secs: u64,
@@ -281,7 +285,7 @@ fn presign(
     chain_id: &str,
     senders: &[Sender],
     mut nonces: Vec<u64>,
-) -> Result<Vec<(Vec<u8>, String, String, String)>> {
+) -> Result<Vec<PresignedTx>> {
     let count = usize::try_from(offered_tps.saturating_mul(duration_secs))
         .context("transaction count exceeds platform limits")?;
     if count == 0 {
@@ -325,7 +329,7 @@ fn presign(
             let mut wire_signature = Vec::with_capacity(sender.public_key.len() + signature.len());
             wire_signature.extend_from_slice(&sender.public_key);
             wire_signature.extend_from_slice(&signature);
-            let signing_hash = hex::encode(&payload);
+            let signing_hash = hex::encode(payload);
             let submission_id = hex::encode(sha3::Sha3_256::digest(&wire_signature));
             let request_body = serde_json::to_vec(&json!({
                 "version": 2,
@@ -386,6 +390,9 @@ fn explorer_block_tx_heights(block: &Value) -> Result<HashMap<&str, u64>> {
         .collect()
 }
 
+// CLI load-runner plumbing: explicit parameters mirror the CLI flags;
+// a params struct would add indirection without improving this tool.
+#[allow(clippy::too_many_arguments)]
 async fn run_load(
     client: &reqwest::Client,
     rpc_endpoints: &[String],
