@@ -255,7 +255,7 @@ acceptance or synthetic chaos simulations as chain-derived throughput.
 
 Before a public testnet announcement, verify and publish all release gates in
 [`ROADMAP.md`](../ROADMAP.md). At minimum: pin and distribute the reviewed
-genesis, registry, and V4 binary; operate validators on independent hosts;
+genesis, registry, and V5 binary; operate validators on independent hosts;
 expose public RPC only through authenticated TLS termination and firewall
 rules; monitor node health, disk, NTP, and finalized-tip agreement; test
 restore from backups; publish rate-limited admission instructions; and

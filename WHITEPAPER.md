@@ -806,7 +806,7 @@ All values are drawn from the production Rust source at Protocol Version 5. Para
 
 <div align="center">
 
-*BLEEP · Quantum Trust Network · Protocol Version 5 · May 2026*
+*BLEEP · Quantum Trust Network · Protocol Version 6 · December 2026*
 
 *This document does not constitute financial or investment advice.*
 
