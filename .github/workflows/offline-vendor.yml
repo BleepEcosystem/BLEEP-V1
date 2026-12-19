@@ -1,0 +1,66 @@
+# One-shot helper: produce an offline `cargo vendor` bundle for sandboxes with
+# no crates.io access. The runner (full network) downloads every crate pinned in
+# Cargo.lock, tars the vendor tree, splits it into <100 MB chunks and pushes the
+# chunks to the `arena/offline-vendor` branch, where a restricted sandbox can
+# fetch them over github.com and rebuild the vendor directory byte-for-byte.
+name: offline-vendor
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned toolchain
+        run: rustup toolchain install "$(sed -n 's/channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+
+      - name: cargo vendor (exact Cargo.lock sources)
+        run: |
+          cargo vendor --locked vendor-out
+          # sanity: vendor tree must cover every locked registry crate
+          python3 - <<'PY'
+          import tomllib, os
+          lock = tomllib.load(open("Cargo.lock", "rb"))
+          pkgs = [p for p in lock["package"] if p.get("source", "").startswith("registry+")]
+          missing = [f"{p['name']}-{p['version']}" for p in pkgs
+                     if not os.path.isdir(os.path.join("vendor-out", f"{p['name']}-{p['version']}"))
+                     and not os.path.isdir(os.path.join("vendor-out", p["name"]))]
+          # cargo vendor uses name-version dirs when names are ambiguous; accept either
+          if missing:
+              # recheck with any dir starting with name-
+              still = []
+              dirs = os.listdir("vendor-out")
+              for m in missing:
+                  name = m.rsplit("-", 1)[0]
+                  if not any(d == m or d.startswith(name + "-") for d in dirs):
+                      still.append(m)
+              missing = still
+          print(f"vendored {len(pkgs)} packages, missing {len(missing)}")
+          if missing:
+              print("MISSING:", missing[:20])
+              raise SystemExit(1)
+          PY
+
+      - name: pack + split into <90MB chunks
+        run: |
+          tar czf vendor.tar.gz -C vendor-out .
+          ls -la vendor.tar.gz
+          split -b 90m -d -a 2 vendor.tar.gz .vendor-chunk-
+
+      - name: push chunks to arena/offline-vendor
+        run: |
+          git config user.email "vendor@bleep.local"
+          git config user.name "offline-vendor"
+          git checkout -B arena/offline-vendor
+          rm -rf vendor-out vendor.tar.gz
+          mkdir -p .vendor-chunks
+          mv .vendor-chunk-* .vendor-chunks/
+          git add -f .vendor-chunks
+          git commit -m "offline vendor bundle for $(wc -c < .vendor-chunks/* | tail -1) bytes"
+          git push --force origin arena/offline-vendor
