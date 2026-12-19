@@ -321,5 +321,5 @@ Sprint 1 initialises the **Cargo workspace** and establishes the project structu
 
 ---
 
-*BLEEP · Quantum Trust Network · Protocol Version 5*
+*BLEEP · Quantum Trust Network · Protocol Version 6*
 *© 2026 Muhammad Attahir — Apache 2.0 Licence*

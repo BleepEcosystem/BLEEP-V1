@@ -1,6 +1,6 @@
 # Building BLEEP from Source
 
-**Protocol Version 5 · Quantum Trust Network**
+**Protocol Version 6 · Quantum Trust Network**
 
 This guide covers building BLEEP on Ubuntu/Debian, macOS, and Windows (via WSL2). If you encounter a build error not listed here, open a GitHub Discussion with your platform details and the full error output.
 
@@ -234,5 +234,5 @@ All PRs must pass CI before merge.
 
 ---
 
-*BLEEP · Quantum Trust Network · Protocol Version 5*
+*BLEEP · Quantum Trust Network · Protocol Version 6*
 *© 2026 Muhammad Attahir — Apache 2.0 Licence*
