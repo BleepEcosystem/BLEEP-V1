@@ -281,7 +281,7 @@ The `validator_binding.rs` module in `bleep-auth` that cryptographically links a
 ## W
 
 **WASM Engine**
-The WebAssembly execution backend in `bleep-vm`, powered by Wasmer 4.2 with the Cranelift JIT compiler.
+The WebAssembly execution backend in `bleep-vm`, powered by Wasmer 7.4.2 with the Cranelift JIT compiler.
 
 **Wallet Core**
 The `bleep-wallet-core` crate providing key management, transaction signing, and balance querying for BLEEP accounts.

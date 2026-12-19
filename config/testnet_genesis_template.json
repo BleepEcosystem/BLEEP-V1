@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "chain_id": "BLEEP-Testnet",
+  "genesis_time_unix": null,
+  "notes": "TEMPLATE ONLY - Replace null genesis_time_unix and populate at least 4 independently operated validators at the launch ceremony. Never include private keys, secret keys, or seed phrases.",
+  "validators": [
+    {
+      "operator_id": "operator-1-placeholder",
+      "operator_name": "Replace with Operator 1 Name",
+      "stake_amount": 1000000,
+      "sphincs_public_hex": "<128-hex-chars-64-bytes>",
+      "kyber_public_hex": "<3136-hex-chars-1568-bytes>",
+      "vrf_public_hex": "<hex-vrf-public-key>",
+      "p2p_multiaddr": "/dns4/val1.example.org/tcp/7700",
+      "attestation_signature_hex": null
+    }
+  ]
+}

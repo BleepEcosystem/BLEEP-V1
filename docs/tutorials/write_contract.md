@@ -12,7 +12,7 @@ BLEEP supports two smart contract authoring environments:
 
 | Environment | Language | Runtime | Use Case |
 |-------------|----------|---------|---------|
-| **WASM (ink!)** | Rust | WASM Engine (Wasmer 4.2) | Native BLEEP contracts with full PAT and governance integration |
+| **WASM (ink!)** | Rust | WASM Engine (Wasmer 7.4.2) | Native BLEEP contracts with full PAT and governance integration |
 | **EVM (Solidity)** | Solidity | EVM Engine (revm) | Portability from Ethereum / EVM-compatible chains |
 
 This tutorial walks through both paths: a simple counter contract in Rust/ink!, and an equivalent in Solidity.
