@@ -7,6 +7,11 @@ name: offline-vendor
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - arena/a779d7c5-bleep-v1
+    paths:
+      - .github/workflows/offline-vendor.yml
 
 permissions:
   contents: write
