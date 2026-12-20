@@ -49,6 +49,8 @@ use bleep_p2p::{p2p_node::P2PNode, types::MessageType};
 struct AuthRejection(AuthError);
 
 impl warp::reject::Reject for AuthRejection {}
+use bleep_ai::feature_extractor::{OnChainTelemetry, ValidatorMetrics};
+use bleep_ai::tx_advisory::{telemetry_from_parts, TxAdvisoryLayer};
 use bleep_consensus::block_producer::BlockProducer;
 use bleep_consensus::slashing_engine::{SlashingEngine, SlashingEvidence};
 use bleep_consensus::validator_identity::{
@@ -56,8 +58,12 @@ use bleep_consensus::validator_identity::{
 };
 use bleep_economics::oracle_bridge::{OracleSource, PriceUpdate};
 use bleep_economics::BleepEconomicsRuntime;
+use bleep_indexer::IndexerService;
 use bleep_interop::core::BleepConnectOrchestrator;
 use bleep_pat::PATRegistry;
+use bleep_state::cross_shard_2pc::CoordinatorManager;
+use bleep_state::cross_shard_transaction::TransactionId;
+use bleep_state::shard_registry::{ShardId, ShardRegistry, ShardStateRoot};
 use bleep_state::state_manager::StateManager;
 use bleep_state::state_merkle::MerkleProof;
 
@@ -127,6 +133,14 @@ pub struct RpcState {
     pub p2p_node: Option<Arc<P2PNode>>,
     /// Live Blockchain state — attach so faucet credits update the consensus state.
     pub blockchain: Option<Arc<RwLock<Blockchain>>>,
+    /// Deterministic shard registry (keyspace layout + validator sets).
+    pub shard_registry: Option<Arc<RwLock<ShardRegistry>>>,
+    /// Cross-shard two-phase-commit coordinator manager.
+    pub cross_shard_2pc: Option<Arc<Mutex<CoordinatorManager>>>,
+    /// AI transaction-advisory layer (FeatureExtractor + AIDecisionModule).
+    pub ai_advisory: Option<Arc<Mutex<TxAdvisoryLayer>>>,
+    /// Chain indexer service (blocks/txs/accounts queryable indexes).
+    pub indexer: Option<Arc<IndexerService>>,
 }
 
 impl RpcState {
@@ -197,6 +211,10 @@ impl RpcState {
             transaction_pool: None,
             p2p_node: None,
             blockchain: None,
+            shard_registry: None,
+            cross_shard_2pc: None,
+            ai_advisory: None,
+            indexer: None,
         }
     }
 
@@ -274,6 +292,30 @@ impl RpcState {
     /// Attach the live `Blockchain` so faucet credits update the in-memory consensus state.
     pub fn with_blockchain(mut self, blockchain: Arc<RwLock<Blockchain>>) -> Self {
         self.blockchain = Some(blockchain);
+        self
+    }
+
+    /// Attach the deterministic shard registry for `/rpc/shards`.
+    pub fn with_shard_registry(mut self, registry: Arc<RwLock<ShardRegistry>>) -> Self {
+        self.shard_registry = Some(registry);
+        self
+    }
+
+    /// Attach the cross-shard2PC coordinator manager for `/rpc/shards/2pc`.
+    pub fn with_cross_shard_2pc(mut self, coordinators: Arc<Mutex<CoordinatorManager>>) -> Self {
+        self.cross_shard_2pc = Some(coordinators);
+        self
+    }
+
+    /// Attach the AI advisory layer for `/rpc/ai/*` and admission advice.
+    pub fn with_ai_advisory(mut self, advisory: Arc<Mutex<TxAdvisoryLayer>>) -> Self {
+        self.ai_advisory = Some(advisory);
+        self
+    }
+
+    /// Attach the chain indexer for `/rpc/index/*` queries.
+    pub fn with_indexer(mut self, indexer: Arc<IndexerService>) -> Self {
+        self.indexer = Some(indexer);
         self
     }
 
@@ -494,6 +536,48 @@ fn admission_backpressure_response(queue_depth: usize) -> warp::reply::Response 
     response
 }
 
+/// Build live network telemetry for the AI advisory pipeline from the
+/// attached state, validator registry, and chain height. Returns `None`
+/// when inputs are insufficient (the extractor requires validators).
+fn live_telemetry(st: &RpcState) -> Option<OnChainTelemetry> {
+    let state_mgr = st.state_mgr.as_ref()?;
+    let height = state_mgr.lock().block_height();
+    let blocks_per_epoch = st.blocks_per_epoch.unwrap_or(100).max(1);
+    let epoch = height / blocks_per_epoch;
+    let validators: Vec<ValidatorMetrics> = st
+        .validator_registry
+        .as_ref()
+        .map(|registry| {
+            registry
+                .lock()
+                .get_active_validators()
+                .iter()
+                .enumerate()
+                .map(|(index, validator)| ValidatorMetrics {
+                    id: format!("validator-{index}"),
+                    proposals: 0,
+                    missed: 0,
+                    stake: u128::from(validator.stake),
+                    is_active: true,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let validator_count = validators.len() as u64;
+    if validator_count == 0 {
+        return None;
+    }
+    Some(telemetry_from_parts(
+        epoch,
+        validator_count,
+        validator_count,
+        blocks_per_epoch,
+        validators,
+        1_000,
+        0,
+    ))
+}
+
 async fn admit_rpc_transaction(
     st: RpcState,
     tx: bleep_core::transaction::ZKTransaction,
@@ -511,6 +595,35 @@ async fn admit_rpc_transaction(
                 status: "timestamp_outside_configured_replay_window",
                 http_status: warp::http::StatusCode::BAD_REQUEST,
             };
+        }
+    }
+
+    // ── AI advisory (Phase 3): deterministic feature extraction + signed
+    // anomaly assessment. Advisory by default (observes and records);
+    // BLEEP_AI_ENFORCE=1 upgrades Reject verdicts to admission failures.
+    // Fail-open: an unavailable AI opinion never blocks admission. ──
+    if let Some(advisory) = st.ai_advisory.as_ref() {
+        if let Some(telemetry) = live_telemetry(&st) {
+            let assessment = advisory.lock().assess(&telemetry);
+            match assessment {
+                Ok(advice) => {
+                    if advisory.lock().should_block(&advice) {
+                        log::warn!(
+                            "RPC transaction {tx_id} blocked by AI advisory: {:?} ({:.1})",
+                            advice.classification,
+                            advice.anomaly_score
+                        );
+                        return TxAdmissionOutcome {
+                            tx_id,
+                            status: "ai_advisory_rejected",
+                            http_status: warp::http::StatusCode::FORBIDDEN,
+                        };
+                    }
+                }
+                Err(error) => {
+                    log::warn!("AI advisory skipped for {tx_id}: {error}");
+                }
+            }
         }
     }
 
@@ -904,13 +1017,473 @@ pub fn parse_unstake_request(data: &[u8]) -> Result<UnstakeRequest, serde_json::
 // ─── Route factory ────────────────────────────────────────────────────────────
 
 /// Build the complete warp filter for the BLEEP RPC API.
+/// Sharding RPC: registry snapshot, per-shard detail with real state
+/// roots derived from live account data, and cross-shard2PC status.
+/// Chain-indexer RPC: service status plus block/transaction/address
+/// lookups backed by the live IndexerService indexes.
+pub fn index_routes(
+    state_inner: Arc<RpcState>,
+) -> impl Filter<Extract = (impl Reply,), Error = warp::Rejection> + Clone {
+    let status_state = Arc::clone(&state_inner);
+    let status = warp::path!("rpc" / "index" / "status")
+        .and(warp::get())
+        .map(move || {
+            let Some(indexer) = status_state.indexer.as_ref() else {
+                return warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({"error": "indexer not attached"})),
+                    warp::http::StatusCode::SERVICE_UNAVAILABLE,
+                );
+            };
+            warp::reply::with_status(
+                warp::reply::json(&serde_json::json!({
+                    "head_height": indexer.blocks.head_height(),
+                    "head_hash": indexer.blocks.head_hash(),
+                    "total_blocks": indexer.blocks.total(),
+                    "confirmed_txs": indexer.txs.confirmed_count(),
+                    "pending_txs": indexer.txs.pending_count(),
+                })),
+                warp::http::StatusCode::OK,
+            )
+        });
+
+    let block_state = Arc::clone(&state_inner);
+    let block = warp::path!("rpc" / "index" / "block" / u64)
+        .and(warp::get())
+        .map(move |height: u64| {
+            let Some(indexer) = block_state.indexer.as_ref() else {
+                return warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({"error": "indexer not attached"})),
+                    warp::http::StatusCode::SERVICE_UNAVAILABLE,
+                );
+            };
+            match indexer.blocks.get_by_height(height) {
+                Some(record) => warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({
+                        "hash": record.hash,
+                        "parent_hash": record.parent_hash,
+                        "height": record.height,
+                        "epoch": record.epoch,
+                        "shard_id": record.shard_id,
+                        "timestamp": record.timestamp,
+                        "producer": record.producer,
+                        "transaction_count": record.transaction_count,
+                        "state_root": record.state_root,
+                        "gas_used": record.gas_used,
+                    })),
+                    warp::http::StatusCode::OK,
+                ),
+                None => warp::reply::with_status(
+                    warp::reply::json(
+                        &serde_json::json!({"error": format!("block {height} not indexed")}),
+                    ),
+                    warp::http::StatusCode::NOT_FOUND,
+                ),
+            }
+        });
+
+    let tx_state = Arc::clone(&state_inner);
+    let tx = warp::path!("rpc" / "index" / "tx" / String)
+        .and(warp::get())
+        .map(move |tx_hash: String| {
+            let Some(indexer) = tx_state.indexer.as_ref() else {
+                return warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({"error": "indexer not attached"})),
+                    warp::http::StatusCode::SERVICE_UNAVAILABLE,
+                );
+            };
+            match indexer.txs.get(&tx_hash) {
+                Some(record) => warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({
+                        "hash": record.hash,
+                        "sender": record.sender,
+                        "receiver": record.receiver,
+                        "amount": record.amount,
+                        "fee": record.fee,
+                        "nonce": record.nonce,
+                        "block_height": record.block_height,
+                    })),
+                    warp::http::StatusCode::OK,
+                ),
+                None => warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({"error": "transaction not indexed"})),
+                    warp::http::StatusCode::NOT_FOUND,
+                ),
+            }
+        });
+
+    let address_state = Arc::clone(&state_inner);
+    let address = warp::path!("rpc" / "index" / "address" / String)
+        .and(warp::get())
+        .map(move |addr: String| {
+            let Some(indexer) = address_state.indexer.as_ref() else {
+                return warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({"error": "indexer not attached"})),
+                    warp::http::StatusCode::SERVICE_UNAVAILABLE,
+                );
+            };
+            let sent: Vec<String> = indexer
+                .txs
+                .txs_by_sender(&addr)
+                .into_iter()
+                .map(|record| record.hash)
+                .collect();
+            let received: Vec<String> = indexer
+                .txs
+                .txs_by_receiver(&addr)
+                .into_iter()
+                .map(|record| record.hash)
+                .collect();
+            warp::reply::with_status(
+                warp::reply::json(&serde_json::json!({
+                    "address": addr,
+                    "sent": sent,
+                    "received": received,
+                })),
+                warp::http::StatusCode::OK,
+            )
+        });
+
+    status.or(block).or(tx).or(address)
+}
+
+/// AI advisory RPC: pipeline status (incl. enforcement mode and the most
+/// recent advice) and on-demand assessment against live telemetry.
+pub fn ai_routes(
+    state_inner: Arc<RpcState>,
+) -> impl Filter<Extract = (impl Reply,), Error = warp::Rejection> + Clone {
+    let status_state = Arc::clone(&state_inner);
+    let status = warp::path!("rpc" / "ai" / "status")
+        .and(warp::get())
+        .map(move || {
+            let Some(advisory) = status_state.ai_advisory.as_ref() else {
+                return warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({"error": "AI advisory not attached"})),
+                    warp::http::StatusCode::SERVICE_UNAVAILABLE,
+                );
+            };
+            let guard = advisory.lock();
+            warp::reply::with_status(
+                warp::reply::json(&serde_json::json!({
+                    "module": "AIDecisionModule",
+                    "extractor": "FeatureExtractor",
+                    "pipeline": "telemetry -> deterministic features -> signed anomaly assessment -> advice",
+                    "enforce": guard.enforce,
+                    "enforce_env": "BLEEP_AI_ENFORCE",
+                    "last_advice": guard.last_advice,
+                    "invariant": "AI advises only - cannot execute changes",
+                })),
+                warp::http::StatusCode::OK,
+            )
+        });
+
+    let assess_state = Arc::clone(&state_inner);
+    let assess = warp::path!("rpc" / "ai" / "assess")
+        .and(warp::get())
+        .map(move || {
+            let Some(advisory) = assess_state.ai_advisory.as_ref() else {
+                return warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({"error": "AI advisory not attached"})),
+                    warp::http::StatusCode::SERVICE_UNAVAILABLE,
+                );
+            };
+            let Some(telemetry) = live_telemetry(&assess_state) else {
+                return warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({
+                        "error": "insufficient live telemetry for assessment"
+                    })),
+                    warp::http::StatusCode::SERVICE_UNAVAILABLE,
+                );
+            };
+            let mut guard = advisory.lock();
+            match guard.assess(&telemetry) {
+                Ok(advice) => warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({"advice": advice})),
+                    warp::http::StatusCode::OK,
+                ),
+                Err(error) => warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({"error": error})),
+                    warp::http::StatusCode::INTERNAL_SERVER_ERROR,
+                ),
+            }
+        });
+
+    status.or(assess)
+}
+
+pub fn shard_routes(
+    state_inner: Arc<RpcState>,
+) -> impl Filter<Extract = (impl Reply,), Error = warp::Rejection> + Clone {
+    let list_state = Arc::clone(&state_inner);
+    let list = warp::path!("rpc" / "shards").and(warp::get()).map(move || {
+        let registry = match list_state.shard_registry.as_ref() {
+            Some(registry) => registry,
+            None => {
+                return warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({"error": "shard registry not attached"})),
+                    warp::http::StatusCode::SERVICE_UNAVAILABLE,
+                )
+            }
+        };
+        let snapshot = match registry.read() {
+            Ok(guard) => guard.snapshot(),
+            Err(_) => {
+                return warp::reply::with_status(
+                    warp::reply::json(
+                        &serde_json::json!({"error": "shard registry lock poisoned"}),
+                    ),
+                    warp::http::StatusCode::INTERNAL_SERVER_ERROR,
+                )
+            }
+        };
+        let two_pc_active = list_state
+            .cross_shard_2pc
+            .as_ref()
+            .map(|coordinators| coordinators.lock().active_count())
+            .unwrap_or(0);
+        let shards: Vec<serde_json::Value> = snapshot
+            .shards_by_id
+            .iter()
+            .map(|(shard_id, shard)| {
+                serde_json::json!({
+                    "id": shard_id.0,
+                    "status": format!("{:?}", shard.status),
+                    "proposer": shard.validators.get_proposer().map(hex::encode),
+                    "validator_count": shard.validators.validators.len(),
+                    "keyspace": format!(
+                        "{}..{}",
+                        hex::encode(&shard.keyspace_start),
+                        hex::encode(&shard.keyspace_end)
+                    ),
+                    "committed_tx_count": shard.committed_tx_count,
+                    "pending": shard.pending_transactions.len(),
+                    "state_root": shard.state_root.root_hash,
+                })
+            })
+            .collect();
+        warp::reply::with_status(
+            warp::reply::json(&serde_json::json!({
+                "epoch": snapshot.epoch_id.0,
+                "protocol_version": bleep_core::block::CURRENT_PROTOCOL_VERSION,
+                "shard_count": snapshot.shard_count,
+                "registry_root": snapshot.registry_root,
+                "shards": shards,
+                "two_pc": {"active": two_pc_active},
+            })),
+            warp::http::StatusCode::OK,
+        )
+    });
+
+    let detail_state = Arc::clone(&state_inner);
+    let detail = warp::path!("rpc" / "shards" / u64)
+        .and(warp::get())
+        .map(move |raw_shard_id: u64| {
+            let (registry, state_manager) = match (
+                detail_state.shard_registry.as_ref(),
+                detail_state.state_mgr.as_ref(),
+            ) {
+                (Some(registry), Some(state_manager)) => (registry, state_manager),
+                _ => {
+                    return warp::reply::with_status(
+                        warp::reply::json(&serde_json::json!({"error": "shard layer not attached"})),
+                        warp::http::StatusCode::SERVICE_UNAVAILABLE,
+                    )
+                }
+            };
+            // Export live balances first (state lock), then consult the
+            // registry (read lock) — locks are never nested.
+            let balances = {
+                let state_guard = state_manager.lock();
+                state_guard.export_balances()
+            };
+            let guard = match registry.read() {
+                Ok(guard) => guard,
+                Err(_) => {
+                    return warp::reply::with_status(
+                        warp::reply::json(&serde_json::json!({"error": "shard registry lock poisoned"})),
+                        warp::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    )
+                }
+            };
+            let shard_id = ShardId(raw_shard_id);
+            let shard = match guard.get_shard(shard_id) {
+                Some(shard) => shard.clone(),
+                None => {
+                    return warp::reply::with_status(
+                        warp::reply::json(&serde_json::json!({"error": format!("shard {raw_shard_id} not found")})),
+                        warp::http::StatusCode::NOT_FOUND,
+                    )
+                }
+            };
+            let mut shard_lines: Vec<String> = balances
+                .iter()
+                .filter_map(|(address, balance)| {
+                    let is_home = guard
+                        .find_shard_for_key(address.as_bytes())
+                        .map(|home| home == shard_id)
+                        .unwrap_or(false);
+                    is_home.then(|| format!("{address}:{balance}"))
+                })
+                .collect();
+            shard_lines.sort();
+            let joined = shard_lines.join("\n");
+            let per_shard_root = ShardStateRoot::compute_from_data(joined.as_bytes());
+            warp::reply::with_status(
+                warp::reply::json(&serde_json::json!({
+                    "id": shard.id.0,
+                    "status": format!("{:?}", shard.status),
+                    "epoch": shard.epoch_id.0,
+                    "proposer": shard.validators.get_proposer().map(hex::encode),
+                    "validators": shard.validators.validators,
+                    "keyspace": format!(
+                        "{}..{}",
+                        hex::encode(&shard.keyspace_start),
+                        hex::encode(&shard.keyspace_end)
+                    ),
+                    "committed_tx_count": shard.committed_tx_count,
+                    "pending": shard.pending_transactions.len(),
+                    "registry_state_root": shard.state_root.root_hash,
+                    "per_shard_state_root": per_shard_root.root_hash,
+                    "account_count": shard_lines.len(),
+                })),
+                warp::http::StatusCode::OK,
+            )
+        });
+
+    let two_pc_state = Arc::clone(&state_inner);
+    let two_pc = warp::path!("rpc" / "shards" / "2pc" / String)
+        .and(warp::get())
+        .map(move |tx_id_hex: String| {
+            let coordinators = match two_pc_state.cross_shard_2pc.as_ref() {
+                Some(coordinators) => coordinators,
+                None => {
+                    return warp::reply::with_status(
+                        warp::reply::json(
+                            &serde_json::json!({"error": "cross-shard2PC not attached"}),
+                        ),
+                        warp::http::StatusCode::SERVICE_UNAVAILABLE,
+                    )
+                }
+            };
+            let bytes = match hex::decode(tx_id_hex.trim()) {
+                Ok(bytes) if bytes.len() == 32 => {
+                    let mut fixed = [0u8; 32];
+                    fixed.copy_from_slice(&bytes);
+                    fixed
+                }
+                _ => {
+                    return warp::reply::with_status(
+                        warp::reply::json(
+                            &serde_json::json!({"error": "transaction id must be 64 hex chars"}),
+                        ),
+                        warp::http::StatusCode::BAD_REQUEST,
+                    )
+                }
+            };
+            let transaction_id = TransactionId(bytes);
+            let guard = coordinators.lock();
+            if let Some(snapshot) = guard
+                .get_coordinator(&transaction_id)
+                .map(|coordinator| coordinator.get_state_snapshot())
+            {
+                return warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({
+                        "terminal": false,
+                        "coordinator": snapshot,
+                    })),
+                    warp::http::StatusCode::OK,
+                );
+            }
+            if let Some(snapshot) = guard.get_terminal(&transaction_id) {
+                return warp::reply::with_status(
+                    warp::reply::json(&serde_json::json!({
+                        "terminal": true,
+                        "coordinator": snapshot,
+                    })),
+                    warp::http::StatusCode::OK,
+                );
+            }
+            warp::reply::with_status(
+                warp::reply::json(
+                    &serde_json::json!({"error": "cross-shard transaction not found"}),
+                ),
+                warp::http::StatusCode::NOT_FOUND,
+            )
+        });
+
+    list.or(detail).or(two_pc)
+}
+
 pub fn rpc_routes_with_state(
     rpc: RpcState,
 ) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
     // Arc-wrap the whole RpcState for Sprint 7 handler closures
     let state_inner = Arc::new(rpc.clone());
 
-    // GET /rpc/health
+    node_status_routes(rpc.clone())
+        .or(transaction_routes(rpc.clone(), Arc::clone(&state_inner)))
+        .or(chain_query_routes(rpc.clone()))
+        .or(validator_routes(rpc.clone(), Arc::clone(&state_inner)))
+        .or(economics_supply(Arc::clone(&state_inner)))
+        .or(economics_epoch(Arc::clone(&state_inner)))
+        .or(economics_fee(Arc::clone(&state_inner)))
+        .or(oracle_price(Arc::clone(&state_inner)))
+        .or(oracle_operator_register(Arc::clone(&state_inner)))
+        .or(oracle_update(Arc::clone(&state_inner)))
+        .or(connect_intents_pending(Arc::clone(&state_inner)))
+        .or(connect_submit_intent(Arc::clone(&state_inner)))
+        .or(connect_intent_status(Arc::clone(&state_inner)))
+        .or(connect_relay_tx(Arc::clone(&state_inner)))
+        .or(pat_create(Arc::clone(&state_inner)))
+        .or(pat_mint(Arc::clone(&state_inner)))
+        .or(pat_burn(Arc::clone(&state_inner)))
+        .or(pat_transfer(Arc::clone(&state_inner)))
+        .or(pat_approve(Arc::clone(&state_inner)))
+        .or(pat_freeze(Arc::clone(&state_inner)))
+        .or(pat_set_burn_rate(Arc::clone(&state_inner)))
+        .or(pat_set_owner(Arc::clone(&state_inner)))
+        .or(pat_balance(Arc::clone(&state_inner)))
+        .or(pat_info(Arc::clone(&state_inner)))
+        .or(pat_list(Arc::clone(&state_inner)))
+        // ── Sprint 8 ──────────────────────────────────────────────────────
+        .or(faucet_drip(Arc::clone(&state_inner)))
+        .or(faucet_status(Arc::clone(&state_inner)))
+        .or(auth_register_operator(Arc::clone(&state_inner)))
+        .or(auth_register_dapp(Arc::clone(&state_inner)))
+        .or(auth_admin_challenge(Arc::clone(&state_inner)))
+        .or(auth_login(Arc::clone(&state_inner)))
+        .or(auth_logout(Arc::clone(&state_inner)))
+        .or(auth_rotate_secret(Arc::clone(&state_inner)))
+        .or(auth_confirm_secret_rotation(Arc::clone(&state_inner)))
+        .or(auth_audit_export(Arc::clone(&state_inner)))
+        .or(explorer_ui())
+        .or(explorer_api_blocks(Arc::clone(&state_inner)))
+        .or(explorer_api_block(Arc::clone(&state_inner)))
+        .or(explorer_api_transactions(Arc::clone(&state_inner)))
+        .or(explorer_api_transaction(Arc::clone(&state_inner)))
+        .or(explorer_api_address(Arc::clone(&state_inner)))
+        .or(explorer_api_validators(Arc::clone(&state_inner)))
+        .or(metrics_prometheus(Arc::clone(&state_inner)))
+        // ── Sprint 9 ──────────────────────────────────────────────────────
+        .or(chaos_status_route(Arc::clone(&state_inner)))
+        .or(shard_routes(Arc::clone(&state_inner)))
+        .or(ai_routes(Arc::clone(&state_inner)))
+        .or(index_routes(Arc::clone(&state_inner)))
+        .or(ceremony_status_route(Arc::clone(&state_inner)))
+        .or(governance_proposals_route(Arc::clone(&state_inner)))
+        .or(governance_propose_route(Arc::clone(&state_inner)))
+        .or(governance_vote_route(Arc::clone(&state_inner)))
+        .or(layer3_intents_route(Arc::clone(&state_inner)))
+        .or(layer3_intent_submit_route(Arc::clone(&state_inner)))
+        .or(benchmark_result_route(Arc::clone(&state_inner)))
+        .recover(handle_rpc_rejection)
+        .boxed()
+}
+
+// ─── Route group: node status ────────────────────────────────────────────────────────────────
+// GET /rpc/health, /rpc/telemetry, /rpc/wallet, /rpc/ai
+fn node_status_routes(
+    rpc: RpcState,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
     let health = warp::path!("rpc" / "health")
         .and(warp::get())
         .and(with_rpc_state(rpc.clone()))
@@ -1077,6 +1650,15 @@ pub fn rpc_routes_with_state(
         })
     });
 
+    health.or(telemetry).or(wallet).or(ai)
+}
+
+// ─── Route group: transaction ────────────────────────────────────────────────────────────────
+// POST /rpc/tx (submit, binary, batch), /rpc/tx/nonce, /rpc/mint, GET /rpc/tx/history, /rpc/tx/status
+fn transaction_routes(
+    rpc: RpcState,
+    state_inner: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
     // POST /rpc/tx
     let tx_submit = warp::path!("rpc" / "tx")
         .and(warp::post())
@@ -1265,6 +1847,208 @@ pub fn rpc_routes_with_state(
                         });
                     Ok(response.into_response())
                 }
+            },
+        );
+
+    // POST /rpc/tx/anonymous — same admission as /rpc/tx, but propagation is
+    // an onion circuit (dark routing) instead of a plain gossip broadcast.
+    let tx_anonymous = warp::path!("rpc" / "tx" / "anonymous")
+        .and(warp::post())
+        .and(limited_json_body::<TxReq>())
+        .and(auth_filter_with_permission(
+            Arc::clone(&state_inner),
+            Some(Permission::SubmitTransaction),
+        ))
+        .and(with_rpc_state(rpc.clone()))
+        .and_then(
+            |req: TxReq, _claims: SessionClaims, st: RpcState| async move {
+                let Some(p2p_node) = st.p2p_node.clone() else {
+                    let resp = warp::reply::json(&TxResp {
+                        tx_id: "error".to_string(),
+                        status: "P2P node not attached to RPC state",
+                    });
+                    return Ok::<_, warp::Rejection>(
+                        warp::reply::with_status(resp, warp::http::StatusCode::SERVICE_UNAVAILABLE)
+                            .into_response(),
+                    );
+                };
+                let Some(pool) = st.transaction_pool.clone() else {
+                    let resp = warp::reply::json(&TxResp {
+                        tx_id: "error".to_string(),
+                        status: "TransactionPool not attached to RPC state",
+                    });
+                    return Ok::<_, warp::Rejection>(
+                        warp::reply::with_status(resp, warp::http::StatusCode::SERVICE_UNAVAILABLE)
+                            .into_response(),
+                    );
+                };
+
+                let tx = bleep_core::transaction::ZKTransaction {
+                    version: req.version,
+                    chain_id: req.chain_id.clone(),
+                    sender: req.sender.clone(),
+                    receiver: req.receiver.clone(),
+                    amount: req.amount,
+                    fee: req.fee,
+                    timestamp: req.timestamp,
+                    nonce: req.nonce,
+                    signature: req.signature,
+                };
+
+                if let Some(state_mgr) = st.state_mgr.as_ref() {
+                    if let Err(error) = state_mgr
+                        .lock()
+                        .validate_transaction_timestamp(tx.timestamp)
+                    {
+                        let resp = warp::reply::json(&TxResp {
+                            tx_id: "rejected".to_string(),
+                            status: "timestamp_outside_configured_replay_window",
+                        });
+                        log::warn!("RPC anonymous transaction rejected: {error}");
+                        return Ok::<_, warp::Rejection>(
+                            warp::reply::with_status(resp, warp::http::StatusCode::BAD_REQUEST)
+                                .into_response(),
+                        );
+                    }
+                }
+
+                let gossip_payload =
+                    match bincode::serde::encode_to_vec(&tx, bincode::config::standard()) {
+                        Ok(payload) => payload,
+                        Err(error) => {
+                            log::error!("Failed to encode anonymous transaction: {error}");
+                            return Ok::<_, warp::Rejection>(
+                                warp::reply::with_status(
+                                    warp::reply::json(&TxResp {
+                                        tx_id: "error".to_string(),
+                                        status: "encoding_failed",
+                                    }),
+                                    warp::http::StatusCode::INTERNAL_SERVER_ERROR,
+                                )
+                                .into_response(),
+                            );
+                        }
+                    };
+                let tx_id = tx.get_hash();
+
+                let pending = pool.pool_size().await;
+                let pending_bytes = pool.pending_bytes();
+                let (max_entries, max_bytes) = pool.capacity();
+                let transaction_bytes = bleep_core::transaction::transaction_size(&tx);
+                if pending >= max_entries
+                    || pending_bytes.saturating_add(transaction_bytes) > max_bytes
+                {
+                    return mempool_saturated_response(pending);
+                }
+
+                let sig_hash = bleep_sig_availability::hash_sig(&tx.signature);
+                let admitted = if pool.get_sig(&sig_hash).is_some() {
+                    pool.add_transaction_verified(tx).await
+                } else {
+                    let concurrency = Arc::clone(&st.verify_concurrency);
+                    let verification_tx = tx.clone();
+                    let verified = tokio::task::spawn_blocking(move || {
+                        let Ok(_concurrency_permit) = concurrency.blocking_acquire_owned() else {
+                            return false;
+                        };
+                        verification_tx.verify_account_authorization()
+                    })
+                    .await
+                    .unwrap_or(false);
+                    if verified {
+                        pool.add_transaction_verified(tx).await
+                    } else {
+                        false
+                    }
+                };
+
+                if !admitted {
+                    st.tx_rejected_total
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let body = serde_json::to_string(&serde_json::json!({
+                        "tx_id": tx_id,
+                        "error": "transaction validation or admission failed",
+                    }))
+                    .map_err(|error| {
+                        log::error!("Failed to serialize anonymous tx rejection: {error}");
+                        warp::reject::reject()
+                    })?;
+                    let response = warp::http::Response::builder()
+                        .status(warp::http::StatusCode::UNPROCESSABLE_ENTITY)
+                        .header(warp::http::header::CONTENT_TYPE, "application/json")
+                        .body(body)
+                        .unwrap_or_else(|error| {
+                            log::error!("Failed to build anonymous tx rejection: {error}");
+                            warp::http::Response::builder()
+                                .status(warp::http::StatusCode::INTERNAL_SERVER_ERROR)
+                                .header(warp::http::header::CONTENT_TYPE, "application/json")
+                                .body(String::new())
+                                .expect("static response status is valid")
+                        });
+                    return Ok(response.into_response());
+                }
+
+                st.tx_admitted_total
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+
+                // ── Onion propagation ────────────────────────────────────────
+                // Wrap the gossip payload in a signed SecureMessage and hand
+                // it to the dark-routing circuit. The local mempool already
+                // holds the transaction, so a missing relay route degrades
+                // gracefully: the tx is admitted, only anonymity of
+                // propagation is unavailable on this (route-less) node.
+                let inner = {
+                    let mut nonce = [0u8; 16];
+                    nonce.copy_from_slice(&tx_id.as_bytes()[..16.min(tx_id.as_bytes().len())]);
+                    let mut message = bleep_p2p::types::SecureMessage {
+                        version: 1,
+                        sender_id: p2p_node.node_id.clone(),
+                        message_type: MessageType::Transaction,
+                        payload: gossip_payload,
+                        signature: Vec::new(),
+                        hop_count: 0,
+                        nonce,
+                        timestamp: std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0),
+                    };
+                    message.signature = p2p_node
+                        .identity
+                        .identity_keypair
+                        .sign(&message.signing_bytes());
+                    message
+                };
+                let wire = match bincode::serde::encode_to_vec(&inner, bincode::config::standard())
+                {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        log::error!("Failed to encode onion inner message: {error}");
+                        Vec::new()
+                    }
+                };
+                let onion_status = if wire.is_empty() {
+                    "onion_encode_failed".to_string()
+                } else {
+                    match p2p_node
+                        .dark_routing
+                        .send_anonymous_message(&p2p_node.node_id, &wire, MessageType::Transaction)
+                        .await
+                    {
+                        Ok(()) => "onion_dispatched".to_string(),
+                        Err(error) => format!("onion_unavailable: {error}"),
+                    }
+                };
+
+                let resp = warp::reply::json(&serde_json::json!({
+                    "tx_id": tx_id,
+                    "status": "accepted_durable",
+                    "propagation": onion_status,
+                }));
+                Ok(
+                    warp::reply::with_status(resp, warp::http::StatusCode::ACCEPTED)
+                        .into_response(),
+                )
             },
         );
 
@@ -1606,6 +2390,21 @@ pub fn rpc_routes_with_state(
         })
         .boxed();
 
+    tx_submit
+        .or(tx_anonymous)
+        .or(tx_binary)
+        .or(tx_batch)
+        .or(tx_nonce)
+        .or(mint)
+        .or(tx_history)
+        .or(tx_status)
+}
+
+// ─── Route group: chain query ────────────────────────────────────────────────────────────────
+// GET /rpc/block/latest, /rpc/block/{id}, /rpc/state/{addr}, /rpc/proof/{addr}
+fn chain_query_routes(
+    rpc: RpcState,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
     // GET /rpc/block/latest
     let block_latest = warp::path!("rpc" / "block" / "latest")
         .and(warp::get())
@@ -1707,6 +2506,15 @@ pub fn rpc_routes_with_state(
             },
         );
 
+    block_latest.or(block_by_id).or(state_query).or(proof_query)
+}
+
+// ─── Route group: validator ──────────────────────────────────────────────────────────────────
+// POST /rpc/validator/stake, /rpc/validator/unstake; GET /rpc/validator/list, /rpc/validator/status/{id}, /rpc/validator/evidence
+fn validator_routes(
+    rpc: RpcState,
+    state_inner: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
     // ── Sprint 6: Validator / Staking endpoints ───────────────────────────────
 
     // POST /rpc/validator/stake
@@ -2125,77 +2933,11 @@ pub fn rpc_routes_with_state(
             },
         );
 
-    health
-        .or(telemetry)
-        .or(wallet)
-        .or(ai)
-        .or(tx_submit)
-        .or(tx_binary)
-        .or(tx_batch)
-        .or(tx_nonce)
-        .or(mint)
-        .or(tx_history)
-        .or(tx_status)
-        .or(block_latest)
-        .or(block_by_id)
-        .or(state_query)
-        .or(proof_query)
-        .or(validator_stake)
+    validator_stake
         .or(validator_unstake)
         .or(validator_list)
         .or(validator_status)
         .or(validator_evidence)
-        .or(economics_supply(Arc::clone(&state_inner)))
-        .or(economics_epoch(Arc::clone(&state_inner)))
-        .or(economics_fee(Arc::clone(&state_inner)))
-        .or(oracle_price(Arc::clone(&state_inner)))
-        .or(oracle_operator_register(Arc::clone(&state_inner)))
-        .or(oracle_update(Arc::clone(&state_inner)))
-        .or(connect_intents_pending(Arc::clone(&state_inner)))
-        .or(connect_submit_intent(Arc::clone(&state_inner)))
-        .or(connect_intent_status(Arc::clone(&state_inner)))
-        .or(connect_relay_tx(Arc::clone(&state_inner)))
-        .or(pat_create(Arc::clone(&state_inner)))
-        .or(pat_mint(Arc::clone(&state_inner)))
-        .or(pat_burn(Arc::clone(&state_inner)))
-        .or(pat_transfer(Arc::clone(&state_inner)))
-        .or(pat_approve(Arc::clone(&state_inner)))
-        .or(pat_freeze(Arc::clone(&state_inner)))
-        .or(pat_set_burn_rate(Arc::clone(&state_inner)))
-        .or(pat_set_owner(Arc::clone(&state_inner)))
-        .or(pat_balance(Arc::clone(&state_inner)))
-        .or(pat_info(Arc::clone(&state_inner)))
-        .or(pat_list(Arc::clone(&state_inner)))
-        // ── Sprint 8 ──────────────────────────────────────────────────────
-        .or(faucet_drip(Arc::clone(&state_inner)))
-        .or(faucet_status(Arc::clone(&state_inner)))
-        .or(auth_register_operator(Arc::clone(&state_inner)))
-        .or(auth_register_dapp(Arc::clone(&state_inner)))
-        .or(auth_admin_challenge(Arc::clone(&state_inner)))
-        .or(auth_login(Arc::clone(&state_inner)))
-        .or(auth_logout(Arc::clone(&state_inner)))
-        .or(auth_rotate_secret(Arc::clone(&state_inner)))
-        .or(auth_confirm_secret_rotation(Arc::clone(&state_inner)))
-        .or(auth_audit_export(Arc::clone(&state_inner)))
-        .or(explorer_ui())
-        .or(explorer_api_blocks(Arc::clone(&state_inner)))
-        .or(explorer_api_block(Arc::clone(&state_inner)))
-        .or(explorer_api_transactions(Arc::clone(&state_inner)))
-        .or(explorer_api_transaction(Arc::clone(&state_inner)))
-        .or(explorer_api_address(Arc::clone(&state_inner)))
-        .or(explorer_api_validators(Arc::clone(&state_inner)))
-        .or(metrics_prometheus(Arc::clone(&state_inner)))
-        // ── Sprint 9 ──────────────────────────────────────────────────────
-        .or(chaos_status_route(Arc::clone(&state_inner)))
-        .or(ceremony_status_route(Arc::clone(&state_inner)))
-        .or(governance_proposals_route(Arc::clone(&state_inner)))
-        .or(governance_propose_route(Arc::clone(&state_inner)))
-        .or(governance_vote_route(Arc::clone(&state_inner)))
-        .or(layer3_intents_route(Arc::clone(&state_inner)))
-        .or(layer3_intent_submit_route(Arc::clone(&state_inner)))
-        .or(benchmark_result_route(Arc::clone(&state_inner)))
-        .recover(handle_rpc_rejection)
-        .boxed()
 }
 
 async fn handle_rpc_rejection(
@@ -5282,1488 +6024,11 @@ bleep_disk_usage_percent {disk_usage_percent}
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use bleep_core::block::Block;
-    use bleep_core::blockchain::{Blockchain, BlockchainState as CoreBlockchainState};
-    use bleep_core::transaction::ZKTransaction;
-    use bleep_core::transaction_pool::TransactionPool;
-    use bleep_crypto::tx_signer::{generate_tx_keypair, sign_tx_payload, tx_payload};
-    use bleep_state::state_manager::StateManager;
-    use std::sync::{Arc, RwLock};
-    use warp::test::request;
-
-    #[test]
-    fn transaction_signature_accepts_legacy_bytes_and_compact_base64() {
-        let fields = serde_json::json!({
-            "chain_id": "test-chain",
-            "sender": "sender",
-            "receiver": "receiver",
-            "amount": 1,
-            "timestamp": 1,
-            "nonce": 0,
-        });
-        for signature in [
-            serde_json::json!([1, 2, 255]),
-            serde_json::json!(STANDARD.encode([1, 2, 255])),
-        ] {
-            let mut request = fields.clone();
-            request["signature"] = signature;
-            let parsed = TxReq::parse(&serde_json::to_vec(&request).unwrap())
-                .expect("parse transaction signature encoding");
-            assert_eq!(parsed.signature, [1, 2, 255]);
-        }
-    }
-
-    // Tokio (not std) mutex: the guard is held across this module's `await`s
-    // while serializing faucet env-var mutation between parallel tests.
-    // LazyLock because tokio's Mutex::new is not a const fn.
-    static FAUCET_NETWORK_MODE_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
-        std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
-
-    #[tokio::test]
-    async fn limited_json_body_accepts_bounded_and_rejects_oversized_payloads() {
-        let route = warp::path("bounded")
-            .and(limited_json_body::<serde_json::Value>())
-            .map(|value| warp::reply::json(&value));
-
-        let accepted = request()
-            .method("POST")
-            .path("/bounded")
-            .header("content-type", "application/json")
-            .body(r#"{"ok":true}"#)
-            .reply(&route)
-            .await;
-        assert_eq!(accepted.status(), warp::http::StatusCode::OK);
-
-        let oversized_body = " ".repeat(MAX_RPC_JSON_BODY_BYTES as usize + 1);
-        let rejected = request()
-            .method("POST")
-            .path("/bounded")
-            .header("content-type", "application/json")
-            .body(oversized_body)
-            .reply(&route)
-            .await;
-        assert_eq!(rejected.status(), warp::http::StatusCode::PAYLOAD_TOO_LARGE);
-    }
-
-    #[tokio::test]
-    async fn governance_routes_report_not_implemented_instead_of_mock_success() {
-        use bleep_auth::Role;
-
-        let auth_service = Arc::new(AuthService::new((0u8..32).collect()).expect("auth service"));
-        auth_service
-            .rbac
-            .assign_role("validator-1", Role::Validator);
-        let token = auth_service
-            .sessions
-            .issue(
-                "validator-1",
-                &[Role::Validator],
-                chrono::Duration::hours(1),
-            )
-            .await
-            .expect("validator token");
-        let bearer = format!("Bearer {}", token.token);
-        let state = Arc::new(RpcState::new().with_auth_service(auth_service));
-
-        let proposals = request()
-            .method("GET")
-            .path("/rpc/governance/proposals")
-            .reply(&governance_proposals_route(Arc::clone(&state)))
-            .await;
-        assert_eq!(proposals.status(), warp::http::StatusCode::NOT_IMPLEMENTED);
-        let proposals_body: serde_json::Value =
-            serde_json::from_slice(proposals.body()).expect("valid proposals error JSON");
-        assert_eq!(
-            proposals_body["error"],
-            "Governance proposals are unavailable until the governance engine is integrated."
-        );
-
-        let propose = request()
-            .method("POST")
-            .path("/rpc/governance/propose")
-            .header("authorization", bearer.as_str())
-            .json(&serde_json::json!({
-                "title": "A proposal that must not be accepted",
-                "deposit": 10_000_000_000_000u64
-            }))
-            .reply(&governance_propose_route(Arc::clone(&state)))
-            .await;
-        assert_eq!(propose.status(), warp::http::StatusCode::NOT_IMPLEMENTED);
-
-        let vote = request()
-            .method("POST")
-            .path("/rpc/governance/vote")
-            .header("authorization", bearer.as_str())
-            .json(&serde_json::json!({
-                "proposal_id": 1,
-                "voter": "spoofed-voter",
-                "vote": "yes"
-            }))
-            .reply(&governance_vote_route(Arc::clone(&state)))
-            .await;
-        assert_eq!(vote.status(), warp::http::StatusCode::NOT_IMPLEMENTED);
-    }
-
-    #[tokio::test]
-    async fn layer3_routes_report_not_implemented_without_a_bridge_backend() {
-        let state = Arc::new(RpcState::new());
-
-        let intents = request()
-            .method("GET")
-            .path("/rpc/layer3/intents")
-            .reply(&layer3_intents_route(Arc::clone(&state)))
-            .await;
-        assert_eq!(intents.status(), warp::http::StatusCode::NOT_IMPLEMENTED);
-
-        let submit = request()
-            .method("POST")
-            .path("/rpc/layer3/intent")
-            .json(&serde_json::json!({
-                "sender": "sender",
-                "recipient": "recipient",
-                "amount": 100
-            }))
-            .reply(&layer3_intent_submit_route(state))
-            .await;
-        assert_eq!(submit.status(), warp::http::StatusCode::NOT_IMPLEMENTED);
-        let submit_body: serde_json::Value =
-            serde_json::from_slice(submit.body()).expect("valid intent error JSON");
-        assert_eq!(
-            submit_body["error"],
-            "Layer 3 bridge intent submission is unavailable until a bridge backend is integrated."
-        );
-        assert!(submit_body.get("intent_id").is_none());
-    }
-
-    #[test]
-    fn escrow_proof_input_has_no_placeholder_fallback() {
-        assert_eq!(decode_escrow_proof(None), Err("MissingEscrowProof"));
-        assert_eq!(
-            decode_escrow_proof(Some("not-hex")),
-            Err("InvalidEscrowProof")
-        );
-        assert_eq!(decode_escrow_proof(Some("")), Err("InvalidEscrowProof"));
-        assert_eq!(decode_escrow_proof(Some("a55a")), Ok(vec![0xA5, 0x5A]));
-    }
-
-    #[tokio::test]
-    async fn validator_stake_is_queued_as_a_signed_consensus_transaction() {
-        use bleep_crypto::pq_crypto::KyberKem;
-
-        let (signing_public_key, secret_key) = generate_tx_keypair();
-        let account = bleep_crypto::tx_signer::derive_account_address(&signing_public_key);
-        let (kyber_key, _) = KyberKem::keygen().unwrap();
-        let kyber_public_key = kyber_key.to_vec();
-        let (substituted_key, _) = KyberKem::keygen().unwrap();
-        let substituted_key = substituted_key.to_vec();
-        let vrf_secret = [0x29; 128];
-        let vrf_public_key =
-            bleep_consensus::pos_engine::PoSConsensusEngine::derive_vrf_public_key(&vrf_secret)
-                .unwrap();
-        let amount = 3_000;
-        let timestamp = now_secs();
-        let fee = bleep_core::transaction::MIN_TRANSACTION_FEE;
-        let payload = bleep_crypto::tx_signer::validator_stake_payload_v2(
-            bleep_crypto::DEFAULT_CHAIN_ID,
-            &account,
-            bleep_crypto::tx_signer::ValidatorKeyBindings {
-                label: "candidate-a",
-                kyber_public_key: &kyber_public_key,
-                vrf_public_key: &vrf_public_key,
-            },
-            amount,
-            fee,
-            timestamp,
-            0,
-        );
-        let proof = sign_tx_payload(&payload, &secret_key).unwrap();
-        let req = StakeRequest {
-            tx_type: "stake".into(),
-            amount,
-            label: "candidate-a".into(),
-            timestamp,
-            signing_public_key: Some(hex::encode(&signing_public_key)),
-            proof: Some(hex::encode(&proof)),
-            kyber_public_key: Some(hex::encode(&kyber_public_key)),
-            vrf_public_key: Some(hex::encode(&vrf_public_key)),
-        };
-
-        let state_manager = Arc::new(Mutex::new(StateManager::new()));
-        state_manager
-            .lock()
-            .set_balance(&account, 10_000)
-            .expect("seed account balance");
-        let pool = TransactionPool::new_with_state(
-            10,
-            bleep_crypto::DEFAULT_CHAIN_ID,
-            Some(Arc::clone(&state_manager)),
-        );
-        let error = create_validator_stake_transaction(
-            req.clone(),
-            signing_public_key.clone(),
-            proof.clone(),
-            substituted_key,
-            vrf_public_key.clone(),
-            bleep_crypto::DEFAULT_CHAIN_ID,
-            0,
-        )
-        .expect_err("a mismatched Kyber key must not produce a stake transaction");
-        assert_eq!(error.0, warp::http::StatusCode::UNAUTHORIZED);
-
-        let transaction = create_validator_stake_transaction(
-            req,
-            signing_public_key,
-            proof,
-            kyber_public_key.clone(),
-            vrf_public_key.clone(),
-            bleep_crypto::DEFAULT_CHAIN_ID,
-            0,
-        )
-        .unwrap();
-        assert!(transaction.verify_account_authorization());
-        assert_eq!(
-            transaction.receiver,
-            bleep_crypto::tx_signer::validator_stake_receiver(
-                "candidate-a",
-                &kyber_public_key,
-                &vrf_public_key,
-            )
-        );
-        let block_transaction = bleep_core::block::Transaction {
-            version: transaction.version,
-            chain_id: transaction.chain_id.clone(),
-            sender: transaction.sender.clone(),
-            receiver: transaction.receiver.clone(),
-            amount: transaction.amount,
-            fee: transaction.fee,
-            timestamp: transaction.timestamp,
-            nonce: transaction.nonce,
-            signature: transaction.signature.clone(),
-        };
-        assert_eq!(
-            bleep_core::transaction::transaction_execution_receiver(
-                &block_transaction.sender,
-                &block_transaction.receiver,
-                block_transaction.timestamp,
-            )
-            .unwrap(),
-            bleep_core::transaction::validator_bond_account("candidate-a", timestamp)
-        );
-        let identity =
-            bleep_consensus::validator_identity::validator_identity_from_stake_transaction(
-                &block_transaction,
-                0,
-            )
-            .unwrap()
-            .unwrap();
-        assert_eq!(identity.id, format!("val-candidate-a-{timestamp}"));
-        assert!(pool.add_transaction(transaction).await);
-        assert_eq!(pool.peek_for_block(10).await.len(), 1);
-        assert_eq!(state_manager.lock().get_balance(&account), 10_000);
-        assert_eq!(state_manager.lock().get_nonce(&account), 0);
-    }
-
-    fn sign_pat_request<T: Serialize>(
-        endpoint: &str,
-        request: &T,
-        chain_id: &str,
-        nonce: u64,
-        secret_key: &[u8],
-    ) -> Vec<u8> {
-        let mut request = serde_json::to_value(request).unwrap();
-        request.as_object_mut().unwrap().remove("signature");
-        let payload = serde_json::to_vec(&PatSignedPayload {
-            domain: "BLEEP:PAT:INTENT:V1",
-            endpoint: endpoint.to_string(),
-            chain_id: chain_id.to_string(),
-            nonce,
-            request,
-        })
-        .unwrap();
-        sign_tx_payload(&payload, secret_key).unwrap()
-    }
-
-    #[test]
-    fn pat_request_requires_wallet_signature_and_principal_binding() {
-        let (public_key, secret_key) = generate_tx_keypair();
-        let owner = hex_to_address(&bleep_crypto::derive_account_address(&public_key)).unwrap();
-        let mut request = PatTransferReq {
-            symbol: "USDB".into(),
-            from: address_to_hex(&owner),
-            to: "01".into(),
-            amount: "10".into(),
-            public_key: hex::encode(&public_key),
-            signature: String::new(),
-            chain_id: bleep_crypto::DEFAULT_CHAIN_ID.into(),
-            nonce: 1,
-        };
-        request.signature = hex::encode(sign_pat_request(
-            "/rpc/pat/transfer",
-            &request,
-            &request.chain_id,
-            request.nonce,
-            &secret_key,
-        ));
-
-        assert!(verify_pat_request(
-            "/rpc/pat/transfer",
-            &request,
-            &request.public_key,
-            &request.signature,
-            &request.chain_id,
-            request.nonce,
-            &owner,
-        )
-        .is_ok());
-        assert!(verify_pat_request(
-            "/rpc/pat/burn",
-            &request,
-            &request.public_key,
-            &request.signature,
-            &request.chain_id,
-            request.nonce,
-            &owner,
-        )
-        .is_err());
-
-        let mut forged_owner = owner;
-        forged_owner[0] ^= 1;
-        assert!(verify_pat_request(
-            "/rpc/pat/transfer",
-            &request,
-            &request.public_key,
-            &request.signature,
-            &request.chain_id,
-            request.nonce,
-            &forged_owner,
-        )
-        .is_err());
-
-        request.amount = "11".into();
-        assert!(verify_pat_request(
-            "/rpc/pat/transfer",
-            &request,
-            &request.public_key,
-            &request.signature,
-            &request.chain_id,
-            request.nonce,
-            &owner,
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn pat_request_rejects_wrong_chain_and_zero_nonce() {
-        let (public_key, secret_key) = generate_tx_keypair();
-        let owner = hex_to_address(&bleep_crypto::derive_account_address(&public_key)).unwrap();
-        let mut request = PatTransferReq {
-            symbol: "USDB".into(),
-            from: address_to_hex(&owner),
-            to: "01".into(),
-            amount: "10".into(),
-            public_key: hex::encode(&public_key),
-            signature: String::new(),
-            chain_id: bleep_crypto::DEFAULT_CHAIN_ID.into(),
-            nonce: 1,
-        };
-        request.signature = hex::encode(sign_pat_request(
-            "/rpc/pat/transfer",
-            &request,
-            &request.chain_id,
-            request.nonce,
-            &secret_key,
-        ));
-        assert!(verify_pat_request(
-            "/rpc/pat/transfer",
-            &request,
-            &request.public_key,
-            &request.signature,
-            "another-chain",
-            request.nonce,
-            &owner,
-        )
-        .is_err());
-        assert!(verify_pat_request(
-            "/rpc/pat/transfer",
-            &request,
-            &request.public_key,
-            &request.signature,
-            &request.chain_id,
-            0,
-            &owner,
-        )
-        .is_err());
-    }
-
-    #[tokio::test]
-    async fn rpc_tx_history_returns_pending_transactions() {
-        let state_mgr = Arc::new(Mutex::new(StateManager::new()));
-        let pool = TransactionPool::new_with_state(
-            10,
-            bleep_crypto::DEFAULT_CHAIN_ID,
-            Some(Arc::clone(&state_mgr)),
-        );
-
-        let (public_key, secret_key) = generate_tx_keypair();
-        let sender = bleep_crypto::derive_account_address(&public_key);
-        state_mgr.lock().set_balance(&sender, 10_000).unwrap();
-        let receiver = "BLEEP1receiver".to_string();
-        let amount = 123u64;
-        let timestamp = now_secs();
-        let chain_id = bleep_crypto::DEFAULT_CHAIN_ID.to_string();
-        let nonce = 0;
-
-        let fee = bleep_core::transaction::MIN_TRANSACTION_FEE;
-        let payload = bleep_crypto::tx_signer::tx_payload_v2(
-            &chain_id, &sender, &receiver, amount, fee, timestamp, nonce,
-        );
-        let detached_sig = sign_tx_payload(&payload, &secret_key).expect("sign payload");
-
-        let mut signature = public_key.clone();
-        signature.extend_from_slice(&detached_sig);
-
-        let tx = ZKTransaction {
-            version: 2,
-            chain_id,
-            sender: sender.clone(),
-            receiver: receiver.clone(),
-            amount,
-            fee,
-            timestamp,
-            nonce,
-            signature,
-        };
-
-        assert!(pool.add_transaction(tx.clone()).await);
-
-        let rpc_state = RpcState::new().with_transaction_pool(pool);
-        let routes = rpc_routes_with_state(rpc_state);
-        let resp = request()
-            .method("GET")
-            .path("/rpc/tx/history")
-            .reply(&routes)
-            .await;
-
-        assert_eq!(resp.status(), 200);
-
-        let tx_ids: Vec<String> = serde_json::from_slice(resp.body()).expect("valid JSON");
-        assert_eq!(tx_ids.len(), 1);
-        assert_eq!(tx_ids[0], tx.get_hash());
-    }
-
-    #[tokio::test]
-    async fn accepted_rpc_transaction_is_gossiped_to_connected_peer() {
-        use bleep_p2p::p2p_node::{BootstrapPeer, P2PNode, P2PNodeConfig};
-        use bleep_p2p::peer_manager::PeerManagerConfig;
-        use std::net::TcpListener;
-        use std::time::Duration;
-        use tokio::time::{sleep, timeout};
-
-        let first_listener = TcpListener::bind("127.0.0.1:0").expect("reserve first local port");
-        let second_listener = TcpListener::bind("127.0.0.1:0").expect("reserve second local port");
-        let first_addr = first_listener
-            .local_addr()
-            .expect("read first local address");
-        let second_addr = second_listener
-            .local_addr()
-            .expect("read second local address");
-        drop((first_listener, second_listener));
-        let (first_node, first_handle) = P2PNode::start(P2PNodeConfig {
-            listen_addr: first_addr,
-            bootstrap_peers: Vec::new(),
-            peer_manager_config: PeerManagerConfig::default(),
-            identity_path: None,
-        })
-        .await
-        .expect("start RPC node");
-        let (second_node, second_handle) = P2PNode::start(P2PNodeConfig {
-            listen_addr: second_addr,
-            bootstrap_peers: vec![BootstrapPeer {
-                addr: first_addr,
-                identity_public_key: Vec::new(),
-                sphincs_pubkey: Vec::new(),
-            }],
-            peer_manager_config: PeerManagerConfig::default(),
-            identity_path: None,
-        })
-        .await
-        .expect("start receiving peer");
-
-        timeout(Duration::from_secs(10), async {
-            loop {
-                if first_node
-                    .message_protocol
-                    .has_session(&second_node.node_id)
-                    && second_node
-                        .message_protocol
-                        .has_session(&first_node.node_id)
-                {
-                    break;
-                }
-                sleep(Duration::from_millis(25)).await;
-            }
-        })
-        .await
-        .expect("P2P peers should establish authenticated sessions");
-
-        let auth = Arc::new(AuthService::new((0u8..32).collect()).unwrap());
-        let (_, token) = auth
-            .register_dapp(
-                "rpc-gossip-test".into(),
-                "RPC Gossip Test".into(),
-                "rpc-gossip-test-password".into(),
-            )
-            .await
-            .expect("register transaction submitter");
-        let state_mgr = Arc::new(Mutex::new(StateManager::new()));
-        let (public_key, secret_key) = generate_tx_keypair();
-        let sender = bleep_crypto::derive_account_address(&public_key);
-        state_mgr
-            .lock()
-            .set_balance(&sender, 10_000)
-            .expect("seed sender balance");
-        let pool = TransactionPool::new_with_state(
-            10,
-            bleep_crypto::DEFAULT_CHAIN_ID,
-            Some(Arc::clone(&state_mgr)),
-        );
-        let genesis = Block::new(0, vec![], "0".to_string());
-        let core_state = CoreBlockchainState::with_state_manager(Arc::clone(&state_mgr));
-        let blockchain = Arc::new(RwLock::new(Blockchain::new(
-            genesis,
-            core_state,
-            pool.clone(),
-        )));
-        let routes = rpc_routes_with_state(
-            RpcState::new()
-                .with_auth_service(auth)
-                .with_state_manager(state_mgr)
-                .with_transaction_pool(pool.clone())
-                .with_blockchain(blockchain)
-                .with_p2p_node(Arc::clone(&first_node)),
-        );
-        let chain_id = bleep_crypto::DEFAULT_CHAIN_ID;
-        let receiver = "BLEEP1gossip-recipient";
-        let amount = 5;
-        let fee = bleep_core::transaction::MIN_TRANSACTION_FEE;
-        let timestamp = now_secs().saturating_sub(20);
-        let nonce = 0;
-        let payload = bleep_crypto::tx_signer::tx_payload_v2(
-            chain_id, &sender, receiver, amount, fee, timestamp, nonce,
-        );
-        let expected_tx_id = hex::encode(payload);
-        let mut signature = public_key;
-        signature.extend(sign_tx_payload(&payload, &secret_key).unwrap());
-
-        let response = request()
-            .method("POST")
-            .path("/rpc/tx")
-            .header("authorization", format!("Bearer {}", token.token))
-            .json(&serde_json::json!({
-                "chain_id": chain_id,
-                "version": 2,
-                "sender": sender.clone(),
-                "receiver": receiver,
-                "amount": amount,
-                "fee": fee,
-                "timestamp": timestamp,
-                "nonce": nonce,
-                "signature": signature.clone(),
-            }))
-            .reply(&routes)
-            .await;
-        assert_eq!(response.status(), warp::http::StatusCode::ACCEPTED);
-        let accepted: serde_json::Value =
-            serde_json::from_slice(response.body()).expect("valid accepted transaction response");
-        assert_eq!(accepted["tx_id"], expected_tx_id);
-        assert_eq!(accepted["status"], "accepted_durable");
-
-        let pending_status = request()
-            .method("GET")
-            .path(&format!("/rpc/tx/status/{expected_tx_id}"))
-            .reply(&routes)
-            .await;
-        assert_eq!(pending_status.status(), warp::http::StatusCode::OK);
-        let pending: serde_json::Value =
-            serde_json::from_slice(pending_status.body()).expect("valid pending status");
-        assert_eq!(pending["status"], "pending");
-
-        let duplicate = request()
-            .method("POST")
-            .path("/rpc/tx")
-            .header("authorization", format!("Bearer {}", token.token))
-            .json(&serde_json::json!({
-                "chain_id": chain_id,
-                "version": 2,
-                "sender": sender.clone(),
-                "receiver": receiver,
-                "amount": amount,
-                "fee": fee,
-                "timestamp": timestamp,
-                "nonce": nonce,
-                "signature": signature.clone(),
-            }))
-            .reply(&routes)
-            .await;
-        // Re-submitting a transaction that is still pending is well-formed
-        // but cannot be admitted twice; the API reports 422 for that.
-        assert_eq!(
-            duplicate.status(),
-            warp::http::StatusCode::UNPROCESSABLE_ENTITY
-        );
-
-        assert_eq!(pool.prune_expired(chrono::Duration::seconds(10)).await, 1);
-        let dropped_status = request()
-            .method("GET")
-            .path(&format!("/rpc/tx/status/{expected_tx_id}"))
-            .reply(&routes)
-            .await;
-        assert_eq!(dropped_status.status(), warp::http::StatusCode::OK);
-        let dropped: serde_json::Value =
-            serde_json::from_slice(dropped_status.body()).expect("valid dropped status");
-        assert_eq!(dropped["status"], "not_found");
-        assert_eq!(
-            dropped["sender_action"],
-            "resubmit_with_current_timestamp_and_account_nonce"
-        );
-
-        let (_, message, payload) =
-            timeout(Duration::from_secs(10), second_node.recv_with_payload())
-                .await
-                .expect("receiving peer should get transaction gossip")
-                .expect("peer receive channel remains open");
-        assert_eq!(message.message_type, MessageType::Transaction);
-        let (received, consumed): (ZKTransaction, usize) =
-            bincode::serde::decode_from_slice(&payload, bincode::config::standard())
-                .expect("gossiped transaction is valid compact data");
-        assert_eq!(consumed, payload.len());
-        assert!(payload.len() <= bleep_core::transaction::MAX_TRANSACTION_BYTES);
-        assert!(payload.len() < serde_json::to_vec(&received).unwrap().len());
-        assert_eq!(received.sender, sender);
-        assert_eq!(received.receiver, receiver);
-        assert_eq!(received.amount, amount);
-        assert_eq!(received.nonce, nonce);
-
-        first_handle.shutdown().await;
-        second_handle.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn rpc_tx_nonce_includes_contiguous_pending_transactions() {
-        let state_mgr = Arc::new(Mutex::new(StateManager::new()));
-        let pool = TransactionPool::new_with_state(
-            10,
-            bleep_crypto::DEFAULT_CHAIN_ID,
-            Some(Arc::clone(&state_mgr)),
-        );
-        let (public_key, secret_key) = generate_tx_keypair();
-        let sender = bleep_crypto::derive_account_address(&public_key);
-        let receiver = "BLEEP1nonce-recipient".to_string();
-        let chain_id = bleep_crypto::DEFAULT_CHAIN_ID.to_string();
-        let timestamp = now_secs();
-        let nonce = 0;
-        state_mgr.lock().set_balance(&sender, 10_000).unwrap();
-        let fee = bleep_core::transaction::MIN_TRANSACTION_FEE;
-        let payload = bleep_crypto::tx_signer::tx_payload_v2(
-            &chain_id, &sender, &receiver, 1, fee, timestamp, nonce,
-        );
-        let mut signature = public_key.clone();
-        signature.extend_from_slice(&sign_tx_payload(&payload, &secret_key).expect("sign payload"));
-        let tx = ZKTransaction {
-            version: 2,
-            chain_id,
-            sender: sender.clone(),
-            receiver,
-            amount: 1,
-            fee,
-            timestamp,
-            nonce,
-            signature,
-        };
-        assert!(pool.add_transaction(tx).await);
-
-        let routes = rpc_routes_with_state(
-            RpcState::new()
-                .with_state_manager(state_mgr)
-                .with_transaction_pool(pool),
-        );
-        let response = request()
-            .method("GET")
-            .path(&format!("/rpc/tx/nonce/{sender}"))
-            .reply(&routes)
-            .await;
-
-        assert_eq!(response.status(), 200);
-        let body: serde_json::Value =
-            serde_json::from_slice(response.body()).expect("valid nonce JSON");
-        assert_eq!(body["nonce"], 1);
-    }
-
-    #[tokio::test]
-    async fn validator_stake_accepts_valid_sphincs_signature() {
-        let (public_key, secret_key) = generate_tx_keypair();
-        let payload = tx_payload(
-            bleep_crypto::DEFAULT_CHAIN_ID,
-            "validator-local-test",
-            "validator",
-            1_000_000,
-            1_234_567,
-            0,
-        );
-        let proof = sign_tx_payload(&payload, &secret_key).expect("sign payload");
-
-        assert!(!proof.is_empty());
-        assert!(verify_tx_signature(&payload, &proof, &public_key));
-    }
-
-    #[tokio::test]
-    async fn dapp_token_cannot_mint_rotate_or_register_operators() {
-        use bleep_auth::Role;
-
-        let auth_service = Arc::new(AuthService::new((0u8..32).collect()).expect("auth service"));
-        let token = auth_service
-            .sessions
-            .issue(
-                "test-dapp",
-                &[Role::DappDeveloper],
-                chrono::Duration::hours(1),
-            )
-            .await
-            .expect("dapp token");
-        let bearer = format!("Bearer {}", token.token);
-        let routes =
-            rpc_routes_with_state(RpcState::new().with_auth_service(Arc::clone(&auth_service)));
-
-        let mint = request()
-            .method("POST")
-            .path("/rpc/mint")
-            .header("authorization", bearer.as_str())
-            .json(&serde_json::json!({"address": "BLEEP1target", "amount": 1}))
-            .reply(&routes)
-            .await;
-        assert_eq!(mint.status(), warp::http::StatusCode::FORBIDDEN);
-
-        let rotate = request()
-            .method("POST")
-            .path("/rpc/auth/rotate")
-            .header("authorization", bearer.as_str())
-            .json(&serde_json::json!({"new_secret_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}))
-            .reply(&routes)
-            .await;
-        assert_eq!(rotate.status(), warp::http::StatusCode::FORBIDDEN);
-
-        let register_operator = request()
-            .method("POST")
-            .path("/rpc/auth/register/operator")
-            .header("authorization", bearer.as_str())
-            .json(&serde_json::json!({
-                "operator_handle": "attacker",
-                "display_name": "attacker",
-                "password": "long-enough-password",
-                "kyber_public_key_b64": "AA=="
-            }))
-            .reply(&routes)
-            .await;
-        assert_eq!(
-            register_operator.status(),
-            warp::http::StatusCode::FORBIDDEN
-        );
-    }
-
-    #[tokio::test]
-    async fn faucet_refuses_uncommitted_credit_when_consensus_is_active() {
-        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().await;
-        let address = "BLEEP1faucetaddress".to_string();
-
-        let state_mgr = Arc::new(Mutex::new(StateManager::new()));
-        let tx_pool = TransactionPool::new(10);
-        let genesis = Block::new(0, vec![], "0".to_string());
-        let core_state = CoreBlockchainState::with_state_manager(Arc::clone(&state_mgr));
-        let blockchain = Arc::new(RwLock::new(Blockchain::new(
-            genesis,
-            core_state,
-            tx_pool.clone(),
-        )));
-
-        let rpc_state = RpcState::new()
-            .with_state_manager(Arc::clone(&state_mgr))
-            .with_transaction_pool(tx_pool)
-            .with_blockchain(Arc::clone(&blockchain));
-
-        let routes = rpc_routes_with_state(rpc_state);
-        let previous_network_mode = std::env::var_os("BLEEP_NETWORK_MODE");
-        let previous_faucet_enabled = std::env::var_os("BLEEP_FAUCET_ENABLED");
-        std::env::set_var("BLEEP_NETWORK_MODE", "test");
-        std::env::set_var("BLEEP_FAUCET_ENABLED", "true");
-        let resp = request()
-            .method("POST")
-            .path(&format!("/faucet/{}", address))
-            .reply(&routes)
-            .await;
-        if let Some(network_mode) = previous_network_mode {
-            std::env::set_var("BLEEP_NETWORK_MODE", network_mode);
-        } else {
-            std::env::remove_var("BLEEP_NETWORK_MODE");
-        }
-        if let Some(enabled) = previous_faucet_enabled {
-            std::env::set_var("BLEEP_FAUCET_ENABLED", enabled);
-        } else {
-            std::env::remove_var("BLEEP_FAUCET_ENABLED");
-        }
-
-        assert_eq!(resp.status(), warp::http::StatusCode::CONFLICT);
-
-        let balance = state_mgr.lock().get_balance(&address);
-        assert_eq!(balance, 0);
-        assert_eq!(state_mgr.lock().get_nonce(FAUCET_TREASURY_ADDRESS), 0);
-
-        let core_view = blockchain.read().unwrap().balance_of(&address).unwrap();
-        assert_eq!(u128::from(core_view), balance);
-    }
-
-    #[tokio::test]
-    async fn faucet_ip_spoofing_blocked() {
-        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().await;
-        let previous_network_mode = std::env::var_os("BLEEP_NETWORK_MODE");
-        let previous_faucet_enabled = std::env::var_os("BLEEP_FAUCET_ENABLED");
-        std::env::set_var("BLEEP_NETWORK_MODE", "test");
-        std::env::set_var("BLEEP_FAUCET_ENABLED", "true");
-        let state_mgr = Arc::new(Mutex::new(StateManager::new()));
-        let rpc_state = RpcState::new().with_state_manager(Arc::clone(&state_mgr));
-        let peer = std::net::SocketAddr::from(([192, 0, 2, 10], 44321));
-        let expired_at = now_secs().saturating_sub(RpcState::FAUCET_COOLDOWN_SECS + 1);
-        rpc_state
-            .faucet_drips
-            .lock()
-            .insert("expired-address".into(), expired_at);
-        rpc_state
-            .faucet_ip_drips
-            .lock()
-            .insert("192.0.2.99".into(), expired_at);
-        let routes = rpc_routes_with_state(rpc_state.clone());
-
-        let first = request()
-            .method("POST")
-            .path("/faucet/BLEEP1faucet-peer-first")
-            .remote_addr(peer)
-            .header("x-forwarded-for", "10.0.0.1")
-            .reply(&routes)
-            .await;
-        assert_eq!(first.status(), warp::http::StatusCode::OK);
-
-        let second = request()
-            .method("POST")
-            .path("/faucet/BLEEP1faucet-peer-second")
-            .remote_addr(peer)
-            .header("x-forwarded-for", "10.0.0.2")
-            .reply(&routes)
-            .await;
-
-        if let Some(network_mode) = previous_network_mode {
-            std::env::set_var("BLEEP_NETWORK_MODE", network_mode);
-        } else {
-            std::env::remove_var("BLEEP_NETWORK_MODE");
-        }
-        if let Some(enabled) = previous_faucet_enabled {
-            std::env::set_var("BLEEP_FAUCET_ENABLED", enabled);
-        } else {
-            std::env::remove_var("BLEEP_FAUCET_ENABLED");
-        }
-
-        assert_eq!(second.status(), warp::http::StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(
-            state_mgr.lock().get_balance("BLEEP1faucet-peer-first"),
-            RpcState::FAUCET_DRIP_AMOUNT as u128
-        );
-        assert_eq!(state_mgr.lock().get_balance("BLEEP1faucet-peer-second"), 0);
-        assert!(!rpc_state
-            .faucet_drips
-            .lock()
-            .contains_key("expired-address"));
-        assert!(!rpc_state.faucet_ip_drips.lock().contains_key("192.0.2.99"));
-    }
-
-    #[tokio::test]
-    async fn faucet_is_available_on_testnet_with_explicit_opt_in() {
-        let _network_mode_guard = FAUCET_NETWORK_MODE_LOCK.lock().await;
-        let previous_network_mode = std::env::var_os("BLEEP_NETWORK_MODE");
-        let previous_faucet_enabled = std::env::var_os("BLEEP_FAUCET_ENABLED");
-        std::env::set_var("BLEEP_NETWORK_MODE", "testnet");
-        std::env::set_var("BLEEP_FAUCET_ENABLED", "true");
-        let address = "BLEEP1public-testnet";
-        let state_manager = Arc::new(Mutex::new(StateManager::new()));
-        let routes =
-            rpc_routes_with_state(RpcState::new().with_state_manager(Arc::clone(&state_manager)));
-
-        let response = request()
-            .method("POST")
-            .path(&format!("/faucet/{address}"))
-            .reply(&routes)
-            .await;
-
-        if let Some(network_mode) = previous_network_mode {
-            std::env::set_var("BLEEP_NETWORK_MODE", network_mode);
-        } else {
-            std::env::remove_var("BLEEP_NETWORK_MODE");
-        }
-        if let Some(enabled) = previous_faucet_enabled {
-            std::env::set_var("BLEEP_FAUCET_ENABLED", enabled);
-        } else {
-            std::env::remove_var("BLEEP_FAUCET_ENABLED");
-        }
-
-        assert_eq!(response.status(), warp::http::StatusCode::OK);
-        assert_eq!(
-            state_manager.lock().get_balance(address),
-            RpcState::FAUCET_DRIP_AMOUNT as u128
-        );
-    }
-
-    #[tokio::test]
-    async fn explorer_routes_read_live_canonical_chain_data() {
-        let address = "BLEEP1explorer-address".to_string();
-        let tx = bleep_core::block::Transaction {
-            version: 1,
-            chain_id: bleep_crypto::DEFAULT_CHAIN_ID.to_string(),
-            sender: address.clone(),
-            receiver: "BLEEP1recipient".to_string(),
-            amount: 123,
-            fee: 0,
-            timestamp: 1_700_000_000,
-            nonce: 4,
-            signature: vec![],
-        };
-        let block = Block::new(1, vec![tx], "genesis-hash".to_string());
-        let expected_block_hash = block.compute_hash();
-        let expected_tx_hash = hex::encode(block.transactions[0].tx_hash());
-
-        let tx_pool = TransactionPool::new(10);
-        let mut chain = Blockchain::new(Block::genesis(), CoreBlockchainState::default(), tx_pool);
-        chain.chain.push_back(block);
-        let blockchain = Arc::new(RwLock::new(chain));
-        let state_manager = Arc::new(Mutex::new(StateManager::new()));
-        state_manager
-            .lock()
-            .set_balance(&address, 123)
-            .expect("seed account balance");
-        let routes = rpc_routes_with_state(
-            RpcState::new()
-                .with_blockchain(Arc::clone(&blockchain))
-                .with_state_manager(state_manager),
-        );
-
-        let blocks = request()
-            .method("GET")
-            .path("/rpc/explorer/blocks?limit=2")
-            .reply(&routes)
-            .await;
-        assert_eq!(blocks.status(), 200);
-        let blocks: serde_json::Value = serde_json::from_slice(blocks.body()).unwrap();
-        assert_eq!(blocks["blocks"][0]["height"], 1);
-        assert_eq!(blocks["blocks"][0]["hash"], expected_block_hash);
-
-        let transaction = request()
-            .method("GET")
-            .path(&format!("/rpc/explorer/transaction/{expected_tx_hash}"))
-            .reply(&routes)
-            .await;
-        assert_eq!(transaction.status(), 200);
-        let transaction: serde_json::Value = serde_json::from_slice(transaction.body()).unwrap();
-        assert_eq!(transaction["sender"], address);
-        assert_eq!(transaction["amount"], "123");
-
-        let receipt = request()
-            .method("GET")
-            .path(&format!("/rpc/tx/receipt/{expected_tx_hash}"))
-            .reply(&routes)
-            .await;
-        assert_eq!(receipt.status(), 200);
-        let receipt: serde_json::Value = serde_json::from_slice(receipt.body()).unwrap();
-        assert_eq!(receipt["transaction_hash"], expected_tx_hash);
-        assert_eq!(receipt["status"], "finalized");
-        assert_eq!(receipt["execution_status"], "success");
-        assert_eq!(receipt["block_height"], 1);
-        assert_eq!(receipt["transaction_index"], 0);
-        assert_eq!(receipt["confirmations"], 1);
-        assert_eq!(receipt["transaction"]["hash"], expected_tx_hash);
-
-        let account = request()
-            .method("GET")
-            .path(&format!("/rpc/explorer/address/{address}"))
-            .reply(&routes)
-            .await;
-        assert_eq!(account.status(), 200);
-        let account: serde_json::Value = serde_json::from_slice(account.body()).unwrap();
-        assert_eq!(account["balance"], "123");
-    }
-
-    #[tokio::test]
-    async fn metrics_exports_state_filesystem_space_gauges() {
-        let rpc = RpcState::new();
-        rpc.disk_free_bytes
-            .store(150, std::sync::atomic::Ordering::Relaxed);
-        rpc.disk_total_bytes
-            .store(1_000, std::sync::atomic::Ordering::Relaxed);
-        let routes = rpc_routes_with_state(rpc);
-        let response = request()
-            .method("GET")
-            .path("/metrics")
-            .reply(&routes)
-            .await;
-        assert_eq!(response.status(), 200);
-        let body = std::str::from_utf8(response.body()).expect("metrics body");
-        assert!(body.contains("bleep_disk_free_bytes 150"));
-        assert!(body.contains("bleep_disk_total_bytes 1000"));
-        assert!(body.contains("bleep_disk_usage_percent 85"));
-    }
-
-    #[tokio::test]
-    async fn health_reports_a_stale_tip_and_prometheus_alias_is_available() {
-        let state_manager = Arc::new(Mutex::new(StateManager::new()));
-        let tx_pool = TransactionPool::new(10);
-        let mut genesis = Block::genesis();
-        genesis.timestamp = now_secs().saturating_sub(600);
-        let blockchain = Arc::new(RwLock::new(Blockchain::new(
-            genesis,
-            CoreBlockchainState::with_state_manager(Arc::clone(&state_manager)),
-            tx_pool.clone(),
-        )));
-        let rpc = RpcState::new()
-            .with_state_manager(state_manager)
-            .with_transaction_pool(tx_pool)
-            .with_blockchain(blockchain);
-        let routes = rpc_routes_with_state(rpc);
-
-        let health = request()
-            .method("GET")
-            .path("/rpc/health")
-            .reply(&routes)
-            .await;
-        assert_eq!(health.status(), warp::http::StatusCode::OK);
-        let health: serde_json::Value =
-            serde_json::from_slice(health.body()).expect("valid health JSON");
-        assert_eq!(health["status"], "degraded");
-        assert!(health["tip_age_secs"].as_u64().unwrap() >= 600);
-        assert_eq!(health["blocks_per_min_5m"], 0.0);
-        assert_eq!(health["pool_pending_count"], 0);
-        assert_eq!(health["pool_pending_bytes"], 0);
-        assert_eq!(health["chain_lag_blocks"], 0);
-        assert_eq!(health["consensus_view"], 0);
-        assert_eq!(health["verify_queue_depth"], 0);
-        assert_eq!(health["chain_stalled_seconds"], 0);
-        assert!(health.get("degraded_reason").is_some());
-
-        let metrics = request()
-            .method("GET")
-            .path("/rpc/metrics")
-            .reply(&routes)
-            .await;
-        assert_eq!(metrics.status(), warp::http::StatusCode::OK);
-        let body = std::str::from_utf8(metrics.body()).expect("metrics body");
-        assert!(body.contains("bleep_mempool_pending_transactions 0"));
-        assert!(body.contains("bleep_slot_skips_total 0"));
-        assert!(body.contains("bleep_chain_lag_blocks 0"));
-        assert!(body.contains("bleep_chain_stalled_seconds 0"));
-        assert!(body.contains("bleep_chain_tip_height 0"));
-        assert!(body.contains("bleep_consensus_view 0"));
-        assert!(body.contains("bleep_tx_verify_queue_depth 0"));
-    }
-
-    #[tokio::test]
-    async fn mempool_saturation_response_is_retryable_and_client_visible() {
-        let route = warp::any()
-            .map(|| mempool_saturated_response(17).expect("saturation response should serialize"));
-        let response = request().reply(&route).await;
-
-        assert_eq!(response.status(), warp::http::StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(response.headers().get("retry-after").unwrap(), "5");
-        let body: serde_json::Value =
-            serde_json::from_slice(response.body()).expect("valid saturation JSON");
-        assert_eq!(body["error"], "mempool saturated");
-        assert_eq!(body["pending"], 17);
-        assert_eq!(body["retry_after_secs"], 5);
-    }
-}
+mod tests;
 
 // ── Sprint 8 unit tests ───────────────────────────────────────────────────────
 #[cfg(test)]
-mod tests_sprint8 {
-    use super::*;
-
-    #[tokio::test]
-    async fn unbound_operator_cannot_unstake_another_validators_identity() {
-        let secret: Vec<u8> = (0..32).collect();
-        let auth = Arc::new(AuthService::new(secret).unwrap());
-        auth.rbac
-            .assign_role("operator-session", bleep_auth::Role::NodeOperator);
-        let token = auth
-            .sessions
-            .issue(
-                "operator-session",
-                &[bleep_auth::Role::NodeOperator],
-                chrono::Duration::hours(1),
-            )
-            .await
-            .unwrap();
-
-        let mut validators = ValidatorRegistry::new();
-        validators
-            .register_validator(
-                ValidatorIdentity::new(
-                    "victim-validator".into(),
-                    vec![0; 1568],
-                    "signing-key".into(),
-                    1_000,
-                    0,
-                )
-                .unwrap(),
-            )
-            .unwrap();
-        validators.activate_validator("victim-validator").unwrap();
-
-        let routes = rpc_routes_with_state(
-            RpcState::new()
-                .with_auth_service(auth)
-                .with_validator_registry(Arc::new(Mutex::new(validators))),
-        );
-        let response = warp::test::request()
-            .method("POST")
-            .path("/rpc/validator/unstake")
-            .header("authorization", format!("Bearer {}", token.token))
-            .json(&serde_json::json!({"validator_id": "victim-validator"}))
-            .reply(&routes)
-            .await;
-
-        assert_eq!(response.status(), warp::http::StatusCode::FORBIDDEN);
-    }
-
-    #[tokio::test]
-    async fn dapp_session_cannot_rotate_jwt() {
-        let secret: Vec<u8> = (0..32).collect();
-        let auth = Arc::new(AuthService::new(secret).unwrap());
-        let (_, token) = auth
-            .register_dapp(
-                "security-test-developer".into(),
-                "Security Test".into(),
-                "test-password".into(),
-            )
-            .await
-            .unwrap();
-        let state = Arc::new(RpcState::new().with_auth_service(auth));
-        let filter = auth_filter_with_permission(state, Some(Permission::RotateJwtSecret));
-
-        let response = warp::test::request()
-            .header("authorization", format!("Bearer {}", token.token))
-            .filter(&filter)
-            .await;
-        assert!(response.is_err());
-    }
-
-    #[tokio::test]
-    async fn dapp_registration_requires_system_admin() {
-        use bleep_auth::Role;
-
-        let auth = Arc::new(AuthService::new((0u8..32).collect()).unwrap());
-        let routes = rpc_routes_with_state(RpcState::new().with_auth_service(Arc::clone(&auth)));
-        let request_body = serde_json::json!({
-            "developer_handle": "new-developer",
-            "display_name": "New Developer",
-            "password": "a-secure-test-password"
-        });
-
-        let unauthenticated = warp::test::request()
-            .method("POST")
-            .path("/rpc/auth/register/dapp")
-            .json(&request_body)
-            .reply(&routes)
-            .await;
-        assert_eq!(
-            unauthenticated.status(),
-            warp::http::StatusCode::UNAUTHORIZED
-        );
-
-        let (_, dapp_token) = auth
-            .register_dapp(
-                "existing-developer".into(),
-                "Existing Developer".into(),
-                "another-secure-password".into(),
-            )
-            .await
-            .unwrap();
-        let dapp_bearer = format!("Bearer {}", dapp_token.token);
-        let dapp_response = warp::test::request()
-            .method("POST")
-            .path("/rpc/auth/register/dapp")
-            .header("authorization", dapp_bearer.as_str())
-            .json(&request_body)
-            .reply(&routes)
-            .await;
-        assert_eq!(dapp_response.status(), warp::http::StatusCode::FORBIDDEN);
-
-        auth.rbac.assign_role("admin-session", Role::SystemAdmin);
-        let admin_token = auth
-            .sessions
-            .issue(
-                "admin-session",
-                &[Role::SystemAdmin],
-                chrono::Duration::hours(1),
-            )
-            .await
-            .unwrap();
-        let admin_bearer = format!("Bearer {}", admin_token.token);
-        let admin_response = warp::test::request()
-            .method("POST")
-            .path("/rpc/auth/register/dapp")
-            .header("authorization", admin_bearer.as_str())
-            .json(&request_body)
-            .reply(&routes)
-            .await;
-        assert_eq!(admin_response.status(), warp::http::StatusCode::OK);
-    }
-
-    #[tokio::test]
-    async fn bootstrap_admin_auth_smoke() {
-        use bleep_crypto::tx_signer::{generate_tx_keypair, sign_tx_payload};
-
-        let (admin_public_key, admin_secret_key) = generate_tx_keypair();
-        let mut auth_service = AuthService::new((0u8..32).collect()).unwrap();
-        auth_service.bootstrap_admin(&admin_public_key).unwrap();
-        assert!(matches!(
-            auth_service.bootstrap_admin(&admin_public_key),
-            Err(AuthError::AlreadyBootstrapped)
-        ));
-        let auth_service = Arc::new(auth_service);
-        let state_mgr = Arc::new(Mutex::new(StateManager::new()));
-        let tx_pool = TransactionPool::new_with_state(
-            10,
-            bleep_crypto::DEFAULT_CHAIN_ID,
-            Some(Arc::clone(&state_mgr)),
-        );
-        let routes = rpc_routes_with_state(
-            RpcState::new()
-                .with_auth_service(Arc::clone(&auth_service))
-                .with_state_manager(Arc::clone(&state_mgr))
-                .with_transaction_pool(tx_pool),
-        );
-
-        let challenge_response = warp::test::request()
-            .method("POST")
-            .path("/rpc/auth/admin/challenge")
-            .json(&serde_json::json!({
-                "public_key_hex": hex::encode(&admin_public_key)
-            }))
-            .reply(&routes)
-            .await;
-        assert_eq!(challenge_response.status(), warp::http::StatusCode::OK);
-        let challenge_body: serde_json::Value =
-            serde_json::from_slice(challenge_response.body()).unwrap();
-        let challenge = challenge_body["challenge"].as_str().unwrap();
-        let login_payload =
-            hex::decode(challenge_body["signing_payload_hex"].as_str().unwrap()).unwrap();
-        let admin_signature = sign_tx_payload(&login_payload, &admin_secret_key).unwrap();
-
-        let admin_login = warp::test::request()
-            .method("POST")
-            .path("/rpc/auth/login")
-            .json(&serde_json::json!({
-                "public_key_hex": hex::encode(&admin_public_key),
-                "challenge": challenge,
-                "signature_hex": hex::encode(admin_signature),
-            }))
-            .reply(&routes)
-            .await;
-        assert_eq!(admin_login.status(), warp::http::StatusCode::OK);
-        let admin_token: serde_json::Value = serde_json::from_slice(admin_login.body()).unwrap();
-
-        let dapp_registration = warp::test::request()
-            .method("POST")
-            .path("/rpc/auth/register/dapp")
-            .header(
-                "authorization",
-                format!("Bearer {}", admin_token["token"].as_str().unwrap()),
-            )
-            .json(&serde_json::json!({
-                "developer_handle": "genesis-admin-smoke-dapp",
-                "display_name": "Genesis Admin Smoke",
-                "password": "smoke-test-dapp-password"
-            }))
-            .reply(&routes)
-            .await;
-        assert_eq!(dapp_registration.status(), warp::http::StatusCode::OK);
-        let dapp_token: serde_json::Value =
-            serde_json::from_slice(dapp_registration.body()).unwrap();
-
-        let (sender_public_key, sender_secret_key) = generate_tx_keypair();
-        let sender = bleep_crypto::derive_account_address(&sender_public_key);
-        let receiver = "BLEEP1bootstrap-smoke-recipient";
-        let chain_id = bleep_crypto::DEFAULT_CHAIN_ID;
-        let amount = 1;
-        let timestamp = now_secs();
-        let nonce = 0;
-        state_mgr.lock().set_balance(&sender, 10_000).unwrap();
-        let fee = bleep_core::transaction::MIN_TRANSACTION_FEE;
-        let payload = bleep_crypto::tx_signer::tx_payload_v2(
-            chain_id, &sender, receiver, amount, fee, timestamp, nonce,
-        );
-        let mut transaction_signature = sender_public_key;
-        transaction_signature.extend(sign_tx_payload(&payload, &sender_secret_key).unwrap());
-        let transaction_response = warp::test::request()
-            .method("POST")
-            .path("/rpc/tx")
-            .header(
-                "authorization",
-                format!("Bearer {}", dapp_token["token"].as_str().unwrap()),
-            )
-            .json(&serde_json::json!({
-                "chain_id": chain_id,
-                "version": 2,
-                "sender": sender,
-                "receiver": receiver,
-                "amount": amount,
-                "fee": fee,
-                "timestamp": timestamp,
-                "nonce": nonce,
-                "signature": transaction_signature,
-            }))
-            .reply(&routes)
-            .await;
-        assert_eq!(
-            transaction_response.status(),
-            warp::http::StatusCode::ACCEPTED
-        );
-    }
-
-    #[tokio::test]
-    async fn chaos_status_requires_auditor_and_does_not_claim_unrun_tests_passed() {
-        use bleep_auth::Role;
-
-        let auth = Arc::new(AuthService::new((0u8..32).collect()).unwrap());
-        auth.rbac
-            .assign_role("operator-session", Role::NodeOperator);
-        let token = auth
-            .sessions
-            .issue(
-                "operator-session",
-                &[Role::NodeOperator],
-                chrono::Duration::hours(1),
-            )
-            .await
-            .unwrap();
-        let routes = rpc_routes_with_state(RpcState::new().with_auth_service(auth));
-
-        let unauthenticated = warp::test::request()
-            .method("GET")
-            .path("/rpc/chaos/status")
-            .reply(&routes)
-            .await;
-        assert_eq!(
-            unauthenticated.status(),
-            warp::http::StatusCode::UNAUTHORIZED
-        );
-
-        let bearer = format!("Bearer {}", token.token);
-        let response = warp::test::request()
-            .method("GET")
-            .path("/rpc/chaos/status")
-            .header("authorization", bearer.as_str())
-            .reply(&routes)
-            .await;
-        assert_eq!(response.status(), warp::http::StatusCode::OK);
-        let body: serde_json::Value = serde_json::from_slice(response.body()).unwrap();
-        assert_eq!(body["status"], "NOT_RUN");
-        assert!(body["all_passed"].is_null());
-        assert_eq!(body["scenarios"], serde_json::json!([]));
-        assert!(!body.to_string().contains("PASS"));
-    }
-
-    #[test]
-    fn faucet_network_policy_allows_test_networks_but_not_production_or_unknown() {
-        assert!(!is_dev_or_test_network("mainnet"));
-        assert!(!is_dev_or_test_network("production"));
-        assert!(!is_dev_or_test_network(""));
-        assert!(is_dev_or_test_network("testnet"));
-        assert!(is_dev_or_test_network("pretestnet"));
-        assert!(is_dev_or_test_network("DEV"));
-        assert!(is_dev_or_test_network("  PRETESTNET "));
-    }
-
-    #[test]
-    fn faucet_requires_explicit_opt_in_and_private_network_mode() {
-        assert!(!faucet_enabled_for("", "dev"));
-        assert!(faucet_enabled_for("true", "testnet"));
-        assert!(faucet_enabled_for("true", "pretestnet"));
-        assert!(!faucet_enabled_for("1", "test"));
-        assert!(faucet_enabled_for("true", "test"));
-        assert!(faucet_enabled_for(" TRUE ", "development"));
-    }
-
-    #[test]
-    fn faucet_initial_balance() {
-        let st = RpcState::new();
-        assert_eq!(
-            st.faucet_balance.load(std::sync::atomic::Ordering::Relaxed),
-            RpcState::FAUCET_INITIAL_BALANCE
-        );
-    }
-
-    #[test]
-    fn faucet_drip_decrements_balance() {
-        let st = Arc::new(RpcState::new());
-        let before = st.faucet_balance.load(std::sync::atomic::Ordering::Relaxed);
-        st.faucet_balance.fetch_sub(
-            RpcState::FAUCET_DRIP_AMOUNT,
-            std::sync::atomic::Ordering::SeqCst,
-        );
-        let after = st.faucet_balance.load(std::sync::atomic::Ordering::Relaxed);
-        assert_eq!(before - after, RpcState::FAUCET_DRIP_AMOUNT);
-    }
-
-    #[test]
-    fn faucet_cooldown_enforced() {
-        let st = Arc::new(RpcState::new());
-        let addr = "bleep:test:faucet_cool_01".to_string();
-        let now = now_secs();
-        st.faucet_drips.lock().insert(addr.clone(), now);
-        let drips = st.faucet_drips.lock();
-        let last = drips.get(&addr).copied().unwrap_or(0);
-        assert!(now.saturating_sub(last) < RpcState::FAUCET_COOLDOWN_SECS);
-    }
-
-    #[test]
-    fn auth_service_can_be_attached_to_rpc_state() {
-        use sha2::{Digest, Sha256};
-
-        let seed = format!("{}:{}", std::process::id(), now_secs());
-        let secret: Vec<u8> = Sha256::digest(seed.as_bytes()).to_vec();
-        let auth = Arc::new(AuthService::new(secret).unwrap());
-        let st = Arc::new(RpcState::new().with_auth_service(Arc::clone(&auth)));
-        assert!(st.auth_service.is_some());
-    }
-
-    #[test]
-    fn base64_decode_valid() {
-        // "hello" in base64 is "aGVsbG8="
-        let decoded = STANDARD.decode("aGVsbG8=").unwrap();
-        assert_eq!(decoded, b"hello");
-    }
-
-    #[test]
-    fn base64_short_secret_rejected() {
-        let short = STANDARD.decode("aGVsbG8=").unwrap();
-        assert!(short.len() < 32);
-    }
-
-    #[test]
-    fn prometheus_output_contains_keys() {
-        let st = Arc::new(RpcState::new());
-        st.chain_height
-            .store(42, std::sync::atomic::Ordering::Relaxed);
-        let height = st.chain_height.load(std::sync::atomic::Ordering::Relaxed);
-        assert_eq!(height, 42);
-    }
-}
+mod tests_sprint8;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Sprint 9 RPC Endpoints

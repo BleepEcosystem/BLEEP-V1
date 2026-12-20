@@ -5,10 +5,6 @@
 //! ## Exposed modules
 //! - `metrics` — counters, gauges, histograms
 //! - `load_balancer` — shard/validator load tracking
-//!
-//! ## Excluded from MVP build
-//! - `energy_module` — requires `tch` (LibTorch); enabled via `ml` feature in Phase 4.
-//! - `tests` — internal integration tests.
 
 pub mod load_balancer;
 pub mod metrics;

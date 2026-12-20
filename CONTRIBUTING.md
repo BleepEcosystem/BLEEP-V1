@@ -1,6 +1,6 @@
 # Contributing to BLEEP
 
-**Protocol Version 5 · Quantum Trust Network**
+**Protocol Version 6 · Quantum Trust Network**
 
 BLEEP is a self-funded, open-source Layer 1 blockchain built for proven execution, intent-native runtime, and post-quantum cryptographic security. We welcome contributors who care about correctness, cryptographic rigour, and building infrastructure that lasts.
 
@@ -174,7 +174,7 @@ By contributing, you agree that your contributions will be published under the l
 
 | Crate / Directory | Licence |
 |---|---|
-| All crates except below | **Apache 2.0** |
+| All crates except below | **MIT OR Apache-2.0** (dual-licensed, your choice) |
 | `bleep-vm` | **BSL-1.1** — converts to Apache 2.0 on 2028-07-13 |
 | `bleep-ai` | **MIT** |
 | `docs/` | **CC-BY-4.0** |
@@ -202,22 +202,9 @@ Report them privately to **security@bleepecosystem.com**. See [`SECURITY.md`](SE
 
 ---
 
-*BLEEP · Quantum Trust Network · Protocol Version 5*
-*© 2026 Muhammad Attahir — Apache 2.0 Licence*Please be kind, curious, and inclusive.
-
----
-
-📜 Licensing
-
-By contributing, you agree that your code will be published under the licenses used in this repository:
-
-Directory           | License
---------------------|------------------------
-/core               | Apache-2.0
-/smart-contracts    | GPLv3
-/sdk                | MIT
-/vm                 | BSL 1.1 → Apache 2.0 (2028)
-/docs               | CC-BY-4.0
+*BLEEP · Quantum Trust Network · Protocol Version 6*
+*© 2026 Muhammad Attahir — MIT or Apache 2.0 Licence*
+Please be kind, curious, and inclusive.
 
 ---
 

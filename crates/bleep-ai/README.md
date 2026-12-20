@@ -27,8 +27,7 @@ bleep-ai
 ├── ai_attestation            — Cryptographic signing of AI outputs (ProofOfInference)
 ├── ai_constraint_validator   — Protocol invariant checks before proposal submission
 ├── ai_consensus_integration  — Consensus orchestrator integration
-├── ai_feedback_loop          — Model accuracy & calibration tracking
-└── bleep_automation          — Automated response pipeline
+└── ai_feedback_loop          — Model accuracy & calibration tracking
 ```
 
 ### Key Invariants

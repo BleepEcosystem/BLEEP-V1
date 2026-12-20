@@ -27,12 +27,10 @@ bleep-consensus
 ├── epoch                  — EpochConfig, EpochState, epoch transition logic
 ├── finality               — FinalityManager: irreversible finalisation at >6,667 bps stake
 ├── slashing_engine        — SlashingEngine: double-sign, equivocation, downtime penalties
-├── ai_adaptive_logic      — linfa k-NN consensus mode predictor
-├── ai_advisory            — AI advisory hooks (non-blocking, advisory only)
+├── legacy_adaptive_logic  — deterministic mode recommender (legacy, advisory only)
 ├── gossip_bridge          — Async bridge from consensus to bleep-p2p
 ├── shard_coordinator      — Cross-shard transaction routing during consensus
 ├── recovery_controller    — Recovery mode re-anchor after partition
-├── safety_invariants      — Protocol safety invariant assertions
 ├── incident_detector      — Anomaly and incident classification
 ├── self_healing_orchestrator — Consensus-layer fault recovery
 ├── chaos_engine           — ChaosEngine: fault injection for adversarial testing
@@ -54,9 +52,9 @@ Three deterministic modes selected by `ConsensusOrchestrator` based on validator
 
 Mode switches are logged, signed, and traceable in the tamper-evident audit log.
 
-### AI-Adaptive Mode Selection
+### Adaptive Mode Selection (Legacy)
 
-`ai_adaptive_logic.rs` uses a linfa k-nearest-neighbour model trained on network telemetry to predict optimal mode. It is advisory — the final selection is deterministic from validator liveness data, not from model output alone. The model has no authority to override the BFT safety invariant.
+`legacy_adaptive_logic.rs` recommends an optimal mode from a deterministic, recency-weighted average of caller-supplied reliability observations. It does not fetch telemetry and is not wired into the live block-production path — live mode selection is performed by `ConsensusOrchestrator` from validator-liveness data. The recommendation is advisory and has no authority to override the BFT safety invariant.
 
 ---
 
@@ -181,5 +179,5 @@ cargo test -p bleep-consensus bench
 
 ---
 
-*Part of the [BLEEP Quantum Trust Network](https://github.com/BleepEcosystem/BLEEP-v1) · Protocol Version 5*
+*Part of the [BLEEP Quantum Trust Network](https://github.com/BleepEcosystem/BLEEP-v1) · Protocol Version 6*
 *© 2026 Muhammad Attahir — Apache 2.0 Licence*

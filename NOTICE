@@ -10,40 +10,45 @@ The BLEEP project is an **early-stage, high-concept blockchain ecosystem** being
 
 - This codebase is under **active development**.
 - Modules may be **incomplete**, **unstable**, or **subject to rapid change**.
-- Do **not clone, fork, or reuse** the contents for derivative or commercial projects **without prior written consent** from the author.
+- During this evaluation phase the author appreciates advance notice before commercial deployments ship — this is a courtesy request only; the licences below govern your rights.
 
 ---
 
-### 🔏 License Clarification
+### 🔏 Licensing
 
-While this project is licensed under the **Apache License, Version 2.0**, additional restrictions apply **during the evaluation phase**:
+Core protocol code is **dual-licensed: MIT or Apache License 2.0, at your option**, as stated in each crate's `Cargo.toml` `license` field. Full texts: [`LICENSE`](./LICENSE) (Apache-2.0) and [`LICENSE-MIT`](./LICENSE-MIT) (MIT).
 
-> ⚠️ **Note**: Apache 2.0 permits commercial and derivative use. However, until the project reaches a formal release milestone, such uses are **explicitly restricted**. Please **contact the author** to request permission for any use beyond personal inspection, feedback, or grant evaluation.
+Per-crate exceptions:
+
+| Component | Licence |
+|---|---|
+| `bleep-vm` | **BSL-1.1** — non-production use until the Change Date; converts to Apache-2.0 on **2028-07-13** (see `crates/bleep-vm/LICENSE`) |
+| `bleep-ai` | **MIT** (see `crates/bleep-ai/LICENSE`) |
+| `bleep-wallet-core` | **MIT** |
+| `bleep-sig-availability` | **Apache-2.0** |
+| `docs/` | **CC-BY-4.0** |
 
 ---
 
 ### ℹ️ Legal Notice
 
-**BLEEP Blockchain Ecosystem**  
+**BLEEP Blockchain Ecosystem**
 Copyright © 2025 **Muhammad Attahir**
 
-Licensed under the **Apache License, Version 2.0**.  
-This product includes software developed by Muhammad Attahir and contributors.  
+This product includes software developed by Muhammad Attahir and contributors.
 **BLEEP** is a self-amending, AI-native, quantum-secure blockchain.
-
-For full licensing terms, see the [`LICENSE`](./LICENSE) file.
 
 ---
 
 ### 📬 Contact
 
 For legitimate interest in:
-- Technical feedback  
-- Partnerships or funding  
-- Collaboration proposals  
+- Technical feedback
+- Partnerships or funding
+- Collaboration proposals
 
 Reach out via [@Bleepecosystem on X](https://x.com/Bleepecosystem) or open a GitHub issue tagged `discussion`.
 
 ---
 
-© 2025 BLEEP Ecosystem. All rights reserved.
+© 2025 Muhammad Attahir. Licensed as stated above.

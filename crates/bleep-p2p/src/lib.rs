@@ -43,16 +43,21 @@
 //! ```
 
 pub mod ai_security;
+pub mod dark_routing;
 pub mod error;
 pub mod gossip_protocol;
 pub mod kademlia_dht;
 pub mod message_protocol;
+pub mod multi_hop_routing;
 pub mod onion_routing;
 pub mod p2p_node;
 pub mod peer_manager;
 pub mod quantum_crypto;
 pub mod sig_availability;
 pub mod types;
+
+#[cfg(test)]
+mod tests;
 
 // Re-export the most commonly used items at crate root
 pub use error::{P2PError, P2PResult};

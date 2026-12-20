@@ -935,7 +935,7 @@ Full details: [`ROADMAP.md`](ROADMAP.md)
 
 BLEEP is self-funded and fully open-source.
 
-- Core protocol: **Apache 2.0**
+- Core protocol: **MIT or Apache 2.0**
 - `bleep-vm`: **BSL-1.1** — converts to Apache 2.0 on **2028-07-13**
 - `bleep-ai`: **MIT**
 
@@ -984,6 +984,6 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the contribution guide, [`SECURITY.
 
 *This repository is provided for informational and development purposes only. It does not constitute financial or investment advice.*
 
-**© 2026 BLEEP Project — Muhammad Attahir — Apache 2.0 Licence**
+**© 2026 BLEEP Project — Muhammad Attahir — MIT or Apache 2.0 Licence**
 
 </div>
