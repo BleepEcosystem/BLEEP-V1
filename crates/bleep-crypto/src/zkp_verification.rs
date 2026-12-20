@@ -6,14 +6,77 @@ use std::fs;
 use thiserror::Error;
 
 /// Initialize the ZKP subsystem for production-safe startup.
+///
+/// PR-1 (Scope C): this build has no deployed ZKP verifier or proving key.
+/// Initialization therefore verifies the module's HONEST behavior — it
+/// rejects unverifiable proofs and refuses to generate proofs without keys —
+/// and reports that state. It never claims proof validity.
 pub fn init_zkp_systems() -> Result<(), Box<dyn std::error::Error>> {
-    // For now this is a safe no-op stub pending real ZKP system wiring.
+    let module = BLEEPZKPModule::unconfigured();
+    // Well-formed but meaningless proof must be rejected, not accepted.
+    if module.verify_proof(b"00", b"")? {
+        return Err(
+            "unconfigured ZKP module accepted a proof — refusing to report readiness".into(),
+        );
+    }
+    // Generating without proving keys must fail.
+    if module.generate_proof(b"self-test").is_ok() {
+        return Err("unconfigured ZKP module generated a proof without proving keys".into());
+    }
+    // An empty proving key must be rejected at construction.
+    if BLEEPZKPModule::from_keys(vec![], vec![1]).is_ok() {
+        return Err("ZKP module accepted an empty proving key".into());
+    }
+    log::info!(
+        "ZKP subsystem: honest-reject mode verified — proof generation and verification are \
+         unavailable until a verifier is configured"
+    );
     Ok(())
 }
 
-/// Run lightweight verification tests for the ZKP module.
+/// Run verification tests for the ZKP module.
+///
+/// PR-1 (Scope C): these vectors assert HONEST REJECTION. An `Ok(true)` from
+/// any path would mean an unproven input passed verification, which fails
+/// the test.
 pub fn test_zkp_proofs() -> Result<(), Box<dyn std::error::Error>> {
-    // This stub ensures the binary can validate ZKP readiness without failing.
+    let module = BLEEPZKPModule::unconfigured();
+
+    // Malformed proof hex must error (not silently pass).
+    if matches!(module.verify_proof(b"zz", b""), Ok(_)) {
+        return Err("malformed proof hex was accepted instead of erroring".into());
+    }
+
+    // Well-formed but meaningless proof → Ok(false), never true.
+    if module.verify_proof(b"00", b"")? {
+        return Err("meaningless proof was accepted".into());
+    }
+
+    // Garbage bytes, correctly hex-encoded → still rejected.
+    let garbage = hex::encode(b"definitely not a proof");
+    if module.verify_proof(garbage.as_bytes(), b"")? {
+        return Err("garbage proof was accepted".into());
+    }
+
+    // Empty proving key rejected at construction.
+    if BLEEPZKPModule::from_keys(vec![], vec![1]).is_ok() {
+        return Err("empty proving key was accepted".into());
+    }
+
+    // Generation without keys fails.
+    if module.generate_proof(b"x").is_ok() {
+        return Err("proof generation succeeded without proving keys".into());
+    }
+
+    // Free-function path is honest too.
+    if crate::zkp_verification::verify_proof("00")? {
+        return Err("free verify_proof accepted a meaningless proof".into());
+    }
+
+    log::info!(
+        "ZKP proof self-test passed: all unverifiable inputs honestly rejected \
+         (no verifier configured in this build)"
+    );
     Ok(())
 }
 
