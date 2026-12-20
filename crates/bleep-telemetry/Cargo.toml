@@ -14,9 +14,9 @@ serde_json   = "1.0"
 time         = "0.3"
 base64       = "0.21"
 
-# NOTE: tch removed — energy_module.rs is NOT exposed in lib.rs.
+# NOTE: tch removed — no telemetry module uses it (energy_module.rs dropped entirely).
 # ark-groth16 / ark-ff removed — not used in any pub module.
 
 [features]
 default = []
-ml = []   # future: re-enable tch in energy_module under this flag
+ml = []   # future: re-enable tch-backed telemetry under this flag

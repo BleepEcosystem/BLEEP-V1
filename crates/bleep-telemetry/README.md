@@ -18,8 +18,7 @@ Copyright © 2025 Muhammad Attahir.
 ```
 bleep-telemetry
 ├── metrics        — Counters, gauges, histograms (Prometheus-compatible)
-├── load_balancer  — Shard and validator load tracking
-└── energy_module  — Energy consumption monitoring (requires `ml` feature / LibTorch)
+└── load_balancer  — Shard and validator load tracking
 ```
 
 ---
@@ -59,15 +58,6 @@ use bleep_telemetry::load_balancer::LoadBalancer;
 let lb = LoadBalancer::new();
 lb.record_shard_tx(shard_id, gas_used);
 let load_report = lb.snapshot();
-```
-
-### `energy_module`
-
-Monitors per-node energy consumption using CPU and IO metrics. Requires the `ml` feature flag (LibTorch / `tch` dependency). Used in Phase 4 AI advisory for sustainability scoring.
-
-```toml
-# Enable in Cargo.toml
-bleep-telemetry = { path = "crates/bleep-telemetry", features = ["ml"] }
 ```
 
 ---

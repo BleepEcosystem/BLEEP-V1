@@ -205,12 +205,41 @@ impl MessageProtocol {
         Ok(())
     }
 
+    /// This node's ML-KEM public key bytes, for peers initiating a session.
+    pub fn local_kyber_public_bytes(&self) -> Vec<u8> {
+        self.local_kyber.public_key.0.clone()
+    }
+
     pub fn has_session(&self, peer_id: &NodeId) -> bool {
         self.sessions.contains_key(peer_id)
     }
 
     pub fn invalidate_session(&self, peer_id: &NodeId) {
         self.sessions.remove(peer_id);
+    }
+
+    /// Session key material for the onion layer of a direct peer session.
+    ///
+    /// Both ends of an ML-KEM session derive **identical** key material
+    /// (shared secret + sorted-id context), so the origin and a relay compute
+    /// the same per-hop onion key via `hop_key`. Used by
+    /// [`crate::onion_routing::OnionRouter`] for wrap/peel.
+    pub fn onion_hop_secret(&self, peer_id: &NodeId) -> Option<Vec<u8>> {
+        self.sessions
+            .get(peer_id)
+            .map(|session| session.key.key_material.to_vec())
+    }
+
+    /// NodeIds of every peer we currently hold a session with.
+    ///
+    /// Needed on the receive side of onion routing: a relay cannot tell which
+    /// session the circuit origin used, so it trial-decrypts the layer against
+    /// each candidate (AEAD authentication makes wrong-key peels fail safely).
+    pub fn session_peer_ids(&self) -> Vec<NodeId> {
+        self.sessions
+            .iter()
+            .map(|entry| entry.key().clone())
+            .collect()
     }
 
     fn session_context(&self, peer_id: &NodeId) -> [u8; 64] {

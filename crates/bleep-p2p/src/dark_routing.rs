@@ -26,8 +26,7 @@ use crate::error::{P2PError, P2PResult};
 use crate::message_protocol::MessageProtocol;
 use crate::onion_routing::{OnionLayer, OnionRouter};
 use crate::peer_manager::PeerManager;
-use crate::quantum_crypto::{kyber_encapsulate, KyberKeypair};
-use crate::types::{MessageType, NodeId, RoutePath};
+use crate::types::{MessageType, NodeId, SecureMessage};
 
 /// Maximum hops in a dark-routing circuit (mirrors `onion_routing::MAX_HOPS`).
 pub const MAX_HOPS: usize = 6;
@@ -58,9 +57,9 @@ impl DarkRouting {
     /// The `peer_manager` and `message_protocol` are owned by `P2PNode` and
     /// passed in as `Arc` clones; this keeps the borrow structure flat.
     pub fn new(
-        peer_manager:     Arc<PeerManager>,
+        peer_manager: Arc<PeerManager>,
         message_protocol: Arc<MessageProtocol>,
-        scoring:          Arc<PeerScoring>,
+        scoring: Arc<PeerScoring>,
     ) -> Self {
         Self {
             router: Arc::new(OnionRouter::new(peer_manager, message_protocol, scoring)),
@@ -88,8 +87,8 @@ impl DarkRouting {
     /// relay hops are the responsibility of the receiving nodes.
     pub async fn send_anonymous_message(
         &self,
-        sender_id:    &NodeId,
-        plaintext:    &[u8],
+        sender_id: &NodeId,
+        plaintext: &[u8],
         message_type: MessageType,
     ) -> P2PResult<()> {
         // ── 1. Route selection ────────────────────────────────────────────────
@@ -97,39 +96,36 @@ impl DarkRouting {
 
         if route.hops.is_empty() {
             warn!(sender = %sender_id, "Dark routing: no eligible relay peers");
-            return Err(P2PError::NoRoute { sender: sender_id.to_string() });
+            return Err(P2PError::NoRoute {
+                sender: sender_id.to_string(),
+            });
         }
 
-        // ── 2. Per-hop Kyber KEM ─────────────────────────────────────────────
+        // ── 2. Per-hop onion keys = transport session keys ───────────────────
         //
-        // We generate one ephemeral keypair per relay and encapsulate to the
-        // ephemeral public key.  The shared secret is used as AES-256-GCM key
-        // material inside OnionRouter::wrap.
+        // Each relay peels its layer with the ML-KEM session key it shares
+        // with **this node** (the circuit origin): both ends derive identical
+        // key material, so `OnionRouter::wrap` here and `peel_auto` at the
+        // relay compute the same `hop_key`. Route selection already requires
+        // an established session for every hop.
         //
-        // In a production deployment each relay's long-term Kyber public key
-        // (stored in PeerInfo::sphincs_public_key and paired with a Kyber key
-        // during the ZkHandshake) would be used here instead of an ephemeral
-        // key.  The ephemeral approach used below provides equivalent security
-        // for the symmetric layer while remaining independent of the relay's
-        // key management.
+        // (An earlier design encapsulated to *ephemeral* keys only the sender
+        // held — no relay could ever peel. Session keys fix that while keeping
+        // forward secrecy: sessions are per-connection ML-KEM material.)
         let mut hop_shared_secrets: Vec<Vec<u8>> = Vec::with_capacity(route.hops.len());
 
-        for (hop_index, _relay_id) in route.hops.iter().enumerate() {
-            let ephemeral = KyberKeypair::generate();
-            let pk_bytes  = ephemeral.public_key.0.as_slice();
-
-            let (_ciphertext, shared_secret) = kyber_encapsulate(pk_bytes)
-                .map_err(|e| {
-                    error!(
-                        hop    = hop_index,
-                        sender = %sender_id,
-                        err    = %e,
-                        "KEM encapsulate failed"
-                    );
-                    e
-                })?;
-
-            hop_shared_secrets.push(shared_secret);
+        for relay_id in &route.hops {
+            let secret = self.router.session_hop_secret(relay_id).ok_or_else(|| {
+                error!(
+                    sender = %sender_id,
+                    relay  = %relay_id,
+                    "no session key for relay — cannot build onion layer"
+                );
+                P2PError::NoRoute {
+                    sender: sender_id.to_string(),
+                }
+            })?;
+            hop_shared_secrets.push(secret);
         }
 
         info!(
@@ -157,12 +153,16 @@ impl DarkRouting {
     /// `inner_payload_bytes` is the original plaintext.
     pub fn handle_incoming_layer(
         &self,
-        layer_bytes:   &[u8],
-        local_id:      &NodeId,
+        layer_bytes: &[u8],
+        local_id: &NodeId,
         shared_secret: &[u8],
     ) -> P2PResult<(Vec<u8>, Option<NodeId>)> {
-        let layer: OnionLayer = bincode::serde::decode_from_slice(layer_bytes, bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>()).map(|(v, _)| v)
-            .map_err(|e| P2PError::Serialization(e.to_string()))?;
+        let layer: OnionLayer = bincode::serde::decode_from_slice(
+            layer_bytes,
+            bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
+        )
+        .map(|(v, _)| v)
+        .map_err(|e| P2PError::Serialization(e.to_string()))?;
 
         let (inner, next_hop) = self.router.peel(&layer, local_id, shared_secret)?;
 
@@ -175,6 +175,71 @@ impl DarkRouting {
 
         Ok((inner, next_hop))
     }
+
+    // ── Receive dispatch ─────────────────────────────────────────────────────
+
+    /// Process an inbound `MessageType::OnionRelay` frame.
+    ///
+    /// Peel this node's layer (trial-decrypting against our sessions), then:
+    ///
+    /// - **Forward** — `next_hop` is set: re-seal the inner layer for the
+    ///   next relay and dispatch it over the transport.
+    /// - **Deliver** — `next_hop` is `None`: the inner bytes are the
+    ///   original [`SecureMessage`]; decode it and hand it back so the node
+    ///   dispatches it exactly like a directly-received message.
+    pub async fn dispatch_incoming_layer(
+        &self,
+        layer_bytes: &[u8],
+        local_id: &NodeId,
+        frame_sender: &NodeId,
+    ) -> P2PResult<OnionDispatch> {
+        let (inner, next_hop) = self.router.peel_auto(layer_bytes, local_id, frame_sender)?;
+
+        match next_hop {
+            Some(next) => {
+                let sealed = self.router.seal_for_next_hop(&next, &inner)?;
+                let addr = self
+                    .router
+                    .peer_addr(&next)
+                    .ok_or_else(|| P2PError::PeerNotFound {
+                        peer_id: next.to_string(),
+                    })?;
+                self.router.send_sealed(addr, &sealed).await?;
+                debug!(next = %next, "onion layer forwarded");
+                Ok(OnionDispatch::Relayed(next))
+            }
+            None => {
+                let (inner_msg, consumed): (SecureMessage, usize) =
+                    bincode::serde::decode_from_slice(
+                        &inner,
+                        bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
+                    )
+                    .map_err(|e| P2PError::Serialization(e.to_string()))?;
+                if consumed != inner.len() {
+                    return Err(P2PError::Serialization(
+                        "onion inner message has trailing bytes".into(),
+                    ));
+                }
+                info!(
+                    from = %inner_msg.sender_id,
+                    msg_type = ?inner_msg.message_type,
+                    "onion circuit delivered final message"
+                );
+                Ok(OnionDispatch::Delivered(inner_msg))
+            }
+        }
+    }
+}
+
+/// Result of processing one inbound onion relay frame.
+#[derive(Debug)]
+pub enum OnionDispatch {
+    /// Peeled and forwarded to the named next hop.
+    Relayed(NodeId),
+    /// Final destination: the original signed message recovered from the
+    /// innermost layer (its `payload` is plaintext, ready for normal
+    /// dispatch by the caller).
+    Delivered(SecureMessage),
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -182,16 +247,16 @@ impl DarkRouting {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::message_protocol::MessageProtocol;
     use crate::peer_manager::{PeerManager, PeerManagerConfig};
     use crate::quantum_crypto::{KyberKeypair, SphincsKeypair};
-    use crate::message_protocol::MessageProtocol;
 
     /// Helper: build a `DarkRouting` with an empty peer table.
     fn make_dark_routing() -> DarkRouting {
-        let local   = NodeId::random();
+        let local = NodeId::random();
         let (pm, _) = PeerManager::new(local.clone(), PeerManagerConfig::default());
         let identity = SphincsKeypair::generate();
-        let kyber   = KyberKeypair::generate();
+        let kyber = KyberKeypair::generate();
         let (mp, _) = MessageProtocol::new(identity, kyber, pm.clone());
         let scoring = Arc::new(PeerScoring::new());
         DarkRouting::new(pm, mp, scoring)
@@ -199,7 +264,7 @@ mod tests {
 
     #[test]
     fn no_peers_returns_no_route_error() {
-        let dr     = make_dark_routing();
+        let dr = make_dark_routing();
         let sender = NodeId::random();
 
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -207,9 +272,7 @@ mod tests {
             .build()
             .unwrap();
 
-        let result = rt.block_on(
-            dr.send_anonymous_message(&sender, b"hello", MessageType::Gossip),
-        );
+        let result = rt.block_on(dr.send_anonymous_message(&sender, b"hello", MessageType::Gossip));
 
         assert!(
             matches!(result, Err(P2PError::NoRoute { .. })),
@@ -221,7 +284,7 @@ mod tests {
     #[test]
     fn debug_format_does_not_panic() {
         let dr = make_dark_routing();
-        let s  = format!("{:?}", dr);
+        let s = format!("{:?}", dr);
         assert!(s.contains("DarkRouting"));
         assert!(s.contains("max_hops"));
     }
@@ -230,8 +293,8 @@ mod tests {
     fn clone_shares_router() {
         // Both the original and the clone should be usable; cloning must not
         // panic or move values unexpectedly.
-        let dr  = make_dark_routing();
+        let dr = make_dark_routing();
         let dr2 = dr.clone();
-        let _s  = format!("{:?}", dr2);
+        let _s = format!("{:?}", dr2);
     }
 }

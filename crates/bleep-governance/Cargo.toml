@@ -38,8 +38,8 @@ bleep-interop = { path = "../bleep-interop" }
 bleep-ai     = { path = "../bleep-ai" }
 
 # NOTE: tch (PyTorch), ipfs-api, arweave-rs, bulletproofs, zksnarks removed for MVP.
-# self_amending.rs and off_chain_voting.rs use these — they are not exposed
-# in lib.rs and are compiled only when the `ml` feature is enabled (future sprint).
+# The former self_amending.rs / off_chain_voting.rs modules were dropped entirely
+# (see CHANGELOG); `ml` is reserved for future ML-backed governance work.
 
 [features]
 default = []

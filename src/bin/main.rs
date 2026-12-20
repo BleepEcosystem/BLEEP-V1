@@ -63,6 +63,7 @@ use bleep_core::transaction_pool::TransactionPool;
 
 // ── State ─────────────────────────────────────────────────────────────────────
 use bleep_state::cross_shard_2pc::CoordinatorManager;
+use bleep_state::shard_registry::{EpochId, ShardId, ShardRegistry};
 use bleep_state::state_manager::{
     filesystem_space, snapshot_interval_from_env, snapshot_retain_from_env, StateManager,
 };
@@ -490,6 +491,63 @@ fn load_or_create_validator_keys(key_dir: &Path) -> Result<LoadedValidatorKeys, 
         .into());
     }
     Ok((public, secret, kyber))
+}
+
+/// Deterministic10-shard keyspace registry: shards0-4 cover hex first
+/// bytes0x30..0x3a ('0'-'9'), shards5-9 cover0x61..0x67 ('a'-'f'). Every
+/// shard is assigned the local validator keypair so prepare votes verify
+/// on this node while the layout itself stays independently derivable by
+/// any node from the address space alone.
+fn build_shard_registry(validator_pk: &[u8]) -> Arc<RwLock<ShardRegistry>> {
+    let protocol_version = bleep_core::block::CURRENT_PROTOCOL_VERSION;
+    let mut registry = ShardRegistry::new(EpochId(0), protocol_version);
+    for shard_number in 0u64..10 {
+        let (start, end) = match shard_number {
+            number @ 0..=4 => {
+                let base = 0x30 + number * 2;
+                (vec![base as u8], vec![(base + 2) as u8])
+            }
+            number @ 5..=8 => {
+                let base = 0x61 + (number - 5);
+                (vec![base as u8], vec![(base + 1) as u8])
+            }
+            _ => (vec![0x65u8], vec![0x67u8]),
+        };
+        let shard_id = ShardId(shard_number);
+        let assignment = bleep_state::shard_registry::ValidatorAssignment {
+            shard_id,
+            epoch_id: EpochId(0),
+            validators: vec![validator_pk.to_vec()],
+            proposer_rotation_index: shard_number as usize,
+        };
+        let shard =
+            bleep_state::shard_registry::Shard::new(shard_id, EpochId(0), assignment, start, end);
+        registry
+            .add_shard(shard)
+            .expect("shard keyspace layout must be valid at startup");
+    }
+    Arc::new(RwLock::new(registry))
+}
+
+#[cfg(test)]
+mod shard_registry_startup_tests {
+    use super::*;
+
+    #[test]
+    fn registry_layout_covers_full_hex_keyspace() {
+        let (pk, _sk) = generate_tx_keypair();
+        let registry = build_shard_registry(&pk);
+        let guard = registry.read().expect("registry lock");
+        assert_eq!(guard.snapshot().shard_count, 10);
+        assert_eq!(guard.find_shard_for_key(b"0"), Some(ShardId(0)));
+        assert_eq!(guard.find_shard_for_key(b"4"), Some(ShardId(2)));
+        assert_eq!(guard.find_shard_for_key(b"9"), Some(ShardId(4)));
+        assert_eq!(guard.find_shard_for_key(b"a"), Some(ShardId(5)));
+        assert_eq!(guard.find_shard_for_key(b"c"), Some(ShardId(7)));
+        assert_eq!(guard.find_shard_for_key(b"d"), Some(ShardId(8)));
+        assert_eq!(guard.find_shard_for_key(b"f"), Some(ShardId(9)));
+        assert_eq!(guard.find_shard_for_key(b"z"), None);
+    }
 }
 
 fn validator_key_directory(state_dir: &Path) -> PathBuf {
@@ -2636,9 +2694,31 @@ async fn run() -> Result<(), Box<dyn Error>> {
     // ── Step 11: Scheduler + BlockProducer ───────────────────────────────────
     info!("⚖  [14/16] Wiring BlockProducer and task Scheduler…");
 
+    // ── Sharding layer: deterministic registry + cross-shard2PC coordinator ──
+    let shard_registry = build_shard_registry(&sphincs_pk);
+    let coordinators = Arc::new(Mutex::new(CoordinatorManager::new()));
+    {
+        let mut coordinator_guard = coordinators.lock();
+        for shard_number in 0u64..10 {
+            if let Err(error) = coordinator_guard
+                .set_shard_validator_keys(ShardId(shard_number), vec![sphincs_pk.clone()])
+            {
+                warn!("shard {shard_number} validator key registration failed: {error}");
+            }
+        }
+    }
+    let shard_layer = Arc::new(bleep_consensus::block_producer::ShardLayer::new(
+        Arc::clone(&shard_registry),
+        Arc::clone(&coordinators),
+        sphincs_sk.clone(),
+        sphincs_pk.clone(),
+        10,
+    ));
+    info!("  ✅ Shard layer ready:10 shards (hex keyspace),2PC coordinator armed");
+
     // Build BlockProducer — proper (sk, pk) keypair, VM execution per-tx.
     // It gossips complete serialized blocks directly through the P2P node.
-    let (mut block_producer, _block_rx) = BlockProducer::new_with_sig_availability(
+    let (mut block_producer, mut block_rx) = BlockProducer::new_with_sig_availability(
         local_validator_id.clone(),
         local_stake,
         Arc::clone(&tx_pool),
@@ -2655,7 +2735,46 @@ async fn run() -> Result<(), Box<dyn Error>> {
     block_producer.set_pbft_finality(Arc::clone(&live_pbft_finality));
     let canonical_commit_lock = Arc::new(tokio::sync::Mutex::new(()));
     block_producer.set_canonical_commit_lock(Arc::clone(&canonical_commit_lock));
+    block_producer.set_shard_layer(shard_layer);
     let block_producer = Arc::new(block_producer);
+
+    // ── Indexer: every finalized block flows into queryable indexes ──
+    let (indexer_service, _indexer_handle) = bleep_indexer::IndexerService::start(1024);
+    {
+        let indexer_ingest = Arc::clone(&indexer_service);
+        let ingest_producer = local_validator_id.clone();
+        tokio::spawn(async move {
+            while let Ok(block) = block_rx.recv().await {
+                let parent_hash = indexer_ingest
+                    .blocks
+                    .get_by_height(block.height.saturating_sub(1))
+                    .map(|record| record.hash)
+                    .unwrap_or_default();
+                let event = bleep_indexer::IndexerEvent::Block(bleep_indexer::BlockData {
+                    hash: block.hash.clone(),
+                    parent_hash,
+                    height: block.height,
+                    epoch: block.epoch,
+                    shard_id: 0,
+                    // FinalizedBlock carries no wall-clock timestamp yet;
+                    // recorded as0 until the producer exposes one.
+                    timestamp: 0,
+                    producer: ingest_producer.clone(),
+                    consensus_mode: "pbft_stark".to_string(),
+                    transaction_count: block.tx_count as u32,
+                    transactions: Vec::new(),
+                    merkle_root: String::new(),
+                    state_root: hex::encode(block.state_root),
+                    gas_used: block.gas_used,
+                    gas_limit: 0,
+                });
+                if let Err(error) = indexer_ingest.ingest(event).await {
+                    log::warn!("indexer ingest failed: {error}");
+                }
+            }
+        });
+    }
+    info!("  ✅ IndexerService consuming finalized blocks (queryable via /rpc/index)");
 
     // Build live AuthService for the RPC auth subsystem.
     let jwt_secret_b64 = std::env::var("BLEEP_JWT_SECRET").unwrap_or_else(|_| {
@@ -3006,7 +3125,6 @@ async fn run() -> Result<(), Box<dyn Error>> {
         },
     ));
 
-    let coordinators = Arc::new(Mutex::new(CoordinatorManager::new()));
     let timeout_coordinators = Arc::clone(&coordinators);
     scheduler.registry.register(RegisteredTask::interval(
         "cross_shard_timeout_sweep",
@@ -3036,6 +3154,16 @@ async fn run() -> Result<(), Box<dyn Error>> {
     // /rpc/proof, and shares the same atomic counters with the relay task so
     // block/tx counts are up-to-date in /rpc/health and /rpc/telemetry.
     let initial_height = state.lock().block_height();
+    let ai_advisory = Arc::new(Mutex::new(bleep_ai::tx_advisory::TxAdvisoryLayer::new()));
+    info!(
+        "  ✅ AI advisory pipeline active ({})",
+        if ai_advisory.lock().enforce {
+            "ENFORCING (BLEEP_AI_ENFORCE=1)"
+        } else {
+            "advisory-only (set BLEEP_AI_ENFORCE=1 to enforce)"
+        }
+    );
+
     let rpc_state = RpcState::new()
         .with_state_manager(Arc::clone(&state))
         .with_validator_registry(Arc::clone(&validator_registry))
@@ -3046,6 +3174,10 @@ async fn run() -> Result<(), Box<dyn Error>> {
         .with_transaction_pool(Arc::clone(&tx_pool))
         .with_disk_metrics(Arc::clone(&disk_free_bytes), Arc::clone(&disk_total_bytes))
         .with_p2p_node(Arc::clone(&p2p_node))
+        .with_shard_registry(Arc::clone(&shard_registry))
+        .with_cross_shard_2pc(Arc::clone(&coordinators))
+        .with_ai_advisory(ai_advisory)
+        .with_indexer(indexer_service)
         .with_blockchain(Arc::clone(&blockchain))
         .with_blocks_per_epoch(blocks_per_epoch)
         .with_auth_service(Arc::clone(&auth_service));
@@ -3177,6 +3309,34 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 Some((peer_id, mut msg, plaintext, pbft_prevalidated)) => {
                     if let Some(plaintext) = plaintext {
                         msg.payload = plaintext;
+                    }
+                    if msg.message_type == MessageType::OnionRelay {
+                        // Anonymous circuit traffic: peel our layer, either
+                        // forward to the next relay or recover the original
+                        // message and dispatch it like a direct receipt.
+                        match inbound_p2p_node
+                            .dark_routing
+                            .dispatch_incoming_layer(
+                                &msg.payload,
+                                &inbound_p2p_node.node_id,
+                                &peer_id,
+                            )
+                            .await
+                        {
+                            Ok(bleep_p2p::dark_routing::OnionDispatch::Relayed(next)) => {
+                                log::debug!(
+                                    "[InboundBlockHandler] onion layer forwarded to {next}"
+                                );
+                                continue;
+                            }
+                            Ok(bleep_p2p::dark_routing::OnionDispatch::Delivered(inner)) => {
+                                msg = inner;
+                            }
+                            Err(error) => {
+                                warn!("[InboundBlockHandler] onion dispatch failed: {error}");
+                                continue;
+                            }
+                        }
                     }
                     if msg.message_type == MessageType::Transaction {
                         let transaction: bleep_core::transaction::ZKTransaction =

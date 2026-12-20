@@ -52,7 +52,6 @@ use pqcrypto_sphincsplus::sphincsshake256fsimple;
 use pqcrypto_traits::sign::{DetachedSignature as _, PublicKey as _, SecretKey as _};
 use sha2::{Digest, Sha256};
 
-use crate::ai_adaptive_logic::AIAdaptiveConsensus;
 use crate::blockchain_state::BlockchainState;
 use crate::networking::NetworkingModule;
 use bleep_core::block::Block;
@@ -139,8 +138,6 @@ pub struct BLEEPAdaptiveConsensus {
     pow_difficulty: usize,
     networking: Arc<NetworkingModule>,
     #[allow(dead_code)]
-    ai_engine: Arc<AIAdaptiveConsensus>,
-    #[allow(dead_code)]
     blockchain: Arc<RwLock<Blockchain>>,
 
     // S-01 FIX: persistent signing identity (never ephemeral).
@@ -160,7 +157,6 @@ impl BLEEPAdaptiveConsensus {
         validator_pubkeys: HashMap<String, Vec<u8>>,
         signing_key: ValidatorSigningKey,
         networking: Arc<NetworkingModule>,
-        ai_engine: Arc<AIAdaptiveConsensus>,
     ) -> Self {
         use bleep_core::blockchain::BlockchainState;
         use bleep_core::transaction_pool::TransactionPool;
@@ -176,7 +172,6 @@ impl BLEEPAdaptiveConsensus {
             validators,
             pow_difficulty: 4,
             networking,
-            ai_engine,
             blockchain,
             signing_key,
             validator_pubkeys,
@@ -526,7 +521,6 @@ mod tests {
             pubkeys,
             key,
             Arc::new(NetworkingModule::new()),
-            Arc::new(AIAdaptiveConsensus::new(HashMap::new())),
         )
     }
 
@@ -725,7 +719,6 @@ mod tests {
             HashMap::new(),
             ValidatorSigningKey::generate(),
             Arc::new(NetworkingModule::new()),
-            Arc::new(AIAdaptiveConsensus::new(HashMap::new())),
         );
 
         c.monitor_validators();

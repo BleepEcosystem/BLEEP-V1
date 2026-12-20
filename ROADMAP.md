@@ -26,7 +26,7 @@ This document describes the development trajectory for the BLEEP Quantum Trust N
 **Goal:** Establish the workspace, post-quantum cryptographic primitives, and core data structures.
 
 **Delivered:**
-- ✅ 19-crate Cargo workspace with acyclic dependency graph
+- ✅ 31-member Cargo workspace with acyclic dependency graph
 - ✅ `bleep-crypto`: SPHINCS+-SHAKE-256f-simple and ML-KEM-1024 (FIPS implementation conformance not claimed), AES-256-GCM, SHA3-256, BLAKE3
 - ✅ `bleep-core`: Block, ZKTransaction, mempool, networking stubs
 - ✅ Embedded network parameters (`config/mainnet_config.json`, `config/testnet_config.json`); public testnet genesis remains a release gate
@@ -41,7 +41,7 @@ This document describes the development trajectory for the BLEEP Quantum Trust N
 
 **Delivered:**
 - ✅ `bleep-consensus`: PoS-BFT (primary), PBFT (emergency), PoW (fallback); epoch management; validator identity; slashing engine
-- ✅ `bleep-consensus`: AI-adaptive mode selection (linfa k-NN); `ConsensusOrchestrator`
+- ✅ `bleep-consensus`: deterministic adaptive mode selection (recency-weighted reliability predictor); `ConsensusOrchestrator`
 - ✅ `bleep-state`: 256-level Sparse Merkle Trie; `StateManager`; RocksDB persistence with `sync=true`
 - ✅ `bleep-state`: Shard manager and registry (10 shards); protocol versioning
 - ✅ `bleep-governance` Phase 2: on-chain governance core; deterministic executor
@@ -96,7 +96,7 @@ This document describes the development trajectory for the BLEEP Quantum Trust N
 - ✅ `bleep-consensus`: `PerformanceBenchmark`; `security_audit.rs` on-demand audit report generation
 - ✅ `bleep-state` fuzz targets: `fuzz_merkle_insert`, `fuzz_state_apply_tx` (cargo-fuzz, CI-integrated)
 - ✅ `bleep-crypto` fuzz targets: transaction signing, Merkle commitment
-- ✅ `bleep-state`: 40+ property-based tests (`proptest_sprint8.rs`)
+- ✅ `bleep-state`: property-based supply-invariant tests (`state_manager.rs`)
 - ✅ `tests/sprint9_integration.rs`: end-to-end suite — validator lifecycle, cross-shard 2PC, governance, RPC
 - ✅ Internal engineering audit completed — independent third-party audit pending
 - ✅ `docs/THREAT_MODEL.md`, `docs/CHAOS_TESTING.md`
@@ -168,6 +168,11 @@ set.
 **Completion gates — all required before mainnet launch:**
 
 - 🚩 Third-party audit complete with all Critical and High findings resolved
+- 🚩 Clear every fixable RustSec advisory currently triaged in
+  `.cargo/audit.toml` / `deny.toml` (actix-http request-smuggling line,
+  serde_json, rustix, h2, quinn-proto) by regenerating `Cargo.lock` against
+  crates.io; only no-fix-upstream PQClean findings may remain, each with a
+  written reason
 - 🚩 30-day sustained public testnet with ≥21 independent validators
 - 🚩 Governance active from block 1
 - 🚩 BLEEP Connect Tier 1–4 operational on Ethereum mainnet
@@ -228,6 +233,49 @@ High-priority items identified by the community can be fast-tracked via the `Pro
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for how to get involved before mainnet.
 
 ---
+
+## Integration Wiring — December 2026 ✅
+
+Full wiring pass making every subsystem functional end-to-end without
+compromising the whitepaper pillars (SPHINCS+/ML-KEM/STARK, intent VM,
+cross-shard2PC atomicity).
+
+- **Onion / dark / multi-hop routing (P2P):** session-based onion relay
+  replacing the broken ephemeral-KEM design. Hop keys derive from shared
+  session material (`hop_key(session_key, relay_id, hop_index)`); origins
+  select only session-established routes; relays trial-decrypt and peel
+  layers; the innermost payload re-enters normal dispatch at the final
+  hop. Wired through `OnionRelay` dispatch and `POST /rpc/tx/anonymous`
+  (transaction admission with anonymous propagation). Covered by the
+  p2p session/onion/multi-hop test suite.
+- **Sharding (hot path):** deterministic10-shard keyspace registry
+  (`build_shard_registry`, hex first-byte ranges `0x30..0x3a` and
+  `0x61..0x67`, FNV-1a fallback) + `ShardLayer` on the `BlockProducer`:
+  cross-shard transfers (home ≠ receiver) must complete the full2PC
+  lifecycle — register, SPHINCS+-signed prepare votes per shard, commit,
+  receipt finalization — before entering a block. `block.shard_state_root`
+  remains the global state root (validation-compatible); per-shard roots
+  are derived from live account data via `GET /rpc/shards/{id}`.
+  `BLEEPShardingModule` is intentionally **not** instantiated: its
+  per-shard `BlockchainState` queues consume `state::transaction::Transaction`
+  (not `ZKTransaction`) and have no downstream consumer — wiring it would
+  be theater. Routes: `GET /rpc/shards`, `/rpc/shards/{id}`,
+  `/rpc/shards/2pc/{txid}`.
+- **AI advisory:** `FeatureExtractor → AIDecisionModule` pipeline wired
+  into transaction admission as **advisory by default** — it observes,
+  records (`last_advice`), and can never execute changes. Setting
+  `BLEEP_AI_ENFORCE=1` upgrades sufficiently-confident Reject verdicts to
+  admission failures (fail-open on AI errors). Routes: `GET /rpc/ai/status`,
+  `GET /rpc/ai/assess`.
+- **Indexer:** `IndexerService` started at boot; every finalized block
+  from the producer's commit stream is ingested into the queryable
+  block/tx indexes. Routes: `GET /rpc/index/status`,
+  `/rpc/index/block/{height}`, `/rpc/index/tx/{hash}`,
+  `/rpc/index/address/{addr}`.
+
+Testing: targeted suites per wiring phase (p2p onion, shard layer,
+registry layout, AI advisory, indexer routes) plus the full two-wave
+workspace suite and the10/10 smoke test.
 
 ## Known Limitations and Open Research Problems
 

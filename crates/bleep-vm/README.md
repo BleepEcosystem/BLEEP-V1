@@ -302,5 +302,5 @@ cargo test -p bleep-vm
 
 ---
 
-*Part of the [BLEEP Quantum Trust Network](https://github.com/BleepEcosystem/BLEEP-v1) · Protocol Version 5*
+*Part of the [BLEEP Quantum Trust Network](https://github.com/BleepEcosystem/BLEEP-v1) · Protocol Version 6*
 *© 2026 Muhammad Attahir — BSL-1.1 (Apache 2.0 from 2028-07-13)*

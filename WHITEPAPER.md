@@ -6,7 +6,7 @@
 
 **A Post-Quantum Cryptographic Foundation for Verifiable Decentralized Execution**
 
-**WHITEPAPER — Protocol Version 5**
+**WHITEPAPER — Protocol Version 6**
 
 Muhammad Attahir · May 2026
 
@@ -14,7 +14,7 @@ Muhammad Attahir · May 2026
 
 </div>
 
-> **Disclaimer:** This document is provided for informational purposes only. It does not constitute financial advice, investment advice, or an offer to sell securities or digital assets. All protocol parameters and source references correspond to Protocol Version 5.
+> **Disclaimer:** This document is provided for informational purposes only. It does not constitute financial advice, investment advice, or an offer to sell securities or digital assets. All protocol parameters and source references correspond to Protocol Version 6.
 
 
 
@@ -705,7 +705,7 @@ BLEEP is an experimental distributed execution protocol with an intent-oriented 
 
 No classical public-key primitive is intended on the configured cryptographic paths, and the Winterfell STARK requires no trusted setup. The current post-quantum APIs are legacy/round-3 variants; FIPS conformance and whether migration will be required for production remain open.
 
-Protocol Version 5 includes SPHINCS+-signed blocks, ML-KEM-1024 key encapsulation, an extended Winterfell STARK for bounded metadata constraints, and simulated throughput projections. The local-node CLI measurements and their limitations are documented in [benchmark.md](benchmark.md). FIPS implementation conformance, execution-validity proofs, and public-testnet throughput have not been established.
+Protocol Version 6 includes SPHINCS+-signed blocks, ML-KEM-1024 key encapsulation, an extended Winterfell STARK for bounded metadata constraints, and simulated throughput projections. The local-node CLI measurements and their limitations are documented in [benchmark.md](benchmark.md). FIPS implementation conformance, execution-validity proofs, and public-testnet throughput have not been established.
 
 The current implementation includes an intent-oriented runtime, bounded metadata proofs, post-quantum algorithm APIs, and a 200,000,000 BLEEP maximum supply. Execution-validity proofs, FIPS implementation conformance, and public-testnet performance remain unestablished.
 
@@ -741,7 +741,7 @@ The current implementation includes an intent-oriented runtime, bounded metadata
 
 ## Appendix A: Protocol Parameters
 
-All values are drawn from the production Rust source at Protocol Version 5. Parameters marked (†) are constitutional and cannot be changed by governance vote or software upgrade.
+All values are drawn from the production Rust source at Protocol Version 6. Parameters marked (†) are constitutional and cannot be changed by governance vote or software upgrade.
 
 ### A.1 Consensus and Execution
 

@@ -1,7 +1,7 @@
 #[cfg(test)]
 #[allow(clippy::module_inception)]
 mod tests {
-    use crate::ai_adaptive_logic::{AIAdaptiveConsensus, Validator};
+    use crate::legacy_adaptive_logic::{AdaptiveModeRecommender, Validator};
     use crate::ConsensusMode;
     use std::collections::HashMap;
 
@@ -39,7 +39,7 @@ mod tests {
     #[test]
     fn test_ai_consensus_initialization() {
         let validators = mock_validators();
-        let ai_consensus = AIAdaptiveConsensus::new(validators.clone());
+        let ai_consensus = AdaptiveModeRecommender::new(validators.clone());
 
         assert_eq!(ai_consensus.consensus_mode, ConsensusMode::PoS);
         assert_eq!(ai_consensus.validators.len(), 3);
@@ -49,7 +49,7 @@ mod tests {
     #[test]
     fn test_collect_network_metrics() {
         let validators = mock_validators();
-        let mut ai_consensus = AIAdaptiveConsensus::new(validators);
+        let mut ai_consensus = AdaptiveModeRecommender::new(validators);
 
         ai_consensus.collect_metrics(70, 40, 0.85);
 
@@ -62,7 +62,7 @@ mod tests {
     #[test]
     fn test_predict_best_consensus() {
         let validators = mock_validators();
-        let mut ai_consensus = AIAdaptiveConsensus::new(validators);
+        let mut ai_consensus = AdaptiveModeRecommender::new(validators);
 
         // Simulating different network conditions
         ai_consensus.collect_metrics(90, 100, 0.45); // High load, high latency → Should predict PoW
@@ -80,7 +80,7 @@ mod tests {
     #[test]
     fn test_validator_adjustments() {
         let validators = mock_validators();
-        let mut ai_consensus = AIAdaptiveConsensus::new(validators);
+        let mut ai_consensus = AdaptiveModeRecommender::new(validators);
 
         ai_consensus.adjust_validators();
 
@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn test_consensus_mode_switching() {
         let validators = mock_validators();
-        let mut ai_consensus = AIAdaptiveConsensus::new(validators);
+        let mut ai_consensus = AdaptiveModeRecommender::new(validators);
 
         ai_consensus.run_adaptive_logic(90, 100, 0.4); // High stress → Should switch to PoW
         assert_eq!(ai_consensus.consensus_mode, ConsensusMode::PoW);
@@ -105,27 +105,45 @@ mod tests {
         assert_eq!(ai_consensus.consensus_mode, ConsensusMode::PoS);
     }
 
-    /// **Test Blockchain Network Metric Fetching**
+    /// **Test caller-supplied network metric recording**
+    ///
+    /// The recommender never fabricates "real" metrics itself (the old
+    /// `get_real_network_metrics` stub returned hard-coded examples);
+    /// callers record observations via `collect_metrics` and read them back
+    /// from the history.
     #[test]
     fn test_fetch_network_metrics() {
         let validators = mock_validators();
-        let ai_consensus = AIAdaptiveConsensus::new(validators);
+        let mut ai_consensus = AdaptiveModeRecommender::new(validators);
 
-        let (load, latency, reliability) = ai_consensus.get_real_network_metrics();
+        ai_consensus.collect_metrics(42, 120, 0.97);
 
+        let (load, latency, reliability) = *ai_consensus
+            .metrics_history
+            .last()
+            .expect("recorded observation must be present");
         assert!(load > 0);
         assert!(latency > 0);
         assert!(reliability > 0.0);
     }
 
-    /// **Test PoS, PoW, and PBFT Execution Calls**
+    /// **Test consensus-mode recommendation for each execution regime**
+    ///
+    /// The old module exposed `pos_process`/`pbft_process`/`pow_process`
+    /// logging stubs; the honest recommender instead proves each of the three
+    /// modes is reachable through the deterministic prediction path.
     #[test]
     fn test_consensus_execution_methods() {
-        let validators = mock_validators();
-        let ai_consensus = AIAdaptiveConsensus::new(validators);
+        let mut ai_consensus = AdaptiveModeRecommender::new(mock_validators());
+        ai_consensus.collect_metrics(90, 100, 0.45); // Stressed → PoW
+        assert_eq!(ai_consensus.predict_best_consensus(), ConsensusMode::PoW);
 
-        ai_consensus.pos_process();
-        ai_consensus.pbft_process();
-        ai_consensus.pow_process();
+        let mut ai_consensus = AdaptiveModeRecommender::new(mock_validators());
+        ai_consensus.collect_metrics(60, 40, 0.75); // Moderate → PBFT
+        assert_eq!(ai_consensus.predict_best_consensus(), ConsensusMode::PBFT);
+
+        let mut ai_consensus = AdaptiveModeRecommender::new(mock_validators());
+        ai_consensus.collect_metrics(30, 20, 0.95); // Stable → PoS
+        assert_eq!(ai_consensus.predict_best_consensus(), ConsensusMode::PoS);
     }
 }

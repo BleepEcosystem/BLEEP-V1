@@ -86,6 +86,7 @@ bleep-rpc = { path = "crates/bleep-rpc" }
 bleep-sig-availability = { path = "crates/bleep-sig-availability" }
 bleep-zkp = { path = "crates/bleep-zkp" }
 bleep-state = { path = "crates/bleep-state" }
+bleep-indexer = { path = "crates/bleep-indexer" }
 bleep-telemetry = { path = "crates/bleep-telemetry" }
 bleep-vm = { path = "crates/bleep-vm" }
 bleep-wallet-core = { path = "crates/bleep-wallet-core" }

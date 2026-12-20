@@ -14,7 +14,7 @@ use crate::error::{P2PError, P2PResult};
 use crate::message_protocol::MessageProtocol;
 use crate::peer_manager::PeerManager;
 use crate::quantum_crypto::{aes_gcm_decrypt, aes_gcm_encrypt, derive_key};
-use crate::types::{MessageType, NodeId, RoutePath};
+use crate::types::{MessageType, NodeId, RoutePath, SecureMessage};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CONSTANTS
@@ -93,6 +93,9 @@ impl OnionRouter {
     ///
     /// - Excludes the sender.
     /// - Filters to nodes above MIN_RELAY_TRUST.
+    /// - Requires an **established transport session**: the per-hop onion key
+    ///   is the ML-KEM session key shared with that relay, so a peer without
+    ///   a session cannot be part of a circuit.
     /// - Shuffles the remainder for unlinkability.
     pub fn select_route(&self, sender_id: &NodeId, max_hops: usize) -> P2PResult<RoutePath> {
         let max_hops = max_hops.min(MAX_HOPS);
@@ -101,6 +104,7 @@ impl OnionRouter {
         let mut candidates: Vec<NodeId> = all
             .into_iter()
             .filter(|p| &p.id != sender_id && p.trust_score >= MIN_RELAY_TRUST)
+            .filter(|p| self.message_protocol.has_session(&p.id))
             .map(|p| p.id)
             .collect();
 
@@ -192,6 +196,81 @@ impl OnionRouter {
         let key = hop_key(shared_secret, local_id, layer.hop_index);
         let inner = aes_gcm_decrypt(&key, &layer.encrypted_payload)?;
         Ok((inner, layer.next_hop.clone()))
+    }
+
+    /// The per-hop onion key for a direct peer: that peer's ML-KEM session
+    /// key material (identical on both ends of the session).
+    pub fn session_hop_secret(&self, peer_id: &NodeId) -> Option<Vec<u8>> {
+        self.message_protocol.onion_hop_secret(peer_id)
+    }
+
+    /// Peel an onion layer by trial-decrypting against our sessions.
+    ///
+    /// A relay receives layer `i` from the previous hop, but the layer is
+    /// keyed under the **origin's** session with this node, which the relay
+    /// cannot identify from the frame alone. Candidates are tried in order
+    /// (`preferred` — the frame sender — first, then every other session);
+    /// AES-256-GCM authentication makes wrong-key peels fail cleanly, so only
+    /// the correct session yields plaintext.
+    ///
+    /// Returns `(inner_payload, next_hop)`.
+    pub fn peel_auto(
+        &self,
+        layer_bytes: &[u8],
+        local_id: &NodeId,
+        preferred: &NodeId,
+    ) -> P2PResult<(Vec<u8>, Option<NodeId>)> {
+        let layer: OnionLayer = bincode::serde::decode_from_slice(
+            layer_bytes,
+            bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
+        )
+        .map(|(v, _)| v)
+        .map_err(|e| P2PError::Serialization(e.to_string()))?;
+
+        let mut candidates = Vec::with_capacity(4);
+        candidates.push(preferred.clone());
+        for peer in self.message_protocol.session_peer_ids() {
+            if &peer != preferred {
+                candidates.push(peer);
+            }
+        }
+
+        for peer in candidates {
+            let Some(secret) = self.message_protocol.onion_hop_secret(&peer) else {
+                continue;
+            };
+            if let Ok(result) = self.peel(&layer, local_id, &secret) {
+                return Ok(result);
+            }
+        }
+
+        Err(P2PError::Crypto(
+            "no session key peeled the onion layer".into(),
+        ))
+    }
+
+    /// Seal an inner onion payload for the next relay's transport session.
+    pub fn seal_for_next_hop(
+        &self,
+        next_hop: &NodeId,
+        inner_layer_bytes: &[u8],
+    ) -> P2PResult<SecureMessage> {
+        self.message_protocol
+            .seal_message(next_hop, MessageType::OnionRelay, inner_layer_bytes)
+    }
+
+    /// Transport address of a known peer.
+    pub fn peer_addr(&self, peer_id: &NodeId) -> Option<std::net::SocketAddr> {
+        self.peer_manager.get_peer_addr(peer_id)
+    }
+
+    /// Dispatch a sealed onion frame to `addr` over the transport.
+    pub async fn send_sealed(
+        &self,
+        addr: std::net::SocketAddr,
+        sealed: &SecureMessage,
+    ) -> P2PResult<()> {
+        self.message_protocol.send_message(addr, sealed).await
     }
 
     // ── SEND ─────────────────────────────────────────────────────────────────

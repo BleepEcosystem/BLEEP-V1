@@ -128,6 +128,10 @@ pub struct P2PNode {
     pub message_protocol: Arc<MessageProtocol>,
     pub gossip: Arc<GossipProtocol>,
     pub onion_router: Arc<OnionRouter>,
+    /// High-level anonymous messaging: send circuits + inbound layer dispatch.
+    pub dark_routing: Arc<crate::dark_routing::DarkRouting>,
+    /// Relay-side hop-by-hop forwarding for onion envelopes.
+    pub multi_hop: Arc<crate::multi_hop_routing::MultiHopRouting>,
     /// Inbound messages decoded and verified by MessageProtocol.
     inbound_rx: tokio::sync::Mutex<mpsc::Receiver<(NodeId, SecureMessage, Vec<u8>)>>,
 }
@@ -158,9 +162,19 @@ impl P2PNode {
         // Gossip
         let gossip = GossipProtocol::new(peer_manager.clone(), message_protocol.clone());
 
-        // Onion router
+        // Onion router + dark/multi-hop routing
         let scoring = Arc::new(PeerScoring::new());
         let onion_router = Arc::new(OnionRouter::new(
+            peer_manager.clone(),
+            message_protocol.clone(),
+            Arc::clone(&scoring),
+        ));
+        let dark_routing = Arc::new(crate::dark_routing::DarkRouting::new(
+            peer_manager.clone(),
+            message_protocol.clone(),
+            Arc::clone(&scoring),
+        ));
+        let multi_hop = Arc::new(crate::multi_hop_routing::MultiHopRouting::new(
             peer_manager.clone(),
             message_protocol.clone(),
             scoring,
@@ -173,6 +187,8 @@ impl P2PNode {
             message_protocol: message_protocol.clone(),
             gossip: gossip.clone(),
             onion_router,
+            dark_routing,
+            multi_hop,
             inbound_rx: tokio::sync::Mutex::new(inbound_rx),
         });
 

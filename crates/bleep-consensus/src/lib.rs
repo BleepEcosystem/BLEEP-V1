@@ -1,4 +1,3 @@
-pub mod ai_adaptive_logic;
 pub mod block_producer;
 pub mod blockchain_state;
 pub mod consensus;
@@ -6,6 +5,7 @@ pub mod engine;
 pub mod epoch;
 pub mod finality;
 pub mod incident_detector;
+pub mod legacy_adaptive_logic;
 pub mod networking;
 pub mod orchestrator;
 pub mod pbft_engine;

@@ -1,6 +1,6 @@
 # Security Policy — BLEEP Quantum Trust Network
 
-**Protocol Version 5 · Pre-Testnet**
+**Protocol Version 6 · Pre-Testnet**
 
 BLEEP is a post-quantum Layer 1 blockchain. Security is a core design constraint. The Sprint 9 internal engineering audit recorded 14 findings: 12 resolved and 2 acknowledged.
 
@@ -12,8 +12,8 @@ An internal engineering audit of the six core crates (49,677 lines) was complete
 
 | Version | Supported | Notes |
 |---|---|---|
-| Protocol v5 (current) | ✅ Active | Pre-testnet; 12 internal audit findings resolved, 2 acknowledged |
-| Protocol v4 and below | ❌ Superseded | Upgrade to v5 |
+| Protocol v6 (current) | ✅ Active | Pre-testnet; 12 internal audit findings resolved, 2 acknowledged |
+| Protocol v5 and below | ❌ Superseded | Upgrade to v6 |
 
 ---
 
@@ -145,5 +145,5 @@ For general enquiries, partnerships, or grant evaluation: open a GitHub Discussi
 
 ---
 
-*BLEEP · Quantum Trust Network · Protocol Version 5*
+*BLEEP · Quantum Trust Network · Protocol Version 6*
 *© 2026 Muhammad Attahir — Apache 2.0 Licence*
