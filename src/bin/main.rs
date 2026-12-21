@@ -326,6 +326,9 @@ struct CommittedBlockEffects {
 
 fn critical_storage_failure(context: &str, error: impl std::fmt::Display) {
     tracing::error!(target: "bleep::critical", "CRITICAL_STORAGE: {context}: {error}");
+    // PR-1 (Scope D): latch the failure so `/rpc/health` stops reporting
+    // healthy operation until an explicit state-recovery flow clears it.
+    bleep_telemetry::record_critical_storage_failure(context, &error.to_string());
 }
 
 fn disk_usage_percent(free_bytes: u64, total_bytes: u64) -> u64 {
@@ -1396,30 +1399,20 @@ fn private_loopback_clock_override_enabled(
     Ok(true)
 }
 
-fn should_default_single_node_dev_mode(
-    network_mode: Option<&str>,
-    seed_peers: Option<&str>,
-) -> bool {
-    let is_development_network = network_mode
-        .map(str::trim)
-        .map(str::to_ascii_lowercase)
-        .is_some_and(|mode| matches!(mode.as_str(), "dev" | "development" | "test"));
-    let has_seed_peers =
-        seed_peers.is_some_and(|seeds| seeds.split(',').any(|seed| !seed.trim().is_empty()));
-    is_development_network && !has_seed_peers
-}
-
+/// PR-1 (Scope B): development defaults are applied only to values the
+/// operator has NOT set, and single-node development mode is never enabled
+/// here. Missing seed peers must not silently enable development mode —
+/// self-registration, the local validator, and the loopback clock override
+/// require an explicit `BLEEP_SINGLE_NODE_DEV_MODE=true` (e.g. run-devnet.sh).
 fn configure_terminal_development_defaults() {
     if std::env::var_os("BLEEP_NETWORK_MODE").is_none() {
         std::env::set_var("BLEEP_NETWORK_MODE", "dev");
-        info!("No BLEEP_NETWORK_MODE configured; using isolated development mode");
+        info!("No BEEP_NETWORK_MODE configured; using isolated development mode");
     }
-    let network_mode = std::env::var("BLEEP_NETWORK_MODE").ok();
-    let seed_peers = std::env::var("BLEEP_P2P_SEEDS").ok();
-    if std::env::var_os(SINGLE_NODE_DEV_MODE_ENV).is_none()
-        && should_default_single_node_dev_mode(network_mode.as_deref(), seed_peers.as_deref())
-    {
-        std::env::set_var(SINGLE_NODE_DEV_MODE_ENV, "true");
+    if std::env::var_os(SINGLE_NODE_DEV_MODE_ENV).is_some() {
+        info!(
+            "{SINGLE_NODE_DEV_MODE_ENV} is set explicitly by the operator; development safeguards follow that setting"
+        );
     }
     if std::env::var_os("BLEEP_P2P_LISTEN_ADDR").is_none() {
         std::env::set_var("BLEEP_P2P_LISTEN_ADDR", "127.0.0.1:7700");
@@ -1799,17 +1792,47 @@ mod epoch_config_tests {
     }
 
     #[test]
-    fn seeded_dev_test_network_defaults_to_multi_node_mode() {
-        assert!(should_default_single_node_dev_mode(Some("dev"), None));
-        assert!(should_default_single_node_dev_mode(
-            Some("test"),
-            Some(" , ")
-        ));
-        assert!(!should_default_single_node_dev_mode(
-            Some("test"),
-            Some("127.0.0.1:7700")
-        ));
-        assert!(!should_default_single_node_dev_mode(Some("mainnet"), None));
+    fn development_defaults_never_auto_enable_single_node_mode() {
+        // PR-1 (Scope B): missing seed peers must not silently enable
+        // single-node development mode. Save/restore every variable
+        // `configure_terminal_development_defaults` touches; no other test in
+        // this binary reads them, so the mutation is race-free here.
+        const TOUCHED: &[&str] = &[
+            "BLEEP_NETWORK_MODE",
+            SINGLE_NODE_DEV_MODE_ENV,
+            "BLEEP_P2P_LISTEN_ADDR",
+            "BLEEP_RPC_LISTEN_ADDR",
+            "BLEEP_STATE_DIR",
+            "BLEEP_JWT_SECRET",
+        ];
+        let saved: Vec<(&str, Option<std::ffi::OsString>)> = TOUCHED
+            .iter()
+            .map(|name| (*name, std::env::var_os(name)))
+            .collect();
+        for name in TOUCHED {
+            std::env::remove_var(name);
+        }
+
+        configure_terminal_development_defaults();
+
+        assert!(
+            std::env::var_os(SINGLE_NODE_DEV_MODE_ENV).is_none(),
+            "configure_terminal_development_defaults must never auto-enable {SINGLE_NODE_DEV_MODE_ENV}"
+        );
+        // Explicit opt-in still works and is left untouched.
+        std::env::set_var(SINGLE_NODE_DEV_MODE_ENV, "true");
+        configure_terminal_development_defaults();
+        assert_eq!(
+            std::env::var_os(SINGLE_NODE_DEV_MODE_ENV).as_deref(),
+            Some(std::ffi::OsStr::new("true"))
+        );
+
+        for (name, value) in saved {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
     }
 
     #[test]
@@ -2160,6 +2183,15 @@ async fn run() -> Result<(), Box<dyn Error>> {
         ensure_node_clock_synchronized()?;
         spawn_node_clock_monitor();
     }
+    // PR-1 (Scope B): log the active operating mode explicitly at startup so
+    // development behavior is never silent.
+    log::info!(
+        "Operating mode: network_mode={} single_node_dev_mode={} private_loopback_clock_override={} \
+         (development safeguards require explicit {SINGLE_NODE_DEV_MODE_ENV}=true)",
+        network_mode.as_deref().unwrap_or("<unset>"),
+        single_node_dev_mode,
+        private_loopback_clock_override,
+    );
     let genesis_prefund_path = std::env::var(GENESIS_PREFUND_FILE_ENV).ok();
     let expected_registry_hash = std::env::var(VALIDATOR_REGISTRY_HASH_ENV)
         .ok()

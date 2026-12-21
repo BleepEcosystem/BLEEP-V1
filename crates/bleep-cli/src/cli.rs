@@ -472,21 +472,113 @@ async fn run(cmd: Commands) -> Result<()> {
                     engine.persist().ok();
                 }
                 GovernanceCommand::Vote { proposal_id, yes } => {
-                    let vote = Vote {
-                        validator_id: "cli-voter".to_string(),
-                        approval: yes,
-                        stake: 1_000_000u128,
-                        vote_epoch: 0,
-                        signature: vec![],
-                    };
+                    // PR-1 (Scope A): authenticated validator identity comes
+                    // from the local encrypted wallet keystore — never from
+                    // CLI arguments — and voting power comes from on-chain
+                    // validator state, never from a local constant.
                     let proposal_id_str = proposal_id.to_string();
+
+                    // 1. Signer identity: first local wallet that can sign.
+                    let manager = WalletManager::load_or_create()
+                        .map_err(|e| anyhow!("Wallet load failed: {}", e))?;
+                    let wallet = manager
+                        .list_wallets()
+                        .iter()
+                        .find(|w| w.can_sign())
+                        .cloned()
+                        .ok_or_else(|| {
+                            anyhow!(
+                                "No signing wallet configured — create one with `bleep wallet create` before voting"
+                            )
+                        })?;
+                    let secret_key = unlock_wallet_key(&wallet).map_err(|e| {
+                        anyhow!(
+                            "Wallet unlock failed — set BLEEP_WALLET_PASSWORD if encrypted: {}",
+                            e
+                        )
+                    })?;
+                    let validator_id = wallet.address().to_string();
+                    let pk = wallet.falcon_keys.clone();
+                    if pk.len() != 64 {
+                        return Err(anyhow!(
+                            "Wallet public key has unexpected length {} (expected SPHINCS+ 64)",
+                            pk.len()
+                        ));
+                    }
+
+                    // 2. Authoritative voting power from the node's validator
+                    //    registry (validator id = first8 bytes of the SPHINCS+
+                    //    public key, matching on-node self-registration).
+                    let status_url =
+                        format!("{}/rpc/validator/status/{}", rpc, hex::encode(&pk[..8]));
+                    let status_resp = http_client
+                        .get(&status_url)
+                        .send()
+                        .await
+                        .map_err(|e| anyhow!("Failed to query validator status: {}", e))?;
+                    if !status_resp.status().is_success() {
+                        return Err(anyhow!(
+                            "Refusing to vote: {} is not a registered validator (HTTP {}). \
+                             Voting power comes from on-chain validator state.",
+                            validator_id,
+                            status_resp.status()
+                        ));
+                    }
+                    let status_json: serde_json::Value = status_resp
+                        .json()
+                        .await
+                        .map_err(|e| anyhow!("Failed to parse validator status: {}", e))?;
+                    let stake = json_u128(&status_json, "stake").ok_or_else(|| {
+                        anyhow!("Validator status response is missing a usable stake field")
+                    })?;
+
+                    // 3. Authoritative epoch from the node's health endpoint.
+                    let health_resp = http_client
+                        .get(&format!("{}/rpc/health", rpc))
+                        .send()
+                        .await
+                        .map_err(|e| anyhow!("Failed to query node health: {}", e))?;
+                    let health: serde_json::Value = health_resp
+                        .json()
+                        .await
+                        .map_err(|e| anyhow!("Failed to parse node health: {}", e))?;
+                    let vote_epoch = health
+                        .get("epoch")
+                        .and_then(serde_json::Value::as_u64)
+                        .ok_or_else(|| {
+                            anyhow!("Node health response is missing the epoch field")
+                        })?;
+
+                    // 4. Sign the canonical vote hash
+                    //    (validator ‖ proposal ‖ approval ‖ stake ‖ epoch).
+                    let mut vote = Vote {
+                        validator_id: validator_id.clone(),
+                        approval: yes,
+                        stake,
+                        vote_epoch,
+                        signature: Vec::new(),
+                    };
+                    let payload = vote.compute_hash(&proposal_id_str);
+                    let detached_sig =
+                        sign_tx_payload_for_address(&payload, &secret_key, &validator_id)
+                            .map_err(|e| anyhow!("Vote signing failed: {}", e))?;
+                    let mut signature = Vec::with_capacity(pk.len() + detached_sig.len());
+                    signature.extend_from_slice(&pk);
+                    signature.extend_from_slice(&detached_sig);
+                    vote.signature = signature;
+
+                    // 5. Accept through the engine: it verifies the signature,
+                    //    the epoch binding, and the double-vote guard.
                     engine
-                        .cast_vote(&proposal_id_str, vote, 0)
-                        .map_err(|e| anyhow!("Vote failed: {}", e))?;
+                        .cast_vote(&proposal_id_str, vote, vote_epoch)
+                        .map_err(|e| anyhow!("Vote rejected: {}", e))?;
                     println!(
-                        "✅ Voted {} on proposal {}",
+                        "✅ Voted {} on proposal {} (validator {} stake {} epoch {})",
                         if yes { "YES" } else { "NO" },
-                        proposal_id
+                        proposal_id,
+                        validator_id,
+                        stake,
+                        vote_epoch
                     );
                     engine.persist().ok();
                 }
@@ -1222,6 +1314,16 @@ fn format_micro_bleep(micro: &str) -> String {
     let whole = val / 100_000_000;
     let frac = val % 100_000_000;
     format!("{}.{:08}", whole, frac)
+}
+
+/// Extract a `u128` from a JSON object field that may encode the value as a
+/// number or as a decimal string (PR-1 Scope A: on-chain stake parsing).
+fn json_u128(value: &serde_json::Value, key: &str) -> Option<u128> {
+    let field = value.get(key)?;
+    field
+        .as_u64()
+        .map(u128::from)
+        .or_else(|| field.as_str()?.parse().ok())
 }
 
 async fn get_health(rpc: &str) -> Result<String> {

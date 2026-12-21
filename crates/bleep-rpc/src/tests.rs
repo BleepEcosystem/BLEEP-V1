@@ -1069,6 +1069,13 @@ async fn health_reports_a_stale_tip_and_prometheus_alias_is_available() {
     assert_eq!(health["verify_queue_depth"], 0);
     assert_eq!(health["chain_stalled_seconds"], 0);
     assert!(health.get("degraded_reason").is_some());
+    // PR-1 (Scope D): additive health fields are always present.
+    assert!(health.get("epoch").and_then(|e| e.as_u64()).is_some());
+    assert!(health
+        .get("blocks_per_epoch")
+        .and_then(|e| e.as_u64())
+        .is_some());
+    assert!(health.get("storage_degraded").is_some());
 
     let metrics = request()
         .method("GET")
@@ -1084,6 +1091,53 @@ async fn health_reports_a_stale_tip_and_prometheus_alias_is_available() {
     assert!(body.contains("bleep_chain_tip_height 0"));
     assert!(body.contains("bleep_consensus_view 0"));
     assert!(body.contains("bleep_tx_verify_queue_depth 0"));
+}
+
+#[tokio::test]
+async fn health_stops_reporting_healthy_after_a_latched_storage_failure() {
+    // PR-1 (Scope D): a recorded critical storage failure must surface as a
+    // measurable degraded state on /rpc/health, and clearing it (explicit
+    // state recovery) must restore the healthy report.
+    bleep_telemetry::clear_critical_storage_failure();
+
+    let routes = rpc_routes_with_state(RpcState::new());
+
+    let baseline = request()
+        .method("GET")
+        .path("/rpc/health")
+        .reply(&routes)
+        .await;
+    let baseline: serde_json::Value =
+        serde_json::from_slice(baseline.body()).expect("valid health JSON");
+    assert_eq!(baseline["storage_degraded"], false);
+
+    bleep_telemetry::record_critical_storage_failure("test_context", "disk full while persisting");
+
+    let degraded = request()
+        .method("GET")
+        .path("/rpc/health")
+        .reply(&routes)
+        .await;
+    let degraded: serde_json::Value =
+        serde_json::from_slice(degraded.body()).expect("valid health JSON");
+    assert_eq!(degraded["storage_degraded"], true);
+    assert_eq!(degraded["status"], "degraded");
+    let reason = degraded["degraded_reason"]
+        .as_str()
+        .expect("degraded_reason must be present");
+    assert!(reason.contains("critical_storage_failure"));
+    assert!(reason.contains("disk full"));
+
+    bleep_telemetry::clear_critical_storage_failure();
+
+    let recovered = request()
+        .method("GET")
+        .path("/rpc/health")
+        .reply(&routes)
+        .await;
+    let recovered: serde_json::Value =
+        serde_json::from_slice(recovered.body()).expect("valid health JSON");
+    assert_eq!(recovered["storage_degraded"], false);
 }
 
 #[tokio::test]

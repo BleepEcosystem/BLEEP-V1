@@ -408,6 +408,13 @@ struct HealthResp {
     uptime_secs: u64,
     version: &'static str,
     chain_id: String,
+    /// Current governance/consensus epoch (height / blocks_per_epoch).
+    epoch: u64,
+    /// Blocks per epoch used to derive `epoch`.
+    blocks_per_epoch: u64,
+    /// PR-1 (Scope D): true when a critical storage failure has been latched;
+    /// `status` is `degraded` in that case until explicit state recovery.
+    storage_degraded: bool,
 }
 
 #[derive(Serialize)]
@@ -1586,6 +1593,17 @@ fn node_status_routes(
                 .read()
                 .ok()
                 .and_then(|reason| reason.clone());
+            // PR-1 (Scope D): a latched critical storage failure must stop the
+            // node from reporting healthy operation.
+            let storage_failure = bleep_telemetry::critical_storage_failure();
+            let storage_degraded = storage_failure.is_some();
+            let degraded_reason = match (storage_failure, degraded_reason) {
+                (Some(storage), Some(existing)) => {
+                    Some(format!("critical_storage_failure: {storage}; {existing}"))
+                }
+                (Some(storage), None) => Some(format!("critical_storage_failure: {storage}")),
+                (None, other) => other,
+            };
             let status = if degraded_reason.is_some()
                 || chain_stalled_seconds > 30
                 || chain_lag_blocks > 5
@@ -1595,6 +1613,11 @@ fn node_status_routes(
             } else {
                 "ok"
             };
+            let blocks_per_epoch = st.blocks_per_epoch.unwrap_or(100);
+            let epoch = st
+                .chain_height
+                .load(std::sync::atomic::Ordering::Relaxed)
+                / blocks_per_epoch.max(1);
 
             Ok::<_, std::convert::Infallible>(warp::reply::json(&HealthResp {
                 status,
@@ -1619,6 +1642,9 @@ fn node_status_routes(
                 version: env!("CARGO_PKG_VERSION"),
                 chain_id: std::env::var("BLEEP_CHAIN_ID")
                     .unwrap_or_else(|_| bleep_crypto::DEFAULT_CHAIN_ID.to_string()),
+                epoch,
+                blocks_per_epoch,
+                storage_degraded,
             }))
         });
 

@@ -95,6 +95,11 @@ impl Default for AuditLog {
 }
 
 impl AuditLog {
+    /// PR-1 §8 investigation result: this all-zero value is the hash-chain
+    /// genesis sentinel for an EMPTY audit log — it is not a hash of any
+    /// data and grants no bypass. Every recorded entry chains from the
+    /// current head (`record` computes SHA3-256 over prev_hash ‖ serialised
+    /// event), so entries can never skip or re-target the chain. Kept as-is.
     const GENESIS_HASH: &'static str =
         "0000000000000000000000000000000000000000000000000000000000000000";
 
