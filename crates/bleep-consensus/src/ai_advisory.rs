@@ -1,6 +1,6 @@
 // PHASE 1: AI ADVISORY REPORTING SYSTEM
 // Signed, bounded advisory reports for consensus metrics
-// 
+//
 // SAFETY CONSTRAINTS:
 // 1. AI reports NEVER override deterministic consensus rules
 // 2. AI reports are ADVISORY ONLY - inputs to orchestrator
@@ -9,12 +9,11 @@
 // 5. Reports are AGGREGATED DETERMINISTICALLY (median/quorum)
 // 6. AI CANNOT decide consensus mode directly
 
-use serde::{Serialize, Deserialize};
-use std::cmp::Ordering;
 use log::{info, warn};
+use serde::{Deserialize, Serialize};
 
 /// Bounded numeric score for AI advisory reports.
-/// 
+///
 /// SAFETY: All AI recommendations are bounded to [0, 100].
 /// This prevents unbounded influence on consensus decisions.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -40,6 +39,9 @@ impl BoundedScore {
             0..=33 => "Poor",
             34..=66 => "Normal",
             67..=100 => "Excellent",
+            // `new()` clamps to <=100, but `Deserialize` can bypass the
+            // constructor: treat out-of-invariant values conservatively.
+            _ => "Poor",
         }
     }
 }
@@ -51,39 +53,39 @@ impl std::fmt::Display for BoundedScore {
 }
 
 /// AI advisory report for a consensus epoch.
-/// 
+///
 /// SAFETY: Reports are SIGNED to prevent tampering.
 /// Reports are input to the Orchestrator but NEVER override deterministic rules.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AiAdvisoryReport {
     /// Epoch number this report applies to
     pub epoch_id: u64,
-    
+
     /// AI node identifier (for accountability)
     pub ai_node_id: String,
-    
+
     /// Timestamp when report was generated
     pub timestamp: u64,
-    
+
     /// Network health score (0-100)
     /// Higher = more healthy consensus conditions
     pub network_health_score: BoundedScore,
-    
+
     /// Validator performance score (0-100)
     /// Higher = better validator participation and performance
     pub validator_performance_score: BoundedScore,
-    
+
     /// Byzantine fault likelihood (0-100)
     /// Higher = more likely Byzantine faults detected
     pub byzantine_fault_likelihood: BoundedScore,
-    
+
     /// Finality latency score (0-100)
     /// Higher = faster finality
     pub finality_latency_score: BoundedScore,
-    
+
     /// Digital signature (prevents tampering)
     pub signature: Vec<u8>,
-    
+
     /// Optional reasoning/diagnostics
     pub reasoning: String,
 }
@@ -117,7 +119,7 @@ impl AiAdvisoryReport {
     }
 
     /// Verify the signature (prevents tampering).
-    /// 
+    ///
     /// In production, this would use actual cryptographic verification.
     pub fn verify_signature(&self) -> Result<(), String> {
         if self.signature.is_empty() {
@@ -132,7 +134,8 @@ impl AiAdvisoryReport {
         let avg = (self.network_health_score.value() as u16
             + self.validator_performance_score.value() as u16
             + (100 - self.byzantine_fault_likelihood.value()) as u16
-            + self.finality_latency_score.value() as u16) / 4;
+            + self.finality_latency_score.value() as u16)
+            / 4;
         BoundedScore::new(avg as u8)
     }
 
@@ -161,7 +164,7 @@ impl AiAdvisoryReport {
 }
 
 /// Aggregator for multiple AI advisory reports.
-/// 
+///
 /// SAFETY: Aggregation is deterministic.
 /// Reports are combined using median (robust to outliers).
 pub struct AiReportAggregator {
@@ -176,7 +179,7 @@ impl AiReportAggregator {
     }
 
     /// Aggregate multiple reports into a consensus assessment.
-    /// 
+    ///
     /// SAFETY: Uses median to prevent outliers from influencing the result.
     pub fn aggregate(&self, reports: &[AiAdvisoryReport]) -> Result<AggregatedAdvisory, String> {
         if reports.is_empty() {
@@ -254,7 +257,7 @@ impl AiReportAggregator {
     }
 
     /// Compute median of a list of scores.
-    /// 
+    ///
     /// SAFETY: Median is robust to outliers.
     fn median_score(&self, mut scores: Vec<u8>) -> u8 {
         if scores.is_empty() {
@@ -275,25 +278,25 @@ impl AiReportAggregator {
 }
 
 /// Aggregated advisory from multiple AI nodes.
-/// 
+///
 /// SAFETY: This is deterministic and reproducible.
 #[derive(Debug, Clone)]
 pub struct AggregatedAdvisory {
     /// Epoch this applies to
     pub epoch_id: u64,
-    
+
     /// Number of reports in this aggregation
     pub report_count: usize,
-    
+
     /// Median network health score
     pub network_health: u8,
-    
+
     /// Median validator performance score
     pub validator_performance: u8,
-    
+
     /// Median Byzantine fault likelihood
     pub byzantine_fault_likelihood: u8,
-    
+
     /// Median finality latency score
     pub finality_latency: u8,
 }
@@ -311,7 +314,8 @@ impl AggregatedAdvisory {
         let avg = (self.network_health as u16
             + self.validator_performance as u16
             + (100 - self.byzantine_fault_likelihood as u16)
-            + self.finality_latency as u16) / 4;
+            + self.finality_latency as u16)
+            / 4;
         (avg as u8).min(100)
     }
 }

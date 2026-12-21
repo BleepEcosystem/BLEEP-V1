@@ -1,3 +1,9 @@
+//! ARCHIVED — Cleanup PR-2 (orphan reconciliation).
+//! Reason: Early skeleton superseded by the live src/p2p_node.rs (case-distinct filename on this filesystem).
+//! Disposition: ARCHIVE. Not part of any module tree; retained in-tree
+//! per standing policy (no orphan/AI file deletions). Full table:
+//! ORPHAN_DISPOSITIONS.md.
+
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 

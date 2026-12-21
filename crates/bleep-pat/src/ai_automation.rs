@@ -1,3 +1,9 @@
+//! ARCHIVED — Cleanup PR-2 (orphan reconciliation).
+//! Reason: Cannot compile: requires tch, aes-gcm and rand, none of which are bleep-pat dependencies.
+//! Disposition: ARCHIVE. Not part of any module tree; retained in-tree
+//! per standing policy (no orphan/AI file deletions). Full table:
+//! ORPHAN_DISPOSITIONS.md.
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use rand::Rng;

@@ -1,3 +1,9 @@
+//! ARCHIVED — Cleanup PR-2 (orphan reconciliation).
+//! Reason: Cannot compile: requires dependencies deliberately removed for the MVP (bulletproofs, ipfs-api, arweave-rs, zksnarks, spncsplus) per the crates/bleep-governance/Cargo.toml NOTE. Re-adding them is a dependency decision (PR-3+).
+//! Disposition: ARCHIVE. Not part of any module tree; retained in-tree
+//! per standing policy (no orphan/AI file deletions). Full table:
+//! ORPHAN_DISPOSITIONS.md.
+
 use std::sync::Arc;
 use serde::{Serialize, Deserialize};
 use log::{info, warn, error};

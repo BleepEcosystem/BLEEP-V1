@@ -1,3 +1,8 @@
+//! DEFERRED TO PR-5 — Cleanup PR-2 (orphan reconciliation).
+//! This file contains test code that is not wired into any module tree.
+//! PR-5 (test restoration) decides integration; it does not compile today.
+//! Full table: ORPHAN_DISPOSITIONS.md.
+
 // PHASE 5: COMPREHENSIVE UPGRADE ENGINE TESTS
 // Tests for protocol upgrades, migrations, rollbacks, and determinism
 //

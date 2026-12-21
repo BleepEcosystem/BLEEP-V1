@@ -11,10 +11,10 @@
 // and investor demonstrations.
 
 use serde::{Deserialize, Serialize};
+use serde_json;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
-use sha2::{Sha256, Digest};
-use serde_json;
 
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// OBSERVABILITY TYPES
@@ -144,7 +144,7 @@ pub struct NetworkMetrics {
     pub validators_offline: usize,
     pub validators_slashed: usize,
     pub finalized_blocks: u64,
-    pub finalization_rate: f64,       // 0-100%
+    pub finalization_rate: f64, // 0-100%
     pub avg_block_time_ms: f64,
     pub proposal_acceptance_rate: f64, // 0-100%
     pub network_latency_ms: f64,
@@ -209,7 +209,7 @@ impl MetricsTimeSeries {
         self.proposal_rates.push(metrics.proposal_acceptance_rate);
         self.network_latencies.push(metrics.network_latency_ms);
         self.slashing_counts.push(metrics.validators_slashed);
-        self.recovery_counts.push(metrics.recovery_count);
+        self.recovery_counts.push(metrics.recovery_count as usize);
     }
 
     pub fn get_latest_metrics(&self) -> Option<(u64, u64, f64)> {
@@ -265,11 +265,7 @@ impl ObservabilityEngine {
     }
 
     /// Record an observable event (immutable once recorded)
-    pub fn record_event(
-        &mut self,
-        event_type: EventType,
-        description: String,
-    ) -> EventId {
+    pub fn record_event(&mut self, event_type: EventType, description: String) -> EventId {
         let event_id = EventId::new(
             event_type.name(),
             self.current_metrics.epoch,
@@ -290,14 +286,19 @@ impl ObservabilityEngine {
         event.event_hash = event.compute_hash();
 
         // Track counts
-        let count = self.event_counts.entry(event_type.name().to_string()).or_insert(0);
+        let count = self
+            .event_counts
+            .entry(event_type.name().to_string())
+            .or_insert(0);
         *count += 1;
 
         // Track critical events
         if event_type.is_critical() {
             self.critical_events.push(event.clone());
             match event_type {
-                EventType::AttackDetected | EventType::IncidentReported | EventType::StateInvalidity => {
+                EventType::AttackDetected
+                | EventType::IncidentReported
+                | EventType::StateInvalidity => {
                     self.total_incidents += 1;
                 }
                 EventType::RecoveryCompleted => {

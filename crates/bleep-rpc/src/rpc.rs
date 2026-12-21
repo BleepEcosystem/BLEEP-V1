@@ -1,3 +1,9 @@
+//! ARCHIVED — Cleanup PR-2 (orphan reconciliation).
+//! Reason: Legacy pre-refactor service file whose imports are invalid (hyphenated crate names) and which is superseded by lib.rs route composition.
+//! Disposition: ARCHIVE. Not part of any module tree; retained in-tree
+//! per standing policy (no orphan/AI file deletions). Full table:
+//! ORPHAN_DISPOSITIONS.md.
+
 use warp::Filter;
 use tracing::{info, error};
 use bleep-core::blockchain;

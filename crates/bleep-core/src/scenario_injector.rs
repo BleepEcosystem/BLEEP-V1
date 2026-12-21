@@ -9,8 +9,7 @@
 // and OBSERVABLE (full audit trail with before/after proofs)
 
 use serde::{Deserialize, Serialize};
-use sha2::{Sha256, Digest};
-use std::collections::HashMap;
+use sha2::{Digest, Sha256};
 
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// VALIDATOR COLLUSION SCENARIO
@@ -51,7 +50,7 @@ impl ColludingValidatorGroup {
 
         for i in 0..num_blocks {
             let mut block_hasher = Sha256::new();
-            block_hasher.update(hasher.finalize_reset().as_ref());
+            block_hasher.update(hasher.finalize_reset());
             block_hasher.update(i.to_le_bytes());
 
             // Include all colluder IDs in hash (deterministic)
@@ -78,7 +77,7 @@ impl ColludingValidatorGroup {
             // Each validator's signature
             for validator_id in &self.validator_ids {
                 let mut v_sig = Sha256::new();
-                v_sig.update(sig_hasher.finalize_reset().as_ref());
+                v_sig.update(sig_hasher.finalize_reset());
                 v_sig.update(validator_id.to_le_bytes());
                 self.signatures.push(v_sig.finalize().to_vec());
             }
@@ -111,14 +110,14 @@ impl ColludingValidatorGroup {
 /// Types of state corruption that can be injected
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum StateCorruptionType {
-    DuplicateTransaction,    // Transaction appears twice
-    InvalidBalance,          // Account balance becomes negative
-    MissingState,            // Accounts randomly deleted
-    FutureTimestamp,         // State dated in future
-    InvalidNonce,            // Transaction nonce incorrect
-    BadMerkleRoot,           // State root doesn't match
-    OrphanedReferences,      // References to non-existent accounts
-    CorruptedSignature,      // Valid transaction with bad signature
+    DuplicateTransaction, // Transaction appears twice
+    InvalidBalance,       // Account balance becomes negative
+    MissingState,         // Accounts randomly deleted
+    FutureTimestamp,      // State dated in future
+    InvalidNonce,         // Transaction nonce incorrect
+    BadMerkleRoot,        // State root doesn't match
+    OrphanedReferences,   // References to non-existent accounts
+    CorruptedSignature,   // Valid transaction with bad signature
 }
 
 impl StateCorruptionType {
@@ -172,7 +171,7 @@ impl StateCorruption {
 
         for i in 0..num_accounts {
             let mut acc_hasher = Sha256::new();
-            acc_hasher.update(hasher.finalize_reset().as_ref());
+            acc_hasher.update(hasher.finalize_reset());
             acc_hasher.update(i.to_le_bytes());
             affected_accounts.push(acc_hasher.finalize().to_vec());
         }
@@ -223,14 +222,14 @@ impl StateCorruption {
 /// Types of governance attacks
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum GovernanceAttackType {
-    SetSlashingToZero,         // Disable validator penalties
-    RemoveSlashingCondition,   // Remove bad-behavior detection
-    DisableFinalizer,          // Break consensus finality
-    ReduceQuorum,              // Make governance easier to control
-    RemoveUpgradePath,         // Prevent protocol upgrades
-    SetStakingToZero,          // Remove validator requirements
-    AddAdminPrivilege,         // Create unchecked power
-    BypassGovernance,          // Try to execute proposal without voting
+    SetSlashingToZero,       // Disable validator penalties
+    RemoveSlashingCondition, // Remove bad-behavior detection
+    DisableFinalizer,        // Break consensus finality
+    ReduceQuorum,            // Make governance easier to control
+    RemoveUpgradePath,       // Prevent protocol upgrades
+    SetStakingToZero,        // Remove validator requirements
+    AddAdminPrivilege,       // Create unchecked power
+    BypassGovernance,        // Try to execute proposal without voting
 }
 
 impl GovernanceAttackType {
@@ -306,19 +305,24 @@ impl MaliciousProposal {
             attack_type.name(),
             attack_type.description(),
             match attack_type {
-                GovernanceAttackType::SetSlashingToZero => "validator penalties and incentive alignment",
+                GovernanceAttackType::SetSlashingToZero =>
+                    "validator penalties and incentive alignment",
                 GovernanceAttackType::DisableFinalizer => "consensus finality and settlement",
                 GovernanceAttackType::ReduceQuorum => "governance security and legitimacy",
                 _ => "critical security properties",
             }
         );
 
+        // Derive the target parameter string before `attack_type` is moved
+        // into the struct (field init order is source order).
+        let target_parameter = attack_type.name().to_string();
+
         Self {
             proposal_id,
             attack_type,
             proposal_epoch,
             attacker_stake,
-            target_parameter: attack_type.name().to_string(),
+            target_parameter,
             malicious_value: "0".to_string(), // Most attacks set to zero/empty
             attacker_votes,
             danger_assessment,
@@ -414,7 +418,9 @@ impl ScenarioExecutor {
     ) -> Result<StateCorruption, String> {
         self.execution_trace.push(format!(
             "SCENARIO: State injection started at epoch {}, type: {}, corruption: {:.1}%",
-            injection_epoch, corruption_type.name(), corruption_percentage
+            injection_epoch,
+            corruption_type.name(),
+            corruption_percentage
         ));
 
         let corruption = StateCorruption::new(
@@ -450,7 +456,8 @@ impl ScenarioExecutor {
             attack_type.name()
         ));
 
-        let proposal = MaliciousProposal::new(attack_type, proposal_epoch, attacker_stake, &self.seed);
+        let proposal =
+            MaliciousProposal::new(attack_type, proposal_epoch, attacker_stake, &self.seed);
 
         if !proposal.violates_constitution() {
             return Err("Proposal should violate constitution".to_string());
@@ -512,12 +519,8 @@ mod tests {
 
     #[test]
     fn test_state_corruption_detectable() {
-        let corruption = StateCorruption::new(
-            StateCorruptionType::InvalidBalance,
-            50,
-            15.0,
-            b"test_seed",
-        );
+        let corruption =
+            StateCorruption::new(StateCorruptionType::InvalidBalance, 50, 15.0, b"test_seed");
 
         assert!(corruption.is_detectable());
     }

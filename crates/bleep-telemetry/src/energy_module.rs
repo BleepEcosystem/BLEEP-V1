@@ -1,3 +1,9 @@
+//! ARCHIVED — Cleanup PR-2 (orphan reconciliation).
+//! Reason: Cannot compile: requires tch, deliberately removed (see the NOTE in crates/bleep-telemetry/Cargo.toml).
+//! Disposition: ARCHIVE. Not part of any module tree; retained in-tree
+//! per standing policy (no orphan/AI file deletions). Full table:
+//! ORPHAN_DISPOSITIONS.md.
+
 use std::time::{SystemTime, Duration, UNIX_EPOCH};
 use log::info;
 use std::collections::VecDeque;

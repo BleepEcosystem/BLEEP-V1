@@ -16,6 +16,10 @@ pub mod self_healing_orchestrator;
 pub mod slashing_engine;
 pub mod validator_identity;
 
+// === Cleanup PR-2: previously-orphaned modules (integrated) ===
+pub mod ai_advisory;
+pub mod safety_invariants;
+
 pub use blockchain_state::BlockchainState;
 pub use consensus::{BLEEPAdaptiveConsensus, ConsensusMode, Validator};
 pub use engine::{ConsensusEngine, ConsensusError};
