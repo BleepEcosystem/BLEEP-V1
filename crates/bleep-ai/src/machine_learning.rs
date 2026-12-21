@@ -1,3 +1,9 @@
+//! ARCHIVED — Cleanup PR-2 (orphan reconciliation).
+//! Reason: Cannot compile: requires the onnxruntime crate; bleep-ai ships optional tract-onnx instead. AI-subsystem file retained per standing policy.
+//! Disposition: ARCHIVE. Not part of any module tree; retained in-tree
+//! per standing policy (no orphan/AI file deletions). Full table:
+//! ORPHAN_DISPOSITIONS.md.
+
 use onnxruntime::{
     environment::Environment,
     error::OrtError,

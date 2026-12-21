@@ -1,3 +1,9 @@
+//! ARCHIVED — Cleanup PR-2 (orphan reconciliation).
+//! Reason: Cannot compile: requires tch (PyTorch), deliberately removed per the crates/bleep-governance/Cargo.toml NOTE.
+//! Disposition: ARCHIVE. Not part of any module tree; retained in-tree
+//! per standing policy (no orphan/AI file deletions). Full table:
+//! ORPHAN_DISPOSITIONS.md.
+
 use std::sync::Arc;
 use thiserror::Error;
 use serde::{Deserialize, Serialize};

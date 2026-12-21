@@ -44,6 +44,10 @@
 //! Old code: `filter(reputation > 0.8)` → flagged as malicious.
 //! Fixed: `filter(reputation < REPUTATION_SUSPECT_THRESHOLD)` → marked inactive.
 
+// Cleanup PR-2: declare the previously-orphaned `consensus/networking.rs`
+// so it compiles as `crate::consensus::networking`.
+pub mod networking;
+
 use log::{info, warn};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};

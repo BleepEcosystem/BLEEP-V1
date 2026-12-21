@@ -1,5 +1,5 @@
 //! Protocol Asset Token (PAT) Module
-//! 
+//!
 //! This module implements the Protocol Asset Token system for BLEEP.
 //! It handles tokenomics, minting, burning, and token governance.
 

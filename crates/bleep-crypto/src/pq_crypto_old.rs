@@ -1,3 +1,9 @@
+//! ARCHIVED — Cleanup PR-2 (orphan reconciliation).
+//! Reason: Legacy pre-replacement cryptography superseded by the current pqcrypto-based modules. Protected subsystem — retained in-tree, never deleted.
+//! Disposition: ARCHIVE. Not part of any module tree; retained in-tree
+//! per standing policy (no orphan/AI file deletions). Full table:
+//! ORPHAN_DISPOSITIONS.md.
+
 /// Post-Quantum Cryptography Module
 /// 
 /// This module provides production-grade post-quantum cryptographic operations.

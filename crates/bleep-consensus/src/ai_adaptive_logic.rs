@@ -1,3 +1,9 @@
+//! ARCHIVED — Cleanup PR-2 (orphan reconciliation).
+//! Reason: Superseded by the live legacy_adaptive_logic.rs (curated, documented, determinism-hardened recommender). This earlier revision is unwired.
+//! Disposition: ARCHIVE. Not part of any module tree; retained in-tree
+//! per standing policy (no orphan/AI file deletions). Full table:
+//! ORPHAN_DISPOSITIONS.md.
+
 use crate::consensus::ConsensusMode;
 use log::{info, warn};
 use std::collections::HashMap;
