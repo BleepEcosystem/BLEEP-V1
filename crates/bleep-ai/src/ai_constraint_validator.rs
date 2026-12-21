@@ -593,11 +593,6 @@ impl ConstraintValidator {
         self.constraint_log.clone()
     }
 
-    /// Update context (e.g., new epoch)
-    pub fn update_context(&mut self, context: ConstraintContext) {
-        self.context = context;
-    }
-
     fn current_timestamp() -> u64 {
         use std::time::{SystemTime, UNIX_EPOCH};
         SystemTime::now()

@@ -403,10 +403,6 @@ impl PeerManager {
         self.peers.len()
     }
 
-    pub fn peer_ids(&self) -> Vec<NodeId> {
-        self.peers.iter().map(|e| e.key().clone()).collect()
-    }
-
     /// Find k-closest peers to `target` via the Kademlia routing table.
     pub async fn find_closest(&self, target: &NodeId, k: usize) -> Vec<PeerInfo> {
         self.dht.find_closest_peers(target, k).await
@@ -497,10 +493,6 @@ impl PeerManager {
                 self.maintenance_sweep().await;
             }
         });
-    }
-
-    pub fn subscribe_events(&self) -> broadcast::Receiver<PeerEvent> {
-        self.event_tx.subscribe()
     }
 }
 

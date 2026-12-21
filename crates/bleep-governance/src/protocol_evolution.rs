@@ -469,16 +469,6 @@ impl ProtocolEvolutionOrchestrator {
         self.proposals.get(proposal_id)
     }
 
-    /// Get validation report
-    pub fn get_validation(&self, proposal_id: &str) -> Option<&ValidationReport> {
-        self.validations.get(proposal_id)
-    }
-
-    /// Get voting result
-    pub fn get_voting_result(&self, proposal_id: &str) -> Option<&VotingResult> {
-        self.voting_results.get(proposal_id)
-    }
-
     /// Get protocol version
     pub fn protocol_version(&self) -> u32 {
         self.protocol_version

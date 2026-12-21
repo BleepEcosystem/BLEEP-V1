@@ -272,14 +272,6 @@ impl ShardRegistry {
         self.shards.get(&shard_id)
     }
 
-    /// Get mutable reference to a shard (for state updates)
-    ///
-    /// SAFETY: Only used during state transitions within an epoch.
-    /// State updates must be atomic and verifiable.
-    pub fn get_shard_mut(&mut self, shard_id: ShardId) -> Option<&mut Shard> {
-        self.shards.get_mut(&shard_id)
-    }
-
     /// Find the shard responsible for a given key
     ///
     /// SAFETY: Deterministic keyspace mapping ensures all nodes

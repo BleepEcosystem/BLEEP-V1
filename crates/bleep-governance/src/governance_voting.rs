@@ -488,11 +488,6 @@ impl GovernanceVotingEngine {
         Ok(result)
     }
 
-    /// Get voting result (if finalized)
-    pub fn get_voting_result(&self, proposal_id: &str) -> Option<&VotingResult> {
-        self.concluded_votes.get(proposal_id)
-    }
-
     /// Get active voting state (for voting periods)
     pub fn get_active_voting(&self, proposal_id: &str) -> Option<&ProposalVotingState> {
         self.active_votes.get(proposal_id)

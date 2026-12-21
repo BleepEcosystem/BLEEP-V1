@@ -108,11 +108,6 @@ impl EpochShardBinder {
         self.current_topology.epoch_id
     }
 
-    /// Get current shard topology
-    pub fn get_current_topology(&self) -> &EpochShardTopology {
-        &self.current_topology
-    }
-
     /// Stage a new topology for the next epoch
     ///
     /// SAFETY: Changes are pending until explicitly committed at epoch boundary.
@@ -196,19 +191,9 @@ impl EpochShardBinder {
             .verify_block_topology(block_registry_root, block_shard_id)
     }
 
-    /// Get validator assignment for a shard in current epoch
-    pub fn get_shard_validators(&self, shard_id: ShardId) -> Option<ValidatorAssignment> {
-        self.current_topology.registry.get_validators(shard_id)
-    }
-
     /// Find the shard responsible for a key in current epoch
     pub fn find_shard_for_key(&self, key: &[u8]) -> Option<ShardId> {
         self.current_topology.registry.find_shard_for_key(key)
-    }
-
-    /// Get the shard registry for current epoch
-    pub fn get_shard_registry(&self) -> &ShardRegistry {
-        &self.current_topology.registry
     }
 }
 

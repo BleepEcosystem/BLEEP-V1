@@ -214,11 +214,6 @@ impl EligibilityProof {
         let computed_hash = Self::hash_proof(&self.proof, self.min_stake_proven)?;
         Ok(computed_hash == self.proof_hash)
     }
-
-    /// Check if this proves sufficient stake
-    pub fn proves_stake(&self, required_stake: u64) -> bool {
-        self.min_stake_proven >= required_stake && self.role.stake() >= required_stake
-    }
 }
 
 /// A single voter's ballot (encrypted vote value)
@@ -408,11 +403,6 @@ impl ZKVotingEngine {
         Ok(())
     }
 
-    /// Get all ballots for a proposal
-    pub fn get_ballots(&self, proposal_id: &str) -> Option<Vec<VotingBallot>> {
-        self.proposal_ballots.get(proposal_id).cloned()
-    }
-
     /// Compute weighted vote tally for a proposal
     /// This is done in the clear after voting ends
     pub fn compute_tally(
@@ -468,40 +458,6 @@ impl ZKVotingEngine {
             voter_count: ballots.len(),
         })
     }
-
-    /// Create a verifiable tally proof
-    pub fn create_tally_proof(
-        &self,
-        tally: &VoteTally,
-        revealed_votes: &HashMap<Vec<u8>, bool>,
-    ) -> Result<TallyProof, ZKVotingError> {
-        let tally_data = bincode::serde::encode_to_vec(tally, bincode::config::standard())
-            .map_err(|e| ZKVotingError::SerializationError(e.to_string()))?;
-
-        let votes_data = bincode::serde::encode_to_vec(revealed_votes, bincode::config::standard())
-            .map_err(|e| ZKVotingError::SerializationError(e.to_string()))?;
-
-        let mut hasher = Sha256::new();
-        hasher.update(&tally_data);
-        hasher.update(&votes_data);
-        let proof_hash = hasher.finalize().to_vec();
-
-        Ok(TallyProof {
-            tally_hash: proof_hash,
-            yes_votes: tally.yes_votes,
-            no_votes: tally.no_votes,
-            total_votes: tally.total_weighted_votes,
-            voter_count: tally.voter_count,
-        })
-    }
-
-    /// Verify a tally proof is valid
-    pub fn verify_tally_proof(&self, proof: &TallyProof) -> Result<bool, ZKVotingError> {
-        // In a real implementation, this would verify the cryptographic proof
-        // For now, we check that votes sum correctly
-        let computed_total = proof.yes_votes + proof.no_votes;
-        Ok(computed_total == proof.total_votes)
-    }
 }
 
 /// Result of tallying votes
@@ -535,16 +491,6 @@ impl VoteTally {
 
         let yes_bps = (self.yes_votes as f64 / self.total_weighted_votes as f64) * 10000.0;
         yes_bps as u64 >= threshold_bps
-    }
-
-    /// Get vote margin (bps)
-    pub fn margin_bps(&self) -> u64 {
-        if self.total_weighted_votes == 0 {
-            return 0;
-        }
-
-        let margin = (self.yes_votes as i128 - self.no_votes as i128).abs();
-        ((margin as f64 / self.total_weighted_votes as f64) * 10000.0) as u64
     }
 }
 

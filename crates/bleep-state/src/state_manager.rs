@@ -210,16 +210,7 @@ pub struct CanonicalBlockContext<'a> {
     pub transfers: &'a [CanonicalTransfer],
 }
 
-impl AccountState {
-    /// Default account state with 10 BLEEP initial balance for pre-testnet
-    pub fn pretestnet_default() -> Self {
-        Self {
-            balance: 1_000_000_000, // 10 BLEEP in microBLEEP
-            nonce: 0,
-            code_hash: None,
-        }
-    }
-}
+impl AccountState {}
 
 // ── In-memory write-back cache entry ─────────────────────────────────────────
 
@@ -446,12 +437,6 @@ impl StateManager {
 
     pub fn get_nonce(&self, address: &str) -> u64 {
         self.get_account(address).nonce
-    }
-
-    pub fn set_code_hash(&mut self, address: &str, hash: [u8; 32]) {
-        let e = self.cache_entry(address);
-        e.state.code_hash = Some(hash);
-        e.dirty = true;
     }
 
     // ── Block lifecycle ──────────────────────────────────────────────────────
@@ -1086,13 +1071,6 @@ impl StateManager {
         }
         prune_snapshots(&self.db_path, &snapshot_path, retain)?;
         Ok(snapshot_path)
-    }
-
-    /// Restores a verified snapshot for the configured chain ID.
-    pub fn restore_snapshot(path: &str) -> StateResult<Self> {
-        let chain_id = std::env::var("BLEEP_CHAIN_ID")
-            .unwrap_or_else(|_| bleep_crypto::DEFAULT_CHAIN_ID.to_string());
-        Self::restore_snapshot_for_chain(path, &chain_id)
     }
 
     /// Restores a snapshot only when its checksum, height, trie, and chain ID

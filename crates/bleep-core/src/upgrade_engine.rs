@@ -354,46 +354,6 @@ impl UpgradeEngine {
         Ok(())
     }
 
-    /// Rollback upgrade (restore previous version)
-    pub fn rollback_upgrade(
-        &mut self,
-        proposal_id: &[u8],
-        reason: &str,
-        current_epoch: u64,
-    ) -> Result<(), UpgradeError> {
-        // Find execution record
-        let execution = self
-            .executed_upgrades
-            .iter()
-            .find(|e| e.proposal_id == proposal_id)
-            .cloned()
-            .ok_or(UpgradeError::RollbackFailed(
-                "Execution not found".to_string(),
-            ))?;
-
-        // Create rollback record
-        let rollback = RollbackRecord {
-            original_proposal_id: proposal_id.to_vec(),
-            from_version: execution.from_version,
-            to_version: execution.to_version,
-            rollback_epoch: current_epoch,
-            reason: reason.to_string(),
-        };
-
-        // Revert to previous version
-        self.version_manager
-            .schedule_upgrade(execution.from_version, current_epoch)
-            .map_err(|e| UpgradeError::RollbackFailed(e.to_string()))?;
-
-        self.version_manager
-            .activate_upgrade(current_epoch)
-            .map_err(|e| UpgradeError::RollbackFailed(e.to_string()))?;
-
-        self.rollback_records.push(rollback);
-
-        Ok(())
-    }
-
     /// Get current version
     pub fn current_version(&self) -> ProtocolVersion {
         self.version_manager.current_version()
@@ -412,16 +372,6 @@ impl UpgradeEngine {
     /// Get pending upgrades
     pub fn get_pending_upgrades(&self) -> &[UpgradeProposal] {
         &self.pending_upgrades
-    }
-
-    /// Set parameter value
-    pub fn set_parameter(&mut self, name: String, value: ParameterValue) {
-        self.current_parameters.insert(name, value);
-    }
-
-    /// Get parameter value
-    pub fn get_parameter(&self, name: &str) -> Option<&ParameterValue> {
-        self.current_parameters.get(name)
     }
 }
 

@@ -184,35 +184,11 @@ impl GasModel {
     pub fn storage_read_gas(&self) -> u64 {
         2_100
     } // EIP-2929 cold read
-    pub fn event_base_gas(&self) -> u64 {
-        375
-    }
-    pub fn event_per_topic(&self) -> u64 {
-        375
-    }
-    pub fn event_per_byte(&self) -> u64 {
-        8
-    }
-    pub fn keccak256_base(&self) -> u64 {
-        30
-    }
-    pub fn keccak256_per_word(&self) -> u64 {
-        6
-    }
-    pub fn sha256_base(&self) -> u64 {
-        60
-    }
-    pub fn sha256_per_word(&self) -> u64 {
-        12
-    }
     pub fn cross_call_base(&self) -> u64 {
         2_000
     }
     pub fn cross_chain_base(&self) -> u64 {
         50_000
-    }
-    pub fn zk_verify_base(&self) -> u64 {
-        100_000
     }
 }
 
@@ -261,18 +237,6 @@ impl<'a> GasEstimator<'a> {
         let base = 32_000u64; // CREATE base cost
         let code_cost = bytecode.len() as u64 * 200; // 200 gas/byte for code deposit
         self.model.normalise(base + code_cost, vm)
-    }
-
-    /// Estimate gas for a value transfer.
-    pub fn estimate_transfer(&self) -> u64 {
-        21_000
-    }
-
-    /// Estimate gas for ZK proof verification.
-    pub fn estimate_zk_verify(&self, proof_len: usize) -> u64 {
-        let base = 100_000u64;
-        let len_cost = proof_len as u64 * 10;
-        self.model.normalise(base + len_cost, &TargetVm::Zk)
     }
 }
 

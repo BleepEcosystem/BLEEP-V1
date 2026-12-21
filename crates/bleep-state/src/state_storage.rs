@@ -15,7 +15,6 @@ use crate::ai::anomaly_detector::detect_state_anomalies;
 use crate::shard_manager::ShardManager; // Sharding module
 use crate::state_merkle::calculate_merkle_root; // Import optimized Merkle Tree
 use crate::transaction::Transaction;
-use blake3::hash as blake3_hash;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap; // AI-powered security
 
@@ -70,36 +69,9 @@ impl BlockchainState {
         }
     }
 
-    /// **Quantum-secure encryption of blockchain state**
-    pub fn encrypt_state(&self, kyber: &Kyber) -> Vec<u8> {
-        let serialized = bincode::serde::encode_to_vec(self, bincode::config::standard())
-            .expect("Serialization failed");
-        kyber.encrypt(&serialized)
-    }
-
-    /// **Quantum-secure decryption of blockchain state**
-    pub fn decrypt_state(encrypted_data: &[u8], sphincs: &SphincsPlus) -> Self {
-        let decrypted = sphincs.decrypt(encrypted_data);
-        bincode::serde::decode_from_slice::<Self, _>(&decrypted, bincode::config::standard())
-            .map(|(v, _)| v)
-            .expect("Deserialization failed")
-    }
-
-    /// Reject ZKP transaction checks until a real verifier is wired in.
-    pub fn verify_transaction_zkp(&self, _transaction: &Transaction, _proof: &[u8]) -> bool {
-        false
-    }
-
     /// **Retrieves account balance**
     pub fn get_balance(&self, account: &str) -> u64 {
         *self.balances.get(account).unwrap_or(&0)
-    }
-
-    /// **Generates a cryptographic fingerprint of the state**
-    pub fn compute_fingerprint(&self) -> String {
-        let serialized_state = bincode::serde::encode_to_vec(self, bincode::config::standard())
-            .expect("Serialization failed");
-        hex::encode(blake3_hash(&serialized_state).as_bytes())
     }
 
     /// **Handles sharded state retrieval**

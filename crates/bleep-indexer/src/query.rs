@@ -84,9 +84,6 @@ impl QueryEngine {
 
     // ── Blocks ────────────────────────────────────────────────────────────
 
-    pub fn block_by_hash(&self, h: &str) -> Option<BlockRecord> {
-        self.blocks.get_by_hash(h)
-    }
     pub fn block_by_height(&self, n: u64) -> Option<BlockRecord> {
         self.blocks.get_by_height(n)
     }
@@ -131,12 +128,6 @@ impl QueryEngine {
     pub fn proposal(&self, id: &str) -> Option<ProposalRecord> {
         self.governance.get(id)
     }
-    pub fn proposals_by_state(&self, s: &str) -> Vec<ProposalRecord> {
-        self.governance.by_state(s)
-    }
-    pub fn all_proposals(&self) -> Vec<ProposalRecord> {
-        self.governance.all()
-    }
 
     // ── Validators ────────────────────────────────────────────────────────
 
@@ -152,27 +143,14 @@ impl QueryEngine {
     pub fn shard(&self, id: u64) -> Option<ShardRecord> {
         self.shards.get(id)
     }
-    pub fn shard_events(&self, id: u64) -> Vec<(u64, String)> {
-        self.shards.events_for(id)
-    }
 
     // ── Cross-shard ───────────────────────────────────────────────────────
 
     pub fn cross_shard_tx(&self, id: &str) -> Option<CrossShardTxRecord> {
         self.cross_shard.get(id)
     }
-    pub fn pending_cross_shard_txs(&self) -> Vec<CrossShardTxRecord> {
-        self.cross_shard.by_status("Initiated")
-    }
 
     // ── AI events ─────────────────────────────────────────────────────────
-
-    pub fn ai_event(&self, id: &str) -> Option<AiEventRecord> {
-        self.ai_events.get(id)
-    }
-    pub fn ai_events_in_epoch(&self, e: u64) -> Vec<AiEventRecord> {
-        self.ai_events.by_epoch(e)
-    }
 
     // ── Stats ─────────────────────────────────────────────────────────────
 

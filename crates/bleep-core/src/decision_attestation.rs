@@ -180,29 +180,6 @@ impl AttestedDecision {
             execution_height: None,
         }
     }
-
-    /// Add an attestation (signature) from an authorized signer
-    pub fn add_attestation(&mut self, attestation: AttestationSignature) -> AttestationResult<()> {
-        // Check for duplicate signatures from same signer
-        if self
-            .attestations
-            .iter()
-            .any(|a| a.signer_pubkey == attestation.signer_pubkey)
-        {
-            return Err(AttestationError::DuplicateDecision(format!(
-                "Signer {} already attested to this decision",
-                attestation.signer_pubkey
-            )));
-        }
-
-        self.attestations.push(attestation);
-        Ok(())
-    }
-
-    /// Get attestation count
-    pub fn attestation_count(&self) -> usize {
-        self.attestations.len()
-    }
 }
 
 // ==================== ATTESTATION ENGINE ====================
@@ -231,23 +208,6 @@ impl DecisionAttestationEngine {
             executed_decisions: BTreeMap::new(),
             time_tolerance,
         }
-    }
-
-    /// Register an authorized signer
-    pub fn register_signer(
-        &mut self,
-        signer_id: String,
-        public_key: PublicKey,
-    ) -> AttestationResult<()> {
-        if self.authorized_signers.contains_key(&signer_id) {
-            return Err(AttestationError::UnauthorizedSigner(format!(
-                "Signer {} already registered",
-                signer_id
-            )));
-        }
-
-        self.authorized_signers.insert(signer_id, public_key);
-        Ok(())
     }
 
     /// Verify a single attestation
@@ -384,16 +344,6 @@ impl DecisionAttestationEngine {
 
         self.executed_decisions.insert(decision_id, block_height);
         Ok(())
-    }
-
-    /// Check if decision has been executed
-    pub fn is_executed(&self, decision_id: &str) -> bool {
-        self.executed_decisions.contains_key(decision_id)
-    }
-
-    /// Get execution block height
-    pub fn get_execution_height(&self, decision_id: &str) -> Option<u64> {
-        self.executed_decisions.get(decision_id).copied()
     }
 }
 

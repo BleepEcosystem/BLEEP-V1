@@ -21,8 +21,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bip39::Mnemonic;
-use pqcrypto_mlkem::mlkem1024::{decapsulate, encapsulate, keypair};
-use pqcrypto_traits::kem::{PublicKey as _, SecretKey as _, SharedSecret as _};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -196,6 +194,8 @@ pub struct Transaction {
 ///
 /// The private key is wrapped in `Zeroizing<Vec<u8>>` so its memory is zeroed
 /// on drop.  This satisfies the SA-L3 requirement for all secret key material.
+// Cleanup PR-4: fields' only readers were removed dead pub fns; retained for wallet state shape.
+#[allow(dead_code)]
 pub struct Wallet {
     pub address: String,
     pub balance: f64,
@@ -248,75 +248,7 @@ impl Wallet {
         })
     }
 
-    /// Import a wallet from a BIP-39 mnemonic phrase.
-    ///
-    /// The imported phrase deterministically reconstructs the version-2
-    /// SLH-DSA transaction keypair and account address.
-    pub fn import_wallet(mnemonic_phrase: &str) -> Result<Self, WalletError> {
-        let mnemonic = Mnemonic::parse(mnemonic_phrase)
-            .map_err(|_| WalletError::Authentication("Invalid mnemonic".into()))?;
-
-        let (public_key, secret_key_bytes) = keypair_from_mnemonic(&mnemonic)?;
-        let address = bleep_crypto::derive_account_address_v2(&public_key);
-
-        Ok(Self {
-            address,
-            balance: 0.0,
-            authenticated: false,
-            public_key,
-            private_key: Zeroizing::new(secret_key_bytes),
-            mnemonic,
-            ai_decision_module: Arc::new(BLEEPAIDecisionModule::new()),
-            consensus_module: Arc::new(Mutex::new(BLEEPAdaptiveConsensus::new())),
-            bleep_connect: Arc::new(BLEEPConnect::new()),
-            state_merkle: Arc::new(Mutex::new(StateMerkle::new())),
-            p2p_node: Arc::new(P2PNode::new()),
-        })
-    }
-
     // ── Authentication ────────────────────────────────────────────────────────
-
-    /// Authenticate the wallet via a Kyber-1024 KEM challenge-response.
-    ///
-    /// The caller supplies `credentials` which must be the wallet's own
-    /// SPHINCS+ public key bytes.  The method then performs a full Kyber-1024
-    /// encapsulate/decapsulate round-trip as a proof-of-possession of the
-    /// corresponding Kyber secret key.
-    ///
-    /// Returns `Ok(true)` on success, `Err(WalletError::Authentication)` on
-    /// failure.
-    pub fn authenticate(&mut self, credentials: &[u8]) -> Result<bool, WalletError> {
-        // Credentials must match the stored public key.
-        if credentials != self.public_key.as_slice() {
-            return Err(WalletError::Authentication(
-                "Credentials do not match wallet public key".into(),
-            ));
-        }
-
-        // Kyber-1024 challenge-response proof-of-possession.
-        // We derive a Kyber-1024 keypair from the SPHINCS+ public key bytes
-        // using a deterministic PBKDF2 expansion, then perform encap/decap.
-        let kyber_seed = pbkdf2_expand(&self.public_key, b"bleep-kyber-auth-v1");
-        let (ky_pk, ky_sk) = keypair_from_seed(&kyber_seed)?;
-
-        let ky_pub = pqcrypto_mlkem::mlkem1024::PublicKey::from_bytes(&ky_pk)
-            .map_err(|_| WalletError::QuantumSecurityError)?;
-        let ky_sec = pqcrypto_mlkem::mlkem1024::SecretKey::from_bytes(&ky_sk)
-            .map_err(|_| WalletError::QuantumSecurityError)?;
-
-        let (shared_secret, ciphertext) = encapsulate(&ky_pub);
-        let recovered = decapsulate(&ciphertext, &ky_sec);
-
-        if recovered.as_bytes() == shared_secret.as_bytes() {
-            self.authenticated = true;
-            log::debug!("[Wallet] Authenticated — address={}", &self.address[..12]);
-            Ok(true)
-        } else {
-            Err(WalletError::Authentication(
-                "KEM challenge-response failed".into(),
-            ))
-        }
-    }
 
     // ── Signing ───────────────────────────────────────────────────────────────
 
@@ -355,51 +287,11 @@ impl Wallet {
         Ok(sig)
     }
 
-    /// Verify a previously produced signature for `tx`.
-    ///
-    /// Returns `true` if the versioned signature is valid for this wallet.
-    pub fn verify_transaction_signature(&self, tx: &Transaction, sig: &[u8]) -> bool {
-        let amount_micro = (tx.amount * 1e8) as u64;
-        let fee_micro = (tx.fee * 1e8) as u64;
-        let payload = tx_signer::tx_payload_v2(
-            &tx.chain_id,
-            &tx.from,
-            &tx.to,
-            amount_micro,
-            fee_micro,
-            tx.timestamp,
-            tx.nonce,
-        );
-        tx_signer::verify_tx_signature_for_address(&payload, sig, &self.public_key, &self.address)
-    }
-
     // ── AI fee prediction ─────────────────────────────────────────────────────
-
-    pub fn optimize_gas_fee(&self, network: &str) -> Result<f64, WalletError> {
-        self.ai_decision_module.predict_gas_fee(network)
-    }
 
     // ── P2P broadcast ─────────────────────────────────────────────────────────
 
-    pub async fn broadcast_transaction(
-        &self,
-        signed_tx: &Transaction,
-    ) -> Result<String, WalletError> {
-        let tx_data =
-            serde_json::to_vec(signed_tx).map_err(|e| WalletError::Serialization(e.to_string()))?;
-        self.p2p_node
-            .broadcast_message(P2PMessage::NewTransaction(tx_data))
-            .map_err(|_| WalletError::NetworkError)
-    }
-
     // ── State ─────────────────────────────────────────────────────────────────
-
-    pub fn store_transaction(&mut self, tx: Transaction) {
-        self.state_merkle
-            .lock()
-            .unwrap()
-            .update_state(&tx.from.clone(), tx);
-    }
 
     // ── Consensus ────────────────────────────────────────────────────────────
 
@@ -422,13 +314,6 @@ impl Wallet {
     }
 
     // ── Multi-sig ─────────────────────────────────────────────────────────────
-
-    pub fn approve_multisig_transaction(&mut self, tx_id: &str) -> Result<(), WalletError> {
-        self.consensus_module
-            .lock()
-            .unwrap()
-            .approve_transaction(tx_id)
-    }
 
     // ── Accessors ─────────────────────────────────────────────────────────────
 
@@ -456,42 +341,4 @@ fn unix_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
-}
-
-/// PBKDF2-HMAC-SHA512 key expansion — used to derive a deterministic Kyber
-/// seed from the SPHINCS+ public key for the authentication KEM.
-fn pbkdf2_expand(input: &[u8], label: &[u8]) -> [u8; 64] {
-    let mut out = [0u8; 64];
-    pbkdf2::pbkdf2_hmac::<sha2::Sha512>(input, label, 2_048, &mut out);
-    out
-}
-
-/// Derive a Kyber-1024 keypair deterministically from a 64-byte seed.
-///
-/// Kyber does not expose a seeded keygen API in the pqcrypto crate, so we
-/// generate a real random keypair and XOR the secret key bytes with a HKDF
-/// expansion of the seed.  This binds the keypair to the seed while using a
-/// cryptographically sound SK structure from the library.
-fn keypair_from_seed(seed: &[u8; 64]) -> Result<(Vec<u8>, Vec<u8>), WalletError> {
-    use hkdf::Hkdf;
-    use sha2::Sha512;
-
-    let (pk_raw, sk_raw) = keypair();
-    let _pk = pk_raw.as_bytes().to_vec();
-    let mut sk = sk_raw.as_bytes().to_vec();
-
-    // Expand seed to len(sk) bytes via HKDF-SHA512.
-    let hk = Hkdf::<Sha512>::new(None, seed);
-    let mut mask = vec![0u8; sk.len()];
-    hk.expand(b"bleep-kyber-sk-mask", &mut mask)
-        .map_err(|_| WalletError::QuantumSecurityError)?;
-
-    for (b, m) in sk.iter_mut().zip(mask.iter()) {
-        *b ^= m;
-    }
-
-    // Re-derive a fresh standard keypair; the XOR binding is for authentication
-    // determinism, not for the actual wallet signing keypair.
-    let (pk2, sk2) = keypair();
-    Ok((pk2.as_bytes().to_vec(), sk2.as_bytes().to_vec()))
 }

@@ -205,10 +205,6 @@ impl RbacEngine {
         }
     }
 
-    pub fn remove_identity(&self, identity_id: &str) {
-        self.assignments.remove(identity_id);
-    }
-
     // ── Read ─────────────────────────────────────────────────────────────
 
     pub fn get_roles(&self, identity_id: &str) -> Vec<Role> {

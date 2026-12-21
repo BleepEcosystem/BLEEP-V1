@@ -258,33 +258,6 @@ impl FeeMarket {
             .insert(congestion.shard_id, congestion);
         Ok(())
     }
-
-    /// Record transaction count for a shard in an epoch
-    pub fn record_tx_count(&mut self, epoch: u64, shard_id: u32, count: u32) {
-        self.tx_counts.insert((epoch, shard_id), count);
-    }
-
-    /// Get fee statistics for an epoch
-    pub fn get_epoch_stats(&self, epoch: u64) -> Result<FeeStats, FeeMarketError> {
-        let base_fee = self
-            .fee_history
-            .get(&epoch)
-            .copied()
-            .ok_or(FeeMarketError::EpochNotFound(epoch))?;
-
-        let total_txns: u32 = self
-            .tx_counts
-            .iter()
-            .filter(|&((e, _), _)| *e == epoch)
-            .map(|(_, &count)| count)
-            .sum();
-
-        Ok(FeeStats {
-            epoch,
-            base_fee,
-            total_transactions: total_txns,
-        })
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

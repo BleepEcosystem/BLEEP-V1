@@ -565,10 +565,6 @@ impl Layer4Instant {
         self.intent_pool.get(id)
     }
 
-    pub fn get_executor_profile(&self, address: &UniversalAddress) -> Option<ExecutorProfile> {
-        self.executor_registry.get_profile(address)
-    }
-
     pub fn register_executor(&self, profile: ExecutorProfile) {
         self.executor_registry.register(profile);
     }

@@ -398,14 +398,6 @@ impl CommitmentChain {
         }
     }
 
-    /// Get the latest StateCommitment for embedding in BLEEP block headers.
-    pub fn get_latest_commitment(&self) -> BleepConnectResult<Option<StateCommitment>> {
-        match self.get_latest_block()? {
-            Some(block) => Ok(block.commitments.last().cloned()),
-            None => Ok(None),
-        }
-    }
-
     /// Validate an embedded commitment against the chain.
     pub fn validate_commitment(&self, commitment: &StateCommitment) -> BleepConnectResult<()> {
         match self.storage.get_commitment(&commitment.commitment_id)? {

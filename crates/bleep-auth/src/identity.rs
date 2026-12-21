@@ -145,19 +145,6 @@ impl IdentityRegistry {
         self.nodes.get(id)
     }
 
-    pub fn get_node_by_handle(&self, handle: &str) -> Option<&NodeIdentity> {
-        self.node_handles
-            .get(handle)
-            .and_then(|id| self.nodes.get(id))
-    }
-
-    pub fn deactivate_node(&mut self, id: &str) -> AuthResult<()> {
-        self.nodes
-            .get_mut(id)
-            .ok_or_else(|| AuthError::IdentityNotFound(id.to_string()))
-            .map(|i| i.active = false)
-    }
-
     // ── dApp developers ───────────────────────────────────────────────────
 
     pub fn register_dapp_developer(
@@ -190,24 +177,10 @@ impl IdentityRegistry {
         Ok(identity)
     }
 
-    pub fn get_dapp(&self, id: &str) -> Option<&DappIdentity> {
-        self.dapps.get(id)
-    }
-
-    pub fn deactivate_dapp(&mut self, id: &str) -> AuthResult<()> {
-        self.dapps
-            .get_mut(id)
-            .ok_or_else(|| AuthError::IdentityNotFound(id.to_string()))
-            .map(|i| i.active = false)
-    }
-
     // ── Stats ─────────────────────────────────────────────────────────────
 
     pub fn node_count(&self) -> usize {
         self.nodes.len()
-    }
-    pub fn dapp_count(&self) -> usize {
-        self.dapps.len()
     }
 }
 

@@ -172,30 +172,6 @@ impl EvmAbi {
         Ok(u128::from_be_bytes(lo))
     }
 
-    /// Decode a 20-byte Ethereum address from a 32-byte ABI slot.
-    pub fn decode_address(slot: &[u8]) -> VmResult<[u8; 20]> {
-        if slot.len() < 32 {
-            return Err(VmError::AbiDecodeFailed {
-                chain: "ethereum".into(),
-                reason: "slot too short for address".into(),
-            });
-        }
-        // Address is right-aligned: bytes[12..32]
-        slot[12..32]
-            .try_into()
-            .map_err(|_| VmError::AbiDecodeFailed {
-                chain: "ethereum".into(),
-                reason: "address slice error".into(),
-            })
-    }
-
-    /// Encode a `bool` as a 32-byte ABI slot.
-    pub fn encode_bool(v: bool) -> [u8; 32] {
-        let mut slot = [0u8; 32];
-        slot[31] = if v { 1 } else { 0 };
-        slot
-    }
-
     /// Encode a `uint256` (as u128) as a 32-byte ABI slot.
     pub fn encode_uint256(v: u128) -> [u8; 32] {
         let mut slot = [0u8; 32];

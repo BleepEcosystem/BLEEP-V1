@@ -452,43 +452,6 @@ impl CanonicalTokenomicsEngine {
 
         Ok(state_hash)
     }
-
-    /// Get supply state at a specific epoch
-    pub fn get_supply_at_epoch(&self, epoch: u64) -> Result<SupplyState, TokenomicsError> {
-        self.historical_states
-            .get(&epoch)
-            .cloned()
-            .ok_or(TokenomicsError::EpochNotFound(epoch))
-    }
-
-    /// Get total emissions for a range of epochs
-    pub fn get_total_emissions(
-        &self,
-        start_epoch: u64,
-        end_epoch: u64,
-        emission_type: EmissionType,
-    ) -> u128 {
-        (start_epoch..=end_epoch)
-            .map(|epoch| {
-                self.emission_records
-                    .get(&(epoch, emission_type))
-                    .copied()
-                    .unwrap_or(0)
-            })
-            .sum()
-    }
-
-    /// Get total burns for a range of epochs
-    pub fn get_total_burns(&self, start_epoch: u64, end_epoch: u64, burn_type: BurnType) -> u128 {
-        (start_epoch..=end_epoch)
-            .map(|epoch| {
-                self.burn_records
-                    .get(&(epoch, burn_type))
-                    .copied()
-                    .unwrap_or(0)
-            })
-            .sum()
-    }
 }
 
 #[derive(Debug, Error, Clone, PartialEq)]

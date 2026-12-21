@@ -414,26 +414,6 @@ impl SelfHealingOrchestrator {
         Ok(final_op)
     }
 
-    /// Mark operation as failed
-    pub fn mark_operation_failed(&mut self, operation_id: String) -> Result<(), String> {
-        let mut operation = self
-            .active_operations
-            .remove(&operation_id)
-            .ok_or_else(|| "Operation not found".to_string())?;
-
-        operation.mode = HealingMode::Paused;
-        operation.succeeded = false;
-
-        self.statistics.failed_operations = self.statistics.failed_operations.saturating_add(1);
-        self.statistics.active_operations = self.statistics.active_operations.saturating_sub(1);
-
-        self.operation_history.push(operation);
-
-        warn!("Marked operation {} as failed", operation_id);
-
-        Ok(())
-    }
-
     /// Get operation status
     pub fn get_operation(&self, operation_id: &str) -> Option<&HealingOperation> {
         self.active_operations.get(operation_id)

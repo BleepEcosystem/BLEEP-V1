@@ -9,8 +9,8 @@
 // 5. Healing progress is auditable and reproducible
 
 use crate::shard_checkpoint::CheckpointId;
-use crate::shard_registry::{EpochId, ShardId};
-use log::{error, info};
+use crate::shard_registry::ShardId;
+use log::info;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -233,124 +233,9 @@ impl ShardHealingManager {
         Ok(())
     }
 
-    /// Verify state root at an epoch boundary
-    ///
-    /// SAFETY: Ensures state matches expected value.
-    pub fn verify_epoch_state(
-        &mut self,
-        shard_id: ShardId,
-        epoch_id: EpochId,
-        expected_root: &str,
-        actual_root: &str,
-    ) -> Result<(), String> {
-        let progress = self
-            .healing_progress
-            .get_mut(&shard_id)
-            .ok_or("Shard not in healing")?;
-
-        if expected_root != actual_root {
-            error!(
-                "State mismatch during healing for shard {:?} at epoch {:?}",
-                shard_id, epoch_id
-            );
-            return Err(format!("State root mismatch at epoch {:?}", epoch_id));
-        }
-
-        progress.epochs_verified += 1;
-        progress.expected_state_root = expected_root.to_string();
-        progress.actual_state_root = actual_root.to_string();
-
-        info!(
-            "Verified epoch {:?} for shard {:?}, {} epochs verified total",
-            epoch_id, shard_id, progress.epochs_verified
-        );
-
-        Ok(())
-    }
-
-    /// Complete syncing stage
-    ///
-    /// SAFETY: Shard has synced all blocks to current height.
-    pub fn complete_syncing(&mut self, shard_id: ShardId) -> Result<(), String> {
-        let progress = self
-            .healing_progress
-            .get_mut(&shard_id)
-            .ok_or("Shard not in healing")?;
-
-        if progress.stage != HealingStage::SyncingBlocks {
-            return Err("Shard not in sync stage".to_string());
-        }
-
-        if progress.synced_height < progress.target_height {
-            return Err(format!(
-                "Shard not fully synced: {} < {}",
-                progress.synced_height, progress.target_height
-            ));
-        }
-
-        progress.stage = HealingStage::VerifyingState;
-
-        info!("Completed syncing for shard {:?}", shard_id);
-        Ok(())
-    }
-
-    /// Mark shard as ready for reintegration
-    ///
-    /// SAFETY: All healing stages complete.
-    pub fn mark_ready_for_reintegration(&mut self, shard_id: ShardId) -> Result<(), String> {
-        let progress = self
-            .healing_progress
-            .get_mut(&shard_id)
-            .ok_or("Shard not in healing")?;
-
-        if progress.stage != HealingStage::VerifyingState {
-            return Err(format!(
-                "Shard not ready: still in {:?} stage",
-                progress.stage
-            ));
-        }
-
-        progress.stage = HealingStage::ReadyForReintegration;
-
-        info!("Shard {:?} is ready for reintegration", shard_id);
-        Ok(())
-    }
-
-    /// Complete reintegration (shard is back to normal)
-    ///
-    /// SAFETY: Consensus has verified all healing steps.
-    pub fn complete_reintegration(&mut self, shard_id: ShardId) -> Result<(), String> {
-        let progress = self
-            .healing_progress
-            .get_mut(&shard_id)
-            .ok_or("Shard not in healing")?;
-
-        if progress.stage != HealingStage::ReadyForReintegration {
-            return Err(format!(
-                "Shard not ready: still in {:?} stage",
-                progress.stage
-            ));
-        }
-
-        progress.stage = HealingStage::Reintegrated;
-
-        info!("Completed reintegration for shard {:?}", shard_id);
-        Ok(())
-    }
-
     /// Get healing progress for a shard
     pub fn get_healing_progress(&self, shard_id: ShardId) -> Option<&HealingProgress> {
         self.healing_progress.get(&shard_id)
-    }
-
-    /// Get all shards being healed
-    pub fn get_healing_shards(&self) -> Vec<ShardId> {
-        self.healing_progress.keys().copied().collect()
-    }
-
-    /// Check if a shard is healing
-    pub fn is_healing(&self, shard_id: ShardId) -> bool {
-        self.healing_progress.contains_key(&shard_id)
     }
 }
 

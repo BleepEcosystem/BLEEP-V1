@@ -81,10 +81,6 @@ impl RiskEngine {
     pub fn release(&self, intent_id: &[u8; 32]) {
         self.active_executions.remove(intent_id);
     }
-
-    pub fn active_exposure(&self) -> u128 {
-        self.active_executions.iter().map(|e| *e.value()).sum()
-    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -122,15 +118,6 @@ impl CapitalManager {
             chain,
             *self.total_liquidity.read().await
         );
-    }
-
-    pub async fn get_liquidity(&self, chain: ChainId) -> u128 {
-        *self
-            .liquidity
-            .read()
-            .await
-            .get(&chain.to_u32())
-            .unwrap_or(&0)
     }
 
     pub async fn total(&self) -> u128 {

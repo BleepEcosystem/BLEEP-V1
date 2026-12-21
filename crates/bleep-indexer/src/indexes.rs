@@ -113,9 +113,6 @@ impl BlockIndex {
             .map(|v| v.clone())
             .unwrap_or_default()
     }
-    pub fn blocks_in_epoch(&self, e: u64) -> Vec<u64> {
-        self.by_epoch.get(&e).map(|v| v.clone()).unwrap_or_default()
-    }
     pub fn total(&self) -> usize {
         self.by_hash.len()
     }

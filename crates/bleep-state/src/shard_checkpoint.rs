@@ -379,28 +379,6 @@ impl ShardCheckpointManager {
 
         Some(latest)
     }
-
-    /// Prune old checkpoints for a shard (keep only N most recent)
-    pub fn prune_old_checkpoints(&mut self, shard_id: ShardId) {
-        if let Some(shard_checkpoints) = self.checkpoints.get_mut(&shard_id) {
-            while shard_checkpoints.len() > self.config.max_retained_checkpoints as usize {
-                let oldest_key = *shard_checkpoints.keys().next().unwrap();
-                shard_checkpoints.remove(&oldest_key);
-                info!(
-                    "Pruned checkpoint {:?} for shard {:?}",
-                    oldest_key, shard_id
-                );
-            }
-        }
-    }
-
-    /// Get checkpoint range for a shard
-    pub fn get_checkpoint_range(&self, shard_id: ShardId) -> Vec<&ShardCheckpoint> {
-        self.checkpoints
-            .get(&shard_id)
-            .map(|checkpoints| checkpoints.values().collect())
-            .unwrap_or_default()
-    }
 }
 
 #[cfg(test)]

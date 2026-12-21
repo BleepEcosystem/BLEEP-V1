@@ -162,15 +162,6 @@ pub fn sphincs_verify(message: &[u8], signature_bytes: &[u8], pk_bytes: &[u8]) -
         .map_err(|_| P2PError::AuthenticationFailed)
 }
 
-/// Verify a SPHINCS+ signature.
-pub fn sphincs_verify_message(
-    message: &[u8],
-    signature_bytes: &[u8],
-    public_key_bytes: &[u8],
-) -> P2PResult<()> {
-    sphincs_verify(message, signature_bytes, public_key_bytes)
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // SYMMETRIC ENCRYPTION — AES-256-GCM + HKDF
 // ─────────────────────────────────────────────────────────────────────────────
@@ -427,11 +418,6 @@ impl NodeIdentity {
     /// Derive the NodeId from the SPHINCS+ public key.
     pub fn node_id(&self) -> crate::types::NodeId {
         crate::types::NodeId::from_bytes(&self.identity_keypair.public_key_bytes())
-    }
-
-    /// Sign message with SPHINCS+ for quantum-safe gossip authentication.
-    pub fn sign_identity(&self, message: &[u8]) -> Vec<u8> {
-        self.identity_keypair.sign(message)
     }
 
     /// Sign message with SPHINCS+ (quantum-safe — used for identity proofs).

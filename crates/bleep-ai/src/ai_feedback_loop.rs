@@ -370,24 +370,6 @@ impl ModelPerformance {
             ));
         }
     }
-
-    /// Record epoch inference count
-    pub fn record_epoch_inferences(&mut self, count: u64) {
-        self.inferences_per_epoch.push_back(count);
-        // Keep only last 100 epochs
-        while self.inferences_per_epoch.len() > 100 {
-            self.inferences_per_epoch.pop_front();
-        }
-    }
-
-    /// Get average inferences per epoch (recent)
-    pub fn avg_inferences_per_epoch(&self) -> f32 {
-        if self.inferences_per_epoch.is_empty() {
-            return 0.0;
-        }
-        let total: u64 = self.inferences_per_epoch.iter().sum();
-        total as f32 / self.inferences_per_epoch.len() as f32
-    }
 }
 
 // ==================== FEEDBACK MANAGER ====================
@@ -448,11 +430,6 @@ impl FeedbackManager {
     ) -> Option<ModelPerformance> {
         let key = format!("{}:{}", model_id, model_version);
         self.models.get(&key).cloned()
-    }
-
-    /// Get all model performance
-    pub fn get_all_models(&self) -> Vec<ModelPerformance> {
-        self.models.values().cloned().collect()
     }
 
     /// Get models with drift detected

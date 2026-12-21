@@ -75,6 +75,8 @@ impl TransactionRecovery {
 /// SAFETY: Ensures no cross-shard transaction spans epochs
 pub struct EpochBoundaryHandler {
     /// Transactions to abort at epoch boundary
+    // Cleanup PR-4: only readers were removed dead pub fns; field retained for state shape.
+    #[allow(dead_code)]
     transactions_to_abort: Vec<TransactionId>,
 }
 
@@ -90,20 +92,6 @@ impl EpochBoundaryHandler {
         EpochBoundaryHandler {
             transactions_to_abort: Vec::new(),
         }
-    }
-
-    /// Check for transactions that exceed timeout epoch
-    ///
-    /// SAFETY: All cross-shard transactions must complete within their epoch
-    pub fn scan_for_epoch_boundary_aborts(&mut self) -> Vec<TransactionId> {
-        // Return and clear the list
-        std::mem::take(&mut self.transactions_to_abort)
-    }
-
-    /// Force abort all transactions exceeding epoch
-    pub fn force_abort_at_epoch_boundary(&mut self) -> Result<(), String> {
-        self.transactions_to_abort.clear();
-        Ok(())
     }
 }
 
@@ -129,24 +117,6 @@ impl ByzantineFailureDetector {
         }
     }
 
-    /// Detect if a shard validator behaved byzantinely
-    ///
-    /// SAFETY: Produces deterministic evidence of Byzantine behavior
-    pub fn detect_prepare_vote_violation() -> Option<String> {
-        None
-    }
-
-    /// Record a misbehavior incident
-    pub fn record_misbehavior(&mut self, evidence: String) {
-        let count = self.misbehavior_counts.entry(evidence.clone()).or_insert(0);
-        *count += 1;
-
-        warn!(
-            "Recorded Byzantine behavior: {} (count: {})",
-            evidence, count
-        );
-    }
-
     /// Get misbehavior evidence
     pub fn get_misbehavior_evidence(&self) -> BTreeMap<String, u32> {
         self.misbehavior_counts.clone()
@@ -161,6 +131,8 @@ pub struct RecoveryOrchestrator {
     recoveries: BTreeMap<TransactionId, TransactionRecovery>,
 
     /// Failure detector
+    // Cleanup PR-4: only readers were removed dead pub fns; field retained for state shape.
+    #[allow(dead_code)]
     failure_detector: ByzantineFailureDetector,
 
     /// Current block height
@@ -236,11 +208,6 @@ impl RecoveryOrchestrator {
     /// Advance to next block
     pub fn advance_block(&mut self, new_height: u64) {
         self.current_height = new_height;
-    }
-
-    /// Get failure detector evidence
-    pub fn get_failure_evidence(&self) -> BTreeMap<String, u32> {
-        self.failure_detector.get_misbehavior_evidence()
     }
 }
 

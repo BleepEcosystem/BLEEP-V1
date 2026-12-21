@@ -497,17 +497,6 @@ impl MessageProtocol {
         Ok(buf.freeze())
     }
 
-    /// Decode a length-prefixed frame from a TCP stream.
-    pub async fn decode_frame(stream: &mut TcpStream) -> P2PResult<SecureMessage> {
-        let payload = Self::read_frame_payload(stream).await?;
-        bincode::serde::decode_from_slice::<SecureMessage, _>(
-            &payload,
-            bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
-        )
-        .map(|(v, _)| v)
-        .map_err(|e| P2PError::Serialization(e.to_string()))
-    }
-
     // ── SEND ─────────────────────────────────────────────────────────────────
 
     /// Open a TCP connection to `peer_addr` and send `msg`.

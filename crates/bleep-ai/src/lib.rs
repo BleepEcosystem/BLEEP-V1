@@ -87,35 +87,3 @@ pub mod smart_contracts;
 pub mod tx_advisory;
 pub mod wallet;
 pub mod zkp_verification;
-
-/// Initialize BLEEP AI services
-///
-/// This function sets up all AI subsystems:
-/// 1. Feature extraction from on-chain telemetry
-/// 2. Deterministic AI analysis with signed outputs
-/// 3. Governance integration (AI is advisory only)
-/// 4. Attestation manager for cryptographic signing
-/// 5. Constraint validator with protocol invariants
-/// 6. Consensus orchestrator for proposal flow
-/// 7. Feedback loop for performance tracking
-pub fn start_ai_services() {
-    // In production, this would initialize:
-    // - Feature extractor for on-chain telemetry
-    // - AI decision module (deterministic inference)
-    // - Governance integration (advisory-only recommendations)
-    // - ONNX runtime with approved model registry
-    // - Cryptographic signing infrastructure
-    // - Constraint evaluation rules
-    // - Feedback aggregation system
-    // - Integration with consensus and healing layers
-
-    log::info!("BLEEP AI Services initialized");
-    log::info!("  - Feature extraction engine ready");
-    log::info!("  - AI decision module (advisory only)");
-    log::info!("  - Governance integration active");
-    log::info!("  - Deterministic inference engine ready");
-    log::info!("  - Cryptographic attestation enabled");
-    log::info!("  - Constraint validation active");
-    log::info!("  - Consensus integration ready");
-    log::info!("  - Feedback loop monitoring enabled");
-}

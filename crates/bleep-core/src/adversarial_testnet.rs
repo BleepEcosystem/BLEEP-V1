@@ -91,18 +91,7 @@ pub struct StateCommitment {
     pub metrics: StateMetrics,
 }
 
-impl StateCommitment {
-    pub fn compute_commitment(&self) -> Vec<u8> {
-        let mut hasher = Sha256::new();
-        hasher.update(&self.state_hash);
-        hasher.update(self.epoch.to_le_bytes());
-        hasher.update(self.timestamp.to_le_bytes());
-        // Include metrics in commitment
-        let metrics_bytes = serde_json::to_vec(&self.metrics).unwrap_or_default();
-        hasher.update(&metrics_bytes);
-        hasher.finalize().to_vec()
-    }
-}
+impl StateCommitment {}
 
 /// Snapshot of network metrics at a point in time
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -537,27 +526,6 @@ impl AdversarialTestnet {
         Ok(())
     }
 
-    /// Trigger autonomous detection and recovery
-    pub fn trigger_autonomous_recovery(&mut self) -> Result<(), String> {
-        if self.incident_log.is_empty() {
-            return Err("No incidents to recover from".to_string());
-        }
-
-        self.state = TestnetRunState::DetectionTriggered;
-        self.metrics.run_state = TestnetRunState::DetectionTriggered;
-
-        // Update last incident log with recovery state
-        // (capture the commitment before taking the &mut borrow of the log)
-        let state_commitment = self.capture_state_commitment();
-        if let Some(last_incident) = self.incident_log.last_mut() {
-            last_incident.state_after = Some(state_commitment);
-        }
-
-        self.state = TestnetRunState::Recovered;
-        self.metrics.run_state = TestnetRunState::Recovered;
-        Ok(())
-    }
-
     /// Governance-driven recovery proposal
     pub fn propose_governance_recovery(&mut self, recovery: RecoveryAction) -> Result<(), String> {
         self.state = TestnetRunState::GovernanceActive;
@@ -601,11 +569,6 @@ impl AdversarialTestnet {
         Ok(())
     }
 
-    /// Get immutable incident log (proves what happened)
-    pub fn get_incident_log(&self) -> Vec<IncidentLogEntry> {
-        self.incident_log.clone()
-    }
-
     /// Get state history (before/after proofs)
     pub fn get_state_history(&self) -> BTreeMap<u64, StateCommitment> {
         self.state_history.clone()
@@ -616,11 +579,6 @@ impl AdversarialTestnet {
         self.incident_log
             .iter()
             .all(|incident| incident.verify_integrity())
-    }
-
-    /// Get public metrics for dashboard
-    pub fn get_public_metrics(&self) -> PublicMetrics {
-        self.metrics.clone()
     }
 
     // ─────────────────────────────────────────────────────────────────────────

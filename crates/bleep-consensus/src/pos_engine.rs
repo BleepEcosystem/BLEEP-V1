@@ -147,16 +147,6 @@ impl PoSConsensusEngine {
         input
     }
 
-    pub fn randomness_from_proof(
-        vrf_public_key: &[u8],
-        height: u64,
-        prev_block_hash: &str,
-        output: &[u8],
-        proof: &[u8],
-    ) -> Result<[u8; 32], String> {
-        Self::verify_vrf_proof(vrf_public_key, height, prev_block_hash, output, proof)
-    }
-
     pub fn encode_vrf_stark_envelope(
         output: &[u8; VRF_OUTPUT_LEN],
         proof: &[u8; VRF_PROOF_LEN],
@@ -171,22 +161,6 @@ impl PoSConsensusEngine {
         envelope
     }
 
-    pub fn decode_vrf_stark_envelope(envelope: &[u8]) -> Result<VrfStarkEnvelopeParts<'_>, String> {
-        if !envelope.starts_with(VRF_STARK_ENVELOPE_MAGIC)
-            || envelope.len() <= VRF_STARK_ENVELOPE_HEADER_LEN
-        {
-            return Err("Missing or truncated VRF/STARK proof envelope".into());
-        }
-        let output_start = VRF_STARK_ENVELOPE_MAGIC.len();
-        let proof_start = output_start + VRF_OUTPUT_LEN;
-        let stark_start = proof_start + VRF_PROOF_LEN;
-        Ok((
-            &envelope[output_start..proof_start],
-            &envelope[proof_start..stark_start],
-            &envelope[stark_start..],
-        ))
-    }
-
     pub fn verify_block_vrf(block: &Block, vrf_public_key: &[u8]) -> Result<[u8; 32], String> {
         let (output, proof, _) = block
             .vrf_stark_proof_parts()
@@ -198,25 +172,6 @@ impl PoSConsensusEngine {
             output,
             proof,
         )
-    }
-
-    pub fn randomness_from_parent_block(
-        parent: &Block,
-        parent_vrf_public_key: Option<&[u8]>,
-    ) -> Result<[u8; 32], String> {
-        if parent.index == 0 {
-            return Ok(Self::genesis_randomness(&parent.compute_hash()));
-        }
-        if parent.protocol_version < 5 {
-            return Ok(Self::genesis_randomness(&parent.compute_hash()));
-        }
-        let public_key = parent_vrf_public_key.ok_or_else(|| {
-            format!(
-                "VRF public key for parent block {} is unavailable",
-                parent.index
-            )
-        })?;
-        Self::verify_block_vrf(parent, public_key)
     }
 
     /// Derive proposer randomness from the exact parent hash carried in a block.
@@ -262,13 +217,6 @@ impl PoSConsensusEngine {
     /// Get the last block height this validator signed.
     pub fn last_signed_block_height(&self) -> u64 {
         self.last_signed_block_height
-    }
-
-    /// Update the last signed block height.
-    pub fn update_last_signed_block(&mut self, height: u64) {
-        if height > self.last_signed_block_height {
-            self.last_signed_block_height = height;
-        }
     }
 
     /// Select the block proposer using the previous block's verified VRF randomness.

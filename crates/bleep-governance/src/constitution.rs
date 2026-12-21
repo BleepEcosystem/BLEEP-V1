@@ -65,17 +65,7 @@ pub enum ConstitutionalScope {
     Governance,
 }
 
-impl ConstitutionalScope {
-    /// Get all scopes that require constitutional protection
-    pub fn protected_scopes() -> Vec<ConstitutionalScope> {
-        vec![
-            ConstitutionalScope::EconomicPolicy,
-            ConstitutionalScope::ValidatorSafety,
-            ConstitutionalScope::ConsensusSafety,
-            ConstitutionalScope::InvariantEnforcement,
-        ]
-    }
-}
+impl ConstitutionalScope {}
 
 /// A constitutional constraint that cannot be violated
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -531,44 +521,11 @@ impl BLEEPConstitution {
         Ok(ValidationResult::Valid)
     }
 
-    /// Add a new constraint (requires constitutional amendment)
-    pub fn add_constraint(
-        &mut self,
-        constraint: ConstitutionalConstraint,
-        _current_epoch: u64,
-    ) -> Result<(), ConstitutionError> {
-        if constraint.is_immutable {
-            // Immutable constraints cannot be added via amendment
-            return Err(ConstitutionError::UnauthorizedChange);
-        }
-
-        self.constraints.insert(constraint.id.clone(), constraint);
-        self.amendment_count += 1;
-
-        // Update constitution hash
-        self.constitution_hash = self.compute_hash()?;
-
-        info!(
-            "Constitutional amendment applied (count: {})",
-            self.amendment_count
-        );
-
-        Ok(())
-    }
-
     /// Get all protected constitutional constraints
     pub fn protected_constraints(&self) -> Vec<&ConstitutionalConstraint> {
         self.constraints
             .values()
             .filter(|c| c.is_immutable)
-            .collect()
-    }
-
-    /// Get all mutable constitutional constraints
-    pub fn mutable_constraints(&self) -> Vec<&ConstitutionalConstraint> {
-        self.constraints
-            .values()
-            .filter(|c| !c.is_immutable)
             .collect()
     }
 }

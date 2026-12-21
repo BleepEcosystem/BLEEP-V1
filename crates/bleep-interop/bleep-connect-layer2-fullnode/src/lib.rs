@@ -361,30 +361,6 @@ impl VerifierNetwork {
         );
         None
     }
-
-    /// Verify that the attestation signatures are valid.
-    pub fn verify_attestation_signatures(
-        &self,
-        attestations: &[VerifierAttestation],
-        nodes: &[(VerifierNode, ClassicalKeyPair)],
-    ) -> Vec<bool> {
-        attestations
-            .iter()
-            .map(|att| {
-                // Find matching node
-                let node = nodes.iter().find(|(n, _)| n.node_id == att.node_id);
-                match node {
-                    Some((n, _)) => {
-                        let mut data = att.node_id.to_vec();
-                        data.extend_from_slice(&att.state_root);
-                        ClassicalKeyPair::verify(&n.public_key, &sha256(&data), &att.signature)
-                            .unwrap_or(false)
-                    }
-                    None => false,
-                }
-            })
-            .collect()
-    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -492,10 +468,6 @@ impl Layer2FullNode {
             consensus_reached
         );
         Ok(verification)
-    }
-
-    pub fn get_verification(&self, id: &[u8; 32]) -> Option<FullNodeVerification> {
-        self.completed.get(id).map(|e| e.value().clone())
     }
 
     pub async fn verifier_node_count(&self) -> usize {

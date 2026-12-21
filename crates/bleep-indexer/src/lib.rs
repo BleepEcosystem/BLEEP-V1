@@ -150,16 +150,6 @@ impl IndexerService {
     pub async fn stats(&self) -> IndexerStats {
         self.stats.read().await.clone()
     }
-
-    /// Force a checkpoint at the current head. Called by bleep-scheduler.
-    pub async fn force_checkpoint(&self) {
-        let height = self.blocks.head_height();
-        if let Some(hash) = self.blocks.head_hash() {
-            self.checkpoint.write().await.record(height, hash);
-            self.stats.write().await.checkpoints_created += 1;
-            info!("[Indexer] Checkpoint at height {height}");
-        }
-    }
 }
 
 async fn event_loop(mut rx: mpsc::Receiver<IndexerEvent>, state: IndexerState) {

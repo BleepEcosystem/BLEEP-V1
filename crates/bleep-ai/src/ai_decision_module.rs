@@ -50,17 +50,6 @@ impl AnomalyClass {
     pub fn code(self) -> u8 {
         self as u8
     }
-
-    /// From code
-    pub fn from_code(code: u8) -> Option<Self> {
-        match code {
-            0 => Some(AnomalyClass::Healthy),
-            1 => Some(AnomalyClass::Degraded),
-            2 => Some(AnomalyClass::Anomalous),
-            3 => Some(AnomalyClass::Critical),
-            _ => None,
-        }
-    }
 }
 
 /// AI signature (sign and verify outputs)
@@ -250,25 +239,6 @@ impl AIDecisionModule {
             anomalous_threshold: 75.0,
             min_confidence: 60.0,
         }
-    }
-
-    /// Import a SPHINCS+ identity and verify that its keys form a pair.
-    pub fn from_keypair(ai_public_key: Vec<u8>, ai_secret_key: Vec<u8>) -> Result<Self, AIError> {
-        let proof = AISignature::sign(&ai_public_key, &ai_secret_key, b"keypair-check", 0)?;
-        if !proof.verify(&ai_public_key) {
-            return Err(AIError::InvalidSigningKey(
-                "public and secret keys do not match".into(),
-            ));
-        }
-        Ok(Self {
-            ai_public_key,
-            ai_secret_key,
-            assessments: Vec::new(),
-            healthy_threshold: 20.0,
-            degraded_threshold: 50.0,
-            anomalous_threshold: 75.0,
-            min_confidence: 60.0,
-        })
     }
 
     pub fn public_key(&self) -> &[u8] {

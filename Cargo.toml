@@ -60,10 +60,6 @@ path = "src/bin/executor.rs"
 name = "bleep-loadgen"
 path = "src/bin/bleep-loadgen.rs"
 [[bin]]
-name = "bleep-tps-prepare"
-path = "src/bin/bleep-tps-prepare.rs"
-
-[[bin]]
 name = "bleep-admin-sign"
 path = "src/bin/bleep-admin-sign.rs"
 

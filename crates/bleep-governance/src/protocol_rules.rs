@@ -174,27 +174,11 @@ impl RuleVersion {
         }
     }
 
-    pub fn increment_major(&self) -> Self {
-        RuleVersion {
-            major: self.major + 1,
-            minor: 0,
-            patch: 0,
-        }
-    }
-
     pub fn increment_minor(&self) -> Self {
         RuleVersion {
             major: self.major,
             minor: self.minor + 1,
             patch: 0,
-        }
-    }
-
-    pub fn increment_patch(&self) -> Self {
-        RuleVersion {
-            major: self.major,
-            minor: self.minor,
-            patch: self.patch + 1,
         }
     }
 }

@@ -239,10 +239,6 @@ impl EncryptedWallet {
         &self.address
     }
 
-    pub fn pk_short(&self) -> String {
-        hex::encode(&self.falcon_keys[..self.falcon_keys.len().min(8)])
-    }
-
     /// Returns `true` if a (possibly encrypted) signing key is stored.
     pub fn can_sign(&self) -> bool {
         !self.signing_key.is_empty()
@@ -480,10 +476,6 @@ impl WalletManager {
 
     pub fn list_wallets(&self) -> &[EncryptedWallet] {
         &self.wallets
-    }
-
-    pub fn find_by_address(&self, address: &str) -> Option<&EncryptedWallet> {
-        self.wallets.iter().find(|w| w.address == address)
     }
 
     pub fn remove_wallet(&mut self, address: &str) -> Result<bool, Box<dyn Error>> {

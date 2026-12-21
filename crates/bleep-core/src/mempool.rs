@@ -233,27 +233,6 @@ impl Mempool {
         let transactions = self.transactions.lock().await;
         transactions.values().cloned().collect()
     }
-
-    /// Checks if a transaction already exists in the mempool.
-    pub async fn transaction_exists(&self, tx_id: &str) -> bool {
-        let transactions = self.transactions.lock().await;
-        transactions.contains_key(tx_id)
-    }
-
-    /// Clears expired transactions and their corresponding duplicate IDs.
-    pub async fn clear_old_transactions(&self) {
-        let now = chrono::Utc::now().timestamp().max(0) as u64;
-        let mut transactions = self.transactions.lock().await;
-        transactions.retain(|_, tx| tx.timestamp.saturating_add(600) > now);
-        self.pool_bytes.store(
-            transactions.values().fold(0usize, |total, tx| {
-                total.saturating_add(transaction_size(tx))
-            }),
-            Ordering::Relaxed,
-        );
-        let mut seen_transactions = self.seen_transactions.lock().await;
-        seen_transactions.retain(|tx_id| transactions.contains_key(tx_id));
-    }
 }
 
 impl ZKTransaction {
