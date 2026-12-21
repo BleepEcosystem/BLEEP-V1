@@ -379,10 +379,6 @@ impl Layer3ZKProof {
     pub fn get_batch(&self, id: &[u8; 32]) -> Option<ProofBatch> {
         self.aggregator.get_batch(id)
     }
-
-    pub async fn pending_proof_count(&self) -> usize {
-        self.aggregator.pending_count().await
-    }
 }
 
 fn now() -> u64 {

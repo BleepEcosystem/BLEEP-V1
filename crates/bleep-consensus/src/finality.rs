@@ -373,16 +373,6 @@ impl FinalityProof {
         }
     }
 
-    pub fn set_merkle_path(&mut self, path: Vec<String>) {
-        self.merkle_path = path;
-    }
-
-    pub fn add_dependent_block(&mut self, height: u64) {
-        if !self.dependent_blocks.contains(&height) {
-            self.dependent_blocks.push(height);
-        }
-    }
-
     pub fn verify(&self, registry: &ValidatorRegistry) -> Result<(), String> {
         self.certificate.verify_signatures(registry)?;
         if !self.certificate.meets_quorum(registry)? {
@@ -398,6 +388,8 @@ impl FinalityProof {
 /// Tracks finalized blocks and their proofs.
 pub struct FinalizityManager {
     finalized_blocks: HashMap<u64, FinalizyCertificate>,
+    // Cleanup PR-4: only readers were removed dead pub fns; field retained for state shape.
+    #[allow(dead_code)]
     finality_proofs: HashMap<u64, FinalityProof>,
     highest_finalized_height: u64,
 }
@@ -438,42 +430,12 @@ impl FinalizityManager {
         Ok(())
     }
 
-    pub fn record_proof(
-        &mut self,
-        proof: FinalityProof,
-        registry: &ValidatorRegistry,
-    ) -> Result<(), String> {
-        let height = proof.certificate.header.height;
-        let finalized = self
-            .finalized_blocks
-            .get(&height)
-            .ok_or_else(|| format!("Block {} is not finalized", height))?;
-        if finalized.signature_message() != proof.certificate.signature_message() {
-            return Err("Finality proof does not match the finalized block certificate".into());
-        }
-        proof.verify(registry)?;
-        self.finality_proofs.insert(height, proof);
-        Ok(())
-    }
-
     pub fn is_finalized(&self, height: u64) -> bool {
         self.finalized_blocks.contains_key(&height)
     }
 
-    pub fn get_certificate(&self, height: u64) -> Option<&FinalizyCertificate> {
-        self.finalized_blocks.get(&height)
-    }
-
-    pub fn get_proof(&self, height: u64) -> Option<&FinalityProof> {
-        self.finality_proofs.get(&height)
-    }
-
     pub fn highest_finalized(&self) -> u64 {
         self.highest_finalized_height
-    }
-
-    pub fn is_proven_finalized(&self, height: u64) -> bool {
-        self.finalized_blocks.contains_key(&height) && self.finality_proofs.contains_key(&height)
     }
 
     pub fn finalized_count(&self) -> usize {

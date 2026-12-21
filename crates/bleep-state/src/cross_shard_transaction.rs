@@ -83,16 +83,6 @@ impl ShardExecutionPlan {
         }
     }
 
-    /// Add write operation for a shard
-    pub fn add_write(&mut self, shard: ShardId, key: Vec<u8>) {
-        self.shard_writes.entry(shard).or_default().push(key);
-    }
-
-    /// Add read operation for a shard
-    pub fn add_read(&mut self, shard: ShardId, key: Vec<u8>) {
-        self.shard_reads.entry(shard).or_default().push(key);
-    }
-
     /// Verify execution plan is valid
     ///
     /// SAFETY: All involved shards must be in execution plan
@@ -225,11 +215,6 @@ impl CrossShardTransaction {
         self.execution_plan.ordered_shards[0]
     }
 
-    /// Check if transaction should be aborted due to epoch boundary
-    pub fn should_abort_epoch_boundary(&self, current_epoch: EpochId) -> bool {
-        current_epoch > self.timeout_epoch
-    }
-
     /// Verify transaction signature
     ///
     /// SAFETY: Signature verification is deterministic and must match on all nodes
@@ -280,11 +265,6 @@ impl CrossShardTransaction {
             self.nonce,
         ))
         .map_err(|e| format!("failed to serialize cross-shard transaction: {e}"))
-    }
-
-    /// Check if transaction is single-shard (optimization path)
-    pub fn is_single_shard(&self) -> bool {
-        self.involved_shards.len() == 1
     }
 }
 
@@ -367,16 +347,6 @@ impl CrossShardTransactionLifecycle {
     /// Record a prepare vote from a shard
     pub fn record_prepare_vote(&mut self, shard: ShardId, vote: PrepareVote) {
         self.prepare_votes.insert(shard, vote);
-    }
-
-    /// Check if all shards have voted prepare
-    pub fn all_shards_prepared(&self, expected_shards: &BTreeSet<ShardId>) -> bool {
-        expected_shards.iter().all(|shard| {
-            self.prepare_votes
-                .get(shard)
-                .map(|vote| vote.can_commit)
-                .unwrap_or(false)
-        })
     }
 
     /// Check if any shard rejected prepare

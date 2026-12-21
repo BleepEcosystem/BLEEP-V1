@@ -11,7 +11,7 @@
 // 7. All nodes independently derive identical snapshots
 
 use crate::shard_registry::{EpochId, ShardId, ShardStateRoot};
-use log::{info, warn};
+use log::info;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, VecDeque};
@@ -81,11 +81,6 @@ impl SnapshotConfig {
     /// Determine if snapshot should be created at this epoch
     pub fn should_create_snapshot(&self, epoch: u64) -> bool {
         epoch > 0 && epoch.is_multiple_of(self.epochs_per_snapshot)
-    }
-
-    /// Compute snapshot ID for an epoch
-    pub fn snapshot_id_for_epoch(&self, epoch: u64) -> SnapshotId {
-        SnapshotId(self.genesis_snapshot_id + (epoch / self.epochs_per_snapshot))
     }
 }
 
@@ -231,14 +226,6 @@ impl StateSnapshot {
         Ok(())
     }
 
-    /// Verify snapshot has quorum support
-    pub fn verify_quorum(&self, total_stake: u128, min_quorum: f64) -> bool {
-        let signed_stake: u128 = self.validator_signatures.iter().map(|s| s.stake).sum();
-        let quorum_stake = (total_stake as f64 * min_quorum) as u128;
-
-        signed_stake >= quorum_stake
-    }
-
     /// Finalize this snapshot (mark as on-chain)
     pub fn finalize(&mut self, inclusion_proof: Vec<u8>) -> Result<(), String> {
         if self.status == SnapshotStatus::Finalized {
@@ -253,23 +240,6 @@ impl StateSnapshot {
             self.id.as_u64(),
             self.shard_id.as_u64(),
             self.epoch_id.as_u64()
-        );
-
-        Ok(())
-    }
-
-    /// Invalidate this snapshot (chain rolled back past it)
-    pub fn invalidate(&mut self) -> Result<(), String> {
-        if self.status == SnapshotStatus::Invalidated {
-            return Err("Snapshot already invalidated".to_string());
-        }
-
-        self.status = SnapshotStatus::Invalidated;
-
-        warn!(
-            "Snapshot {} for shard {} invalidated",
-            self.id.as_u64(),
-            self.shard_id.as_u64()
         );
 
         Ok(())
@@ -398,6 +368,8 @@ pub struct SnapshotEngine {
     next_snapshot_id: SnapshotId,
 
     /// Total stake of validators (for quorum calculation)
+    // Cleanup PR-4: only readers were removed dead pub fns; field retained for state shape.
+    #[allow(dead_code)]
     total_validator_stake: u128,
 }
 
@@ -414,11 +386,6 @@ impl SnapshotEngine {
             next_snapshot_id: SnapshotId(genesis_snapshot_id.as_u64() + 1),
             total_validator_stake: 0,
         }
-    }
-
-    /// Register validator stake (for quorum calculation)
-    pub fn register_validator_stake(&mut self, stake: u128) {
-        self.total_validator_stake = self.total_validator_stake.saturating_add(stake);
     }
 
     /// Create a new snapshot
@@ -513,27 +480,6 @@ impl SnapshotEngine {
                 None
             }
         })
-    }
-
-    /// Get all snapshots for a shard
-    pub fn get_snapshots_for_shard(&self, shard_id: ShardId) -> Vec<&StateSnapshot> {
-        let snapshot_ids = match self.snapshots_per_shard.get(&shard_id) {
-            Some(ids) => ids,
-            None => return Vec::new(),
-        };
-
-        snapshot_ids
-            .iter()
-            .filter_map(|&id| self.snapshots.get(&id))
-            .collect()
-    }
-
-    /// Verify snapshot lineage
-    pub fn verify_lineage(&self) -> Result<(), String> {
-        if !self.lineage.verify() {
-            return Err("Snapshot lineage verification failed".to_string());
-        }
-        Ok(())
     }
 
     /// Check if snapshot can be used for rollback

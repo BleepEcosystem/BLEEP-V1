@@ -196,15 +196,6 @@ impl CredentialStore {
         Ok(raw_hex)
     }
 
-    /// Revoke all credentials for an identity.
-    pub fn revoke_all(&mut self, identity_id: &str) {
-        if let Some(bucket) = self.inner.get_mut(identity_id) {
-            for c in bucket.iter_mut() {
-                c.active = false;
-            }
-        }
-    }
-
     // -----------------------------------------------------------------------
     // Read / Verify
     // -----------------------------------------------------------------------
@@ -235,10 +226,6 @@ impl CredentialStore {
             }
         }
         Err(AuthError::InvalidCredentials)
-    }
-
-    pub fn credential_count(&self) -> usize {
-        self.inner.values().map(|v| v.len()).sum()
     }
 }
 

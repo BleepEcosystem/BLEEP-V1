@@ -282,43 +282,6 @@ impl DeterministicExecutor {
         Ok(())
     }
 
-    /// Verify deterministic execution across validators
-    /// All validators should have identical execution hashes at same epoch
-    pub fn verify_execution_determinism(
-        &self,
-        proposal_id: &str,
-        expected_hash: &[u8],
-    ) -> Result<bool, ExecutionError> {
-        let record = self
-            .executed
-            .get(proposal_id)
-            .ok_or(ExecutionError::ProposalNotFound(proposal_id.to_string()))?;
-
-        if record.execution_hash == expected_hash {
-            Ok(true)
-        } else {
-            Err(ExecutionError::DeterminismViolation(format!(
-                "Execution hash mismatch for proposal {}",
-                proposal_id
-            )))
-        }
-    }
-
-    /// Get execution record for proposal
-    pub fn get_execution_record(
-        &self,
-        proposal_id: &str,
-    ) -> Result<&ExecutionRecord, ExecutionError> {
-        self.executed
-            .get(proposal_id)
-            .ok_or(ExecutionError::ProposalNotFound(proposal_id.to_string()))
-    }
-
-    /// Get full execution log (audit trail)
-    pub fn get_execution_log(&self) -> &[ExecutionLogEntry] {
-        &self.execution_log
-    }
-
     /// Compute log hash for cryptographic commitment
     pub fn compute_log_hash(&self) -> Vec<u8> {
         let mut hasher = Sha256::new();

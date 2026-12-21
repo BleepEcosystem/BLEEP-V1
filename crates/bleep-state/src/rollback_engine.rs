@@ -293,6 +293,8 @@ pub struct RollbackEngine {
     current_height: u64,
 
     /// Total validator stake (for quorum)
+    // Cleanup PR-4: only readers were removed dead pub fns; field retained for state shape.
+    #[allow(dead_code)]
     total_validator_stake: u128,
 
     /// Supply of assets (for supply invariant checking)
@@ -315,11 +317,6 @@ impl RollbackEngine {
     /// Update current height
     pub fn update_height(&mut self, height: u64) {
         self.current_height = height;
-    }
-
-    /// Register validator stake
-    pub fn register_validator_stake(&mut self, stake: u128) {
-        self.total_validator_stake = self.total_validator_stake.saturating_add(stake);
     }
 
     /// Register total supply
@@ -523,49 +520,6 @@ impl RollbackEngine {
         );
 
         Ok(target)
-    }
-
-    /// SAFETY: Verify restored state matches snapshot
-    pub fn verify_restored_state(
-        &mut self,
-        shard_id: ShardId,
-        restored_root: String,
-    ) -> Result<bool, String> {
-        let record = self
-            .active_rollbacks
-            .get_mut(&shard_id)
-            .ok_or_else(|| format!("No active rollback for shard {}", shard_id.as_u64()))?;
-
-        if record.phase != RollbackPhase::RestoringState {
-            return Err(format!(
-                "Cannot verify restored state in phase {:?}",
-                record.phase
-            ));
-        }
-
-        let target = self
-            .snapshot_engine
-            .get_snapshot(record.target_snapshot_id)
-            .ok_or_else(|| "Target snapshot disappeared".to_string())?;
-
-        // INVARIANT: Restored state must match snapshot exactly
-        let matches = restored_root == target.state_root.root_hash;
-
-        record.advance_phase(RollbackPhase::VerifyingRestored);
-
-        if !matches {
-            record.mark_failed();
-            return Err(
-                "INVARIANT VIOLATION: Restored state does not match snapshot root".to_string(),
-            );
-        }
-
-        info!(
-            "Verified restored state for shard {} matches snapshot",
-            shard_id.as_u64()
-        );
-
-        Ok(true)
     }
 
     /// SAFETY: Complete rollback with evidence

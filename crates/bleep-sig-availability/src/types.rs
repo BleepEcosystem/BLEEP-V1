@@ -86,16 +86,6 @@ impl TxBitmap {
         self.bits[byte] |= 1 << bit;
     }
 
-    /// Returns `true` if transaction `tx_index` is marked verified.
-    pub fn is_set(&self, tx_index: u32) -> bool {
-        if tx_index >= self.capacity {
-            return false;
-        }
-        let byte = tx_index as usize / 8;
-        let bit = tx_index as usize % 8;
-        (self.bits[byte] >> bit) & 1 == 1
-    }
-
     /// Number of transactions marked verified in this bitmap.
     #[inline]
     pub fn count_set(&self) -> u32 {
@@ -319,9 +309,4 @@ pub struct BlockSigAvailabilityStatus {
     pub threshold_met: bool,
 }
 
-impl BlockSigAvailabilityStatus {
-    #[inline]
-    pub fn is_available(&self) -> bool {
-        self.threshold_met
-    }
-}
+impl BlockSigAvailabilityStatus {}

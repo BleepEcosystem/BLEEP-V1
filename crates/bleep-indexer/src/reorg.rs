@@ -94,9 +94,6 @@ impl ReorgHandler {
     pub fn canonical_height(&self) -> u64 {
         self.canonical.keys().last().copied().unwrap_or(0)
     }
-    pub fn reorg_count(&self) -> usize {
-        self.reorg_log.len()
-    }
 }
 
 impl Default for ReorgHandler {
@@ -168,16 +165,6 @@ impl CheckpointEngine {
     }
     pub fn count(&self) -> usize {
         self.checkpoints.len()
-    }
-    pub fn verify_all(&self) -> bool {
-        self.checkpoints.iter().all(|c| c.verify())
-    }
-
-    pub fn nearest_before(&self, height: u64) -> Option<&IndexCheckpoint> {
-        self.checkpoints
-            .iter()
-            .rev()
-            .find(|c| c.block_height <= height)
     }
 }
 

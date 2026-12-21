@@ -183,15 +183,6 @@ impl AuditLog {
         &self.entries
     }
 
-    /// All entries for a specific actor, most recent first.
-    pub fn entries_for(&self, actor_id: &str) -> Vec<&AuditEntry> {
-        self.entries
-            .iter()
-            .rev()
-            .filter(|e| e.event.actor_id == actor_id)
-            .collect()
-    }
-
     /// Latest N entries across all actors.
     pub fn recent(&self, n: usize) -> Vec<&AuditEntry> {
         self.entries.iter().rev().take(n).collect()
@@ -233,28 +224,6 @@ impl AuditLog {
         });
         out.push_str(&meta.to_string());
         out.push('\n');
-        out
-    }
-
-    /// Export a filtered window: entries from `from_seq` to `to_seq` (inclusive).
-    pub fn export_range_ndjson(&self, from_seq: usize, to_seq: usize) -> String {
-        let mut out = String::new();
-        for (seq, entry) in self.entries.iter().enumerate() {
-            if seq < from_seq || seq > to_seq {
-                continue;
-            }
-            let line = serde_json::json!({
-                "seq":        seq,
-                "entry_hash": entry.entry_hash,
-                "event": {
-                    "kind":      format!("{:?}", entry.event.kind),
-                    "actor_id":  entry.event.actor_id,
-                    "timestamp": entry.event.timestamp.to_rfc3339(),
-                },
-            });
-            out.push_str(&line.to_string());
-            out.push('\n');
-        }
         out
     }
 }

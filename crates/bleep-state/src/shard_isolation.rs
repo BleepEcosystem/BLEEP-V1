@@ -162,24 +162,6 @@ impl ShardIsolationManager {
         Ok(())
     }
 
-    /// Finalize isolation (commit to consensus)
-    ///
-    /// SAFETY: Called only after consensus has verified isolation decision.
-    pub fn finalize_isolation(&mut self, shard_id: ShardId) -> Result<(), String> {
-        let records = self
-            .isolation_records
-            .get_mut(&shard_id)
-            .ok_or("No isolation record for shard")?;
-
-        if let Some(record) = records.last_mut() {
-            record.is_finalized = true;
-            info!("Finalized isolation for shard {:?}", shard_id);
-            Ok(())
-        } else {
-            Err("No active isolation record".to_string())
-        }
-    }
-
     /// Check if shard is currently isolated
     pub fn is_isolated(&self, shard_id: ShardId) -> bool {
         self.isolated_shards.contains(&shard_id)
@@ -198,42 +180,6 @@ impl ShardIsolationManager {
     /// Check if shard can participate in cross-shard transactions
     pub fn can_participate_in_crossshard(&self, shard_id: ShardId) -> bool {
         !self.is_isolated(shard_id)
-    }
-
-    /// Begin recovery process for a shard
-    ///
-    /// SAFETY: Transition to Recovering status.
-    pub fn begin_recovery(&mut self, shard_id: ShardId) -> Result<(), String> {
-        let records = self
-            .isolation_records
-            .get_mut(&shard_id)
-            .ok_or("No isolation record for shard")?;
-
-        if let Some(record) = records.last_mut() {
-            record.status = IsolationStatus::Recovering;
-            info!("Beginning recovery for shard {:?}", shard_id);
-            Ok(())
-        } else {
-            Err("No active isolation record".to_string())
-        }
-    }
-
-    /// Begin healing process for a shard
-    ///
-    /// SAFETY: Transition to Healing status.
-    pub fn begin_healing(&mut self, shard_id: ShardId) -> Result<(), String> {
-        let records = self
-            .isolation_records
-            .get_mut(&shard_id)
-            .ok_or("No isolation record for shard")?;
-
-        if let Some(record) = records.last_mut() {
-            record.status = IsolationStatus::Healing;
-            info!("Beginning healing for shard {:?}", shard_id);
-            Ok(())
-        } else {
-            Err("No active isolation record".to_string())
-        }
     }
 
     /// Complete recovery and return shard to normal operation
@@ -265,23 +211,6 @@ impl ShardIsolationManager {
             .map(|records| records.iter().collect())
             .unwrap_or_default()
     }
-
-    /// Get currently isolated shards
-    pub fn get_isolated_shards(&self) -> Vec<ShardId> {
-        self.isolated_shards.iter().copied().collect()
-    }
-
-    /// Get currently frozen shards
-    pub fn get_frozen_shards(&self) -> Vec<ShardId> {
-        self.frozen_shards.iter().copied().collect()
-    }
-
-    /// Check if any critical shards are isolated
-    ///
-    /// SAFETY: May trigger network-level responses if too many shards isolated.
-    pub fn has_critical_isolation(&self) -> bool {
-        !self.isolated_shards.is_empty()
-    }
 }
 
 /// Cross-shard transaction validator
@@ -308,20 +237,6 @@ impl CrossShardValidator {
                     shard_id
                 ));
             }
-        }
-
-        Ok(())
-    }
-
-    /// Validate transaction acceptance for a shard
-    ///
-    /// SAFETY: Rejects if shard is frozen or isolated.
-    pub fn validate_shard_tx_acceptance(&self, shard_id: ShardId) -> Result<(), String> {
-        if !self.isolation_manager.can_accept_transactions(shard_id) {
-            return Err(format!(
-                "Shard {:?} is not accepting transactions (frozen or isolated)",
-                shard_id
-            ));
         }
 
         Ok(())

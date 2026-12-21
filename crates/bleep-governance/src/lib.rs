@@ -101,16 +101,6 @@ pub use deterministic_activation::{
     ActivationError, ActivationPlan, ActivationState, DeterministicActivationManager,
 };
 
-/// Initialize BLEEP governance with Phase 5 protocol evolution layer
-///
-/// SAFETY: Creates deterministic protocol state with genesis rules,
-/// configures AI-driven evolution system, and initializes AI reputation tracking.
-pub fn init_governance() -> Result<ProtocolEvolutionOrchestrator, Box<dyn std::error::Error>> {
-    let genesis_ruleset = ProtocolRuleSetFactory::create_genesis()?;
-    let orchestrator = ProtocolEvolutionOrchestrator::new(genesis_ruleset);
-    Ok(orchestrator)
-}
-
 // ── Sprint 9 modules ──────────────────────────────────────────────────────────
 pub mod live_governance;
 

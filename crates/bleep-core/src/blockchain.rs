@@ -215,35 +215,6 @@ impl Blockchain {
         )
     }
 
-    /// Validate, apply, drain pool, and append a block whose proposer key must
-    /// belong to the validator set for the block's epoch.
-    pub fn add_block_with_validator_set(
-        &mut self,
-        block: Block,
-        validator_keys: &[Vec<u8>],
-    ) -> bool {
-        let blocks_per_epoch = self.blocks_per_epoch;
-        self.add_block_inner(
-            block,
-            |previous, block| match blocks_per_epoch {
-                Some(blocks_per_epoch) => {
-                    BlockValidator::validate_full_block_with_validator_set_for_network(
-                        previous,
-                        block,
-                        validator_keys,
-                        blocks_per_epoch,
-                    )
-                }
-                None => BlockValidator::validate_full_block_with_validator_set(
-                    previous,
-                    block,
-                    validator_keys,
-                ),
-            },
-            true,
-        )
-    }
-
     /// Append a block whose execution has already been committed to the authoritative state.
     pub fn add_committed_block_with_validator_set(
         &mut self,
@@ -481,14 +452,6 @@ impl Blockchain {
 ///
 /// Populated by `main.rs` during startup; read by RPC handlers.
 use std::sync::OnceLock;
+// Cleanup PR-4: only readers were removed dead pub fns; static retained for future wiring.
+#[allow(dead_code)]
 static CHAIN: OnceLock<Arc<RwLock<Blockchain>>> = OnceLock::new();
-
-/// Register the canonical blockchain instance (call once at startup).
-pub fn register_chain(chain: Arc<RwLock<Blockchain>>) {
-    CHAIN.set(chain).ok();
-}
-
-/// Return the registered chain, or `None` if startup hasn't finished.
-pub fn global_chain() -> Option<Arc<RwLock<Blockchain>>> {
-    CHAIN.get().cloned()
-}

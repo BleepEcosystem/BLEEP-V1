@@ -468,11 +468,6 @@ impl ScenarioExecutor {
         Ok(proposal)
     }
 
-    /// Get execution trace (proves deterministic reproducibility)
-    pub fn get_trace(&self) -> Vec<String> {
-        self.execution_trace.clone()
-    }
-
     /// Verify all scenarios are deterministic (same execution for same seed)
     pub fn verify_determinism(&self, other: &ScenarioExecutor) -> bool {
         // Same seed should produce same trace

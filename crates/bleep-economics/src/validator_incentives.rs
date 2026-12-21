@@ -123,18 +123,7 @@ pub enum SlashingViolationType {
     MaliciousRollback,
 }
 
-impl SlashingViolationType {
-    /// Base slash percentage (of stake)
-    pub fn base_slash_percentage(&self) -> u16 {
-        match self {
-            SlashingViolationType::DoubleSigning => 3200,     // 32%
-            SlashingViolationType::InvalidTransition => 1600, // 16%
-            SlashingViolationType::RecoveryWithholding => 800, // 8%
-            SlashingViolationType::FalseGovernance => 1000,   // 10%
-            SlashingViolationType::MaliciousRollback => 3200, // 32%
-        }
-    }
-}
+impl SlashingViolationType {}
 
 /// Validator account with staked balance
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -363,30 +352,6 @@ impl ValidatorIncentivesEngine {
         }
     }
 
-    /// Unjail a validator after jail period expires
-    pub fn unjail_validator(
-        &mut self,
-        validator_id: Vec<u8>,
-        current_epoch: u64,
-    ) -> Result<(), ValidatorError> {
-        if let Some(validator) = self.validators.get_mut(&validator_id) {
-            if validator.status != ValidatorStatus::Jailed {
-                return Err(ValidatorError::NotJailed);
-            }
-
-            let epochs_jailed = current_epoch.saturating_sub(validator.status_change_epoch);
-            if epochs_jailed < validator.jail_duration_epochs as u64 {
-                return Err(ValidatorError::JailPeriodNotExpired);
-            }
-
-            validator.status = ValidatorStatus::Active;
-            validator.status_change_epoch = current_epoch;
-            Ok(())
-        } else {
-            Err(ValidatorError::ValidatorNotFound)
-        }
-    }
-
     /// Get total staked amount across all active validators
     pub fn total_active_stake(&self) -> u128 {
         self.validators
@@ -394,22 +359,6 @@ impl ValidatorIncentivesEngine {
             .filter(|v| v.is_active())
             .map(|v| v.effective_stake())
             .sum()
-    }
-
-    /// Get reward history for a validator
-    pub fn get_validator_rewards(
-        &self,
-        validator_id: &[u8],
-        start_epoch: u64,
-        end_epoch: u64,
-    ) -> Vec<RewardRecord> {
-        (start_epoch..=end_epoch)
-            .filter_map(|epoch| {
-                self.reward_history
-                    .get(&(epoch, validator_id.to_vec()))
-                    .cloned()
-            })
-            .collect()
     }
 }
 

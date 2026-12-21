@@ -316,11 +316,6 @@ impl BatchProver {
 
         Ok(proof_bytes)
     }
-
-    /// Maximum number of transactions in a batch
-    pub fn max_batch_size(&self) -> usize {
-        self.max_transactions
-    }
 }
 
 /// Transaction metadata for legacy batch payloads.

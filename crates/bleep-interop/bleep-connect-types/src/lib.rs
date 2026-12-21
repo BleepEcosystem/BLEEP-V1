@@ -197,15 +197,6 @@ impl AssetId {
             asset_type: AssetType::Native,
         }
     }
-
-    pub fn erc20(chain: ChainId, contract: String) -> Self {
-        Self {
-            chain,
-            contract_address: Some(contract),
-            token_id: None,
-            asset_type: AssetType::ERC20,
-        }
-    }
 }
 
 impl fmt::Display for AssetId {
@@ -379,44 +370,6 @@ impl ExecutorProfile {
         }
         ((self.failed_executions as f64 / self.total_executions as f64) * 10_000.0) as u16
     }
-
-    pub fn can_upgrade_tier(&self) -> Option<ExecutorTier> {
-        let failure_rate = self.failure_rate_bps();
-
-        match self.tier {
-            ExecutorTier::Bootstrap => {
-                if self.successful_executions
-                    >= ExecutorTier::Standard.required_successful_transfers()
-                    && failure_rate <= ExecutorTier::Standard.max_failure_rate_bps()
-                {
-                    Some(ExecutorTier::Standard)
-                } else {
-                    None
-                }
-            }
-            ExecutorTier::Standard => {
-                if self.successful_executions
-                    >= ExecutorTier::Premium.required_successful_transfers()
-                    && failure_rate <= ExecutorTier::Premium.max_failure_rate_bps()
-                {
-                    Some(ExecutorTier::Premium)
-                } else {
-                    None
-                }
-            }
-            ExecutorTier::Premium => {
-                if self.successful_executions
-                    >= ExecutorTier::Institutional.required_successful_transfers()
-                    && failure_rate <= ExecutorTier::Institutional.max_failure_rate_bps()
-                {
-                    Some(ExecutorTier::Institutional)
-                } else {
-                    None
-                }
-            }
-            ExecutorTier::Institutional => None, // Already at max
-        }
-    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -521,21 +474,7 @@ pub struct ProofBatch {
     pub created_at: u64,
 }
 
-impl ProofBatch {
-    pub fn calculate_batch_id(&self) -> [u8; 32] {
-        let mut hasher = Sha256::new();
-        hasher.update(b"BLEEP-CONNECT-BATCH-V1:");
-        for proof in &self.proofs {
-            hasher.update(proof.proof_id);
-        }
-        hasher.update(self.created_at.to_be_bytes());
-
-        let result = hasher.finalize();
-        let mut id = [0u8; 32];
-        id.copy_from_slice(&result);
-        id
-    }
-}
+impl ProofBatch {}
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  LAYER 2: FULL NODE VERIFICATION TYPES

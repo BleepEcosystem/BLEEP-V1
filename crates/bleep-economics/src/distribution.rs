@@ -364,13 +364,6 @@ impl LinearVestingSchedule {
         unlocked.min(self.total)
     }
 
-    /// Newly unlocked tokens between `from_epoch` (exclusive) and `to_epoch` (inclusive).
-    pub fn newly_unlocked(&self, from_epoch: u64, to_epoch: u64) -> u128 {
-        let at_to = self.unlocked_at_epoch(to_epoch);
-        let at_from = self.unlocked_at_epoch(from_epoch);
-        at_to.saturating_sub(at_from)
-    }
-
     /// Whether vesting is complete.
     pub fn is_complete(&self, epoch: u64) -> bool {
         self.unlocked_at_epoch(epoch) >= self.total

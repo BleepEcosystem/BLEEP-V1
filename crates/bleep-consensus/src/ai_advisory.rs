@@ -155,12 +155,6 @@ impl AiAdvisoryReport {
             .unwrap_or_default()
             .as_secs()
     }
-
-    /// Add reasoning to the report.
-    pub fn with_reasoning(mut self, reasoning: String) -> Self {
-        self.reasoning = reasoning;
-        self
-    }
 }
 
 /// Aggregator for multiple AI advisory reports.

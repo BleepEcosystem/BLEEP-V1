@@ -179,15 +179,6 @@ impl L3BatchProver {
     pub fn proofs_generated(&self) -> u64 {
         self.proofs_generated
     }
-    pub fn avg_prove_ms(&self) -> u64 {
-        if self.proofs_generated == 0 {
-            0
-        } else {
-            self.total_prove_ms
-                .checked_div(self.proofs_generated)
-                .unwrap_or(0)
-        }
-    }
     pub fn verifier(&self) -> &ProofVerifier {
         &self.verifier
     }

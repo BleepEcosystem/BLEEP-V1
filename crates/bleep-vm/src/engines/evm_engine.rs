@@ -57,11 +57,6 @@ impl EvmEngine {
         }
     }
 
-    pub fn with_spec(mut self, spec: SpecId) -> Self {
-        self.spec_id = spec;
-        self
-    }
-
     fn to_evm_address(addr: &[u8; 32]) -> Address {
         let mut evm = [0u8; 20];
         evm.copy_from_slice(&addr[12..32]);

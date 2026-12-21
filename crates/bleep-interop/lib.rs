@@ -183,20 +183,6 @@ pub mod interoperability {
                 .and_then(|a| a.encode_transfer(intent))
         }
 
-        /// Convenience: deploy-style stub (used by legacy callers in bleep-ai).
-        pub fn deploy_to_ethereum(&self, _code: &str) -> Result<String, String> {
-            Ok("0xETHADDRESS".to_string())
-        }
-        pub fn deploy_to_polkadot(&self, _code: &str) -> Result<String, String> {
-            Ok("0xDOTADDRESS".to_string())
-        }
-        pub fn deploy_to_cosmos(&self, _code: &str) -> Result<String, String> {
-            Ok("0xCOSMOSADDRESS".to_string())
-        }
-        pub fn deploy_to_solana(&self, _code: &str) -> Result<String, String> {
-            Ok("0xSOLANAADDRESS".to_string())
-        }
-
         /// Adapt logging data for a specific blockchain (stub for governance logging)
         pub async fn adapt(&self, _chain: &str, data: &[u8]) -> Result<Vec<u8>, String> {
             // Stub: returns the hashed data for logging purposes
@@ -232,11 +218,6 @@ pub mod interoperability {
             "Registered {} chain adapters.",
             module.registered_chains().len()
         );
-        Ok(())
-    }
-
-    pub fn start_bleep_connect() -> Result<(), Box<dyn std::error::Error>> {
-        log::info!("BLEEP Connect commitment chain layer initialising…");
         Ok(())
     }
 }

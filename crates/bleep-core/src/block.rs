@@ -490,18 +490,6 @@ impl Block {
         }
     }
 
-    /// Build a gossip payload: serialize as a full Block but with tx signatures zeroed.
-    ///
-    /// This is the bandwidth-efficient gossip path. The sig_commitment_root in the
-    /// block header proves that the proposer computed the correct SAL commitment.
-    pub fn to_gossip(&self) -> Block {
-        let mut gossip = self.clone();
-        for tx in &mut gossip.transactions {
-            tx.signature = vec![];
-        }
-        gossip
-    }
-
     // ── Hashing ───────────────────────────────────────────────────────────────
 
     /// Compute a 32-byte block hash (SHA3-256 of the canonical fixed-width header).

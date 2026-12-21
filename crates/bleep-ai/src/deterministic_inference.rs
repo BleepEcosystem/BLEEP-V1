@@ -421,23 +421,6 @@ impl DeterministicInferenceEngine {
         Ok(())
     }
 
-    /// Set normalization config for a model
-    pub fn set_normalization(
-        &mut self,
-        model_id: &str,
-        version: &str,
-        config: NormalizationConfig,
-    ) {
-        let key = format!("{}:{}", model_id, version);
-        self.normalizations.insert(key, config);
-    }
-
-    /// Set rounding config for a model
-    pub fn set_rounding(&mut self, model_id: &str, version: &str, config: OutputRoundingConfig) {
-        let key = format!("{}:{}", model_id, version);
-        self.rounding_configs.insert(key, config);
-    }
-
     /// Compute SHA3-256 hash of model binary
     fn compute_model_hash(&self, binary: &[u8]) -> String {
         let mut hasher = Sha3_256::new();
@@ -578,32 +561,9 @@ impl DeterministicInferenceEngine {
         self.inference_history.clone()
     }
 
-    /// Get a specific inference record
-    pub fn get_inference(&self, inference_id: &str) -> Option<Arc<InferenceRecord>> {
-        self.inference_history
-            .iter()
-            .find(|r| r.inference_id == inference_id)
-            .cloned()
-    }
-
     /// Update current epoch
     pub fn update_epoch(&mut self, new_epoch: u64) {
         self.current_epoch = new_epoch;
-    }
-
-    /// Deprecate a model (governance action)
-    pub fn deprecate_model(
-        &mut self,
-        model_id: &str,
-        version: &str,
-    ) -> DeterministicInferenceResult<()> {
-        let model_key = format!("{}:{}", model_id, version);
-        if let Some(metadata) = self.approved_models.get_mut(&model_key) {
-            metadata.deprecate();
-            Ok(())
-        } else {
-            Err(DeterministicInferenceError::ModelNotFound(model_key))
-        }
     }
 }
 

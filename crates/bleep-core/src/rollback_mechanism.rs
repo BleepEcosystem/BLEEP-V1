@@ -317,19 +317,9 @@ impl RollbackMechanism {
         Ok(previous_version)
     }
 
-    /// Resume normal operation
-    pub fn resume_normal_operation(&mut self) {
-        self.state = RollbackState::Idle;
-    }
-
     /// Get current state
     pub fn get_state(&self) -> RollbackState {
         self.state
-    }
-
-    /// Get last snapshot
-    pub fn get_last_snapshot(&self) -> Option<&VersionSnapshot> {
-        self.snapshots.back()
     }
 
     /// Get rollback history

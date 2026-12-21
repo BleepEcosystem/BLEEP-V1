@@ -24,7 +24,7 @@ use tracing::{debug, error, info, warn};
 use crate::ai_security::PeerScoring;
 use crate::error::{P2PError, P2PResult};
 use crate::message_protocol::MessageProtocol;
-use crate::onion_routing::{OnionLayer, OnionRouter};
+use crate::onion_routing::OnionRouter;
 use crate::peer_manager::PeerManager;
 use crate::types::{MessageType, NodeId, SecureMessage};
 
@@ -142,39 +142,6 @@ impl DarkRouting {
     }
 
     // ── Receive ───────────────────────────────────────────────────────────────
-
-    /// Peel one onion layer from an incoming dark-routed message.
-    ///
-    /// Called by the inbound message handler when a `MessageType::OnionRelay`
-    /// frame arrives.
-    ///
-    /// Returns `(inner_payload_bytes, next_hop)`.
-    /// When `next_hop` is `None`, this node is the final destination and
-    /// `inner_payload_bytes` is the original plaintext.
-    pub fn handle_incoming_layer(
-        &self,
-        layer_bytes: &[u8],
-        local_id: &NodeId,
-        shared_secret: &[u8],
-    ) -> P2PResult<(Vec<u8>, Option<NodeId>)> {
-        let layer: OnionLayer = bincode::serde::decode_from_slice(
-            layer_bytes,
-            bincode::config::standard().with_limit::<{ 64 * 1024 * 1024 }>(),
-        )
-        .map(|(v, _)| v)
-        .map_err(|e| P2PError::Serialization(e.to_string()))?;
-
-        let (inner, next_hop) = self.router.peel(&layer, local_id, shared_secret)?;
-
-        debug!(
-            local    = %local_id,
-            hop      = layer.hop_index,
-            has_next = next_hop.is_some(),
-            "Peeled onion layer"
-        );
-
-        Ok((inner, next_hop))
-    }
 
     // ── Receive dispatch ─────────────────────────────────────────────────────
 

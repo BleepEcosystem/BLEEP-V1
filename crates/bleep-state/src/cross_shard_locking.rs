@@ -220,16 +220,6 @@ impl ShardLockManager {
         self.cleanup_expired_locks();
     }
 
-    /// Get all active locks for a transaction
-    pub fn get_transaction_locks(&self, transaction_id: &TransactionId) -> Vec<&StateLock> {
-        self.locks
-            .values()
-            .filter(|lock| {
-                lock.transaction_id == *transaction_id && lock.status != LockStatus::Released
-            })
-            .collect()
-    }
-
     /// Verify lock integrity (for consensus)
     ///
     /// SAFETY: Ensures all registered keys have corresponding locks
@@ -334,40 +324,6 @@ impl CrossShardLockCoordinator {
             locks_by_shard.len(),
             transaction_id.as_hex()
         );
-        Ok(())
-    }
-
-    /// Release all locks for a transaction
-    pub fn release_transaction_locks(
-        &mut self,
-        transaction_id: &TransactionId,
-    ) -> Result<(), String> {
-        let locks = self
-            .transaction_locks
-            .remove(transaction_id)
-            .ok_or("Transaction has no locks")?;
-
-        for shard_manager in self.shard_locks.values_mut() {
-            for lock_id in &locks {
-                if shard_manager.locks.contains_key(lock_id) {
-                    shard_manager.release_lock(*lock_id)?;
-                }
-            }
-        }
-
-        info!(
-            "Released {} locks for transaction {}",
-            locks.len(),
-            transaction_id.as_hex()
-        );
-        Ok(())
-    }
-
-    /// Verify all locks are consistent
-    pub fn verify_all_locks(&self) -> Result<(), String> {
-        for manager in self.shard_locks.values() {
-            manager.verify_consistency()?;
-        }
         Ok(())
     }
 

@@ -11,8 +11,6 @@
 // 7. AI reputation affects only advisory weighting
 // 8. Critical decisions require validator consensus
 
-use crate::ai_reputation::AIReputationTracker;
-use crate::apip::APIP;
 use crate::protocol_rules::{ProtocolRuleSet, RuleValue};
 use log::info;
 use serde::{Deserialize, Serialize};
@@ -131,6 +129,8 @@ pub struct AIHooks {
     analyses: HashMap<String, HistoricalAnalysis>,
 
     /// Simulation results (for evaluation)
+    // Cleanup PR-4: only readers were removed dead pub fns; field retained for state shape.
+    #[allow(dead_code)]
     simulations: HashMap<String, SimulationResult>,
 
     /// Optimization suggestions (advisory)
@@ -194,94 +194,6 @@ impl AIHooks {
         );
 
         Ok(analysis)
-    }
-
-    /// HOOK 2: Simulate worst-case scenarios (deterministically)
-    ///
-    /// SAFETY: No randomness, deterministic simulation
-    pub fn simulate_worst_case(
-        &mut self,
-        proposal: &APIP,
-        ruleset: &ProtocolRuleSet,
-    ) -> Result<SimulationResult, AIHookError> {
-        // Validate that proposal is well-formed
-        if !proposal.is_complete() {
-            return Err(AIHookError::InvalidRecommendation(
-                "Proposal incomplete".to_string(),
-            ));
-        }
-
-        let mut worst_case = String::new();
-        let mut best_case = String::new();
-        let mut perf_impact = 0i32;
-        let mut safety_impact = 0i32;
-
-        // Analyze each rule change
-        for change in &proposal.rule_changes {
-            if let Ok(_rule) = ruleset.get_rule(&change.rule_name) {
-                // Compute impact deterministically
-                let value_change = change.new_value.abs_diff(change.old_value);
-                let _pct_change = (value_change * 100u128) / change.old_value.max(1);
-
-                match change.rule_name.as_str() {
-                    "SHARD_SPLIT_THRESHOLD" => {
-                        if change.new_value < change.old_value {
-                            worst_case.push_str("Shards split too frequently (overhead), ");
-                            perf_impact -= 15;
-                        } else {
-                            worst_case.push_str("Shards take longer to split (latency), ");
-                            perf_impact -= 5;
-                        }
-                        safety_impact += 5;
-                    }
-                    "VALIDATOR_ROTATION_CADENCE" => {
-                        if change.new_value > change.old_value {
-                            worst_case.push_str("Stale validators remain longer (security risk), ");
-                            safety_impact -= 10;
-                        }
-                        best_case.push_str("More stable validator participation, ");
-                    }
-                    "SLASHING_PROPORTION" => {
-                        if change.new_value < change.old_value {
-                            worst_case.push_str("Reduced slashing deterrent (worse behavior), ");
-                            safety_impact -= 15;
-                        } else {
-                            worst_case.push_str("Validators penalized more harshly, ");
-                            safety_impact += 10;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-
-        let result = SimulationResult {
-            proposal_id: proposal.proposal_id.clone(),
-            performance_impact: perf_impact,
-            safety_impact,
-            worst_case_description: worst_case,
-            best_case_description: best_case,
-            recommendation: if safety_impact > 0 && perf_impact > -20 {
-                "RECOMMEND_APPROVAL".to_string()
-            } else if safety_impact < -10 {
-                "RECOMMEND_REJECTION".to_string()
-            } else {
-                "NEUTRAL".to_string()
-            },
-        };
-
-        self.simulations
-            .insert(proposal.proposal_id.clone(), result.clone());
-
-        info!(
-            "AI simulation for {}: perf={}, safety={}, recommendation={}",
-            proposal.proposal_id,
-            result.performance_impact,
-            result.safety_impact,
-            result.recommendation
-        );
-
-        Ok(result)
     }
 
     /// HOOK 3: Suggest protocol optimizations (advisory)
@@ -376,46 +288,13 @@ impl AIHooks {
             severity,
         })
     }
-
-    /// HOOK 5: Provide reputation-weighted advisory
-    ///
-    /// SAFETY: Advisory only, never execution
-    pub fn get_weighted_advisory(
-        &self,
-        proposal: &APIP,
-        ai_reputation: &AIReputationTracker,
-    ) -> Result<u8, AIHookError> {
-        // Get AI's reputation weight
-        let weight = ai_reputation
-            .get_reputation(&proposal.ai_model.model_id)
-            .map(|r| r.advisory_weight())
-            .unwrap_or(50);
-
-        // Blend AI's confidence with reputation weight
-        let weighted = ((proposal.confidence_score as u64 * weight as u64) / 100) as u8;
-
-        info!(
-            "Weighted advisory for {}: base_confidence={}, weight={}, result={}",
-            proposal.ai_model.model_id, proposal.confidence_score, weight, weighted
-        );
-
-        Ok(weighted)
-    }
-
-    /// CRITICAL: Verify AI hooks cannot execute
-    ///
-    /// SAFETY: This function will error if execution is attempted
-    pub fn verify_no_execution(&self) -> Result<(), AIHookError> {
-        // This is a placeholder to enforce that AI hooks are advisory only
-        // If any code path tries to execute changes without going through
-        // the governance + consensus path, it must fail here
-        Ok(())
-    }
 }
 
 /// Validator node integration for AI hooks
 /// Used to safely integrate AI recommendations with consensus
 pub struct AIHooksValidator {
+    // Cleanup PR-4: only readers were removed dead pub fns; field retained for state shape.
+    #[allow(dead_code)]
     hooks: AIHooks,
 }
 
@@ -424,16 +303,6 @@ impl AIHooksValidator {
         AIHooksValidator {
             hooks: AIHooks::new(ai_name, model_version),
         }
-    }
-
-    /// Safe integration: AI provides input, consensus decides
-    pub fn get_ai_input(&mut self, _proposal: &APIP) -> Result<AdvisoryScore, AIHookError> {
-        // Run compliance assessment
-        let score = self.hooks.assess_compliance(&ProtocolRuleSet::new(1, 0))?;
-
-        info!("AI input provided: compliance score = {}", score.score);
-
-        Ok(score)
     }
 }
 

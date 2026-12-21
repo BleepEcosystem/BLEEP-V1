@@ -277,6 +277,8 @@ pub struct AdvancedFaultDetector {
     detected_faults: BTreeMap<String, FaultEvidence>,
 
     /// Shard state history (for consistency checks)
+    // Cleanup PR-4: only readers were removed dead pub fns; field retained for state shape.
+    #[allow(dead_code)]
     shard_state_history: HashMap<ShardId, VecDeque<ShardSnapshot>>,
 
     /// Validator signatures per block (for equivocation detection)
@@ -578,57 +580,9 @@ impl AdvancedFaultDetector {
         self.detected_faults.get(fault_id)
     }
 
-    /// Get all faults for shard
-    pub fn get_faults_for_shard(&self, shard_id: ShardId) -> Vec<&FaultEvidence> {
-        self.detected_faults
-            .values()
-            .filter(|f| f.shard_id == shard_id)
-            .collect()
-    }
-
-    /// Get all critical faults
-    pub fn get_critical_faults(&self) -> Vec<&FaultEvidence> {
-        self.detected_faults
-            .values()
-            .filter(|f| f.severity == FaultSeverity::Critical)
-            .collect()
-    }
-
-    /// Confirm fault after investigation
-    pub fn confirm_fault(&mut self, fault_id: &str) -> Result<(), String> {
-        let fault = self
-            .detected_faults
-            .get_mut(fault_id)
-            .ok_or_else(|| "Fault not found".to_string())?;
-
-        fault.confirmed = true;
-        fault.investigation_status = InvestigationStatus::Confirmed;
-
-        Ok(())
-    }
-
-    /// Mark fault as false positive
-    pub fn mark_false_positive(&mut self, fault_id: &str) -> Result<(), String> {
-        let fault = self
-            .detected_faults
-            .get_mut(fault_id)
-            .ok_or_else(|| "Fault not found".to_string())?;
-
-        fault.investigation_status = InvestigationStatus::FalsePositive;
-
-        info!("Marked fault {} as false positive", fault_id);
-
-        Ok(())
-    }
-
     /// Get total faults detected
     pub fn total_detected(&self) -> u64 {
         self.total_faults_detected
-    }
-
-    /// Get shard state history for a specific shard
-    pub fn get_shard_history(&self, shard_id: &ShardId) -> Option<&VecDeque<ShardSnapshot>> {
-        self.shard_state_history.get(shard_id)
     }
 }
 

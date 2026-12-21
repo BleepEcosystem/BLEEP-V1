@@ -280,67 +280,6 @@ impl FaultDetector {
         })
     }
 
-    /// Detect invalid cross-shard receipt
-    ///
-    /// SAFETY: Receipt references non-existent or already-executed transaction.
-    pub fn detect_invalid_receipt(
-        &self,
-        shard_id: ShardId,
-        epoch_id: EpochId,
-        receipt_id: String,
-        referenced_tx: String,
-    ) -> Option<FaultEvidence> {
-        warn!(
-            "Invalid cross-shard receipt detected in shard {:?}: references non-existent tx {}",
-            shard_id, referenced_tx
-        );
-
-        Some(FaultEvidence {
-            fault_type: FaultType::InvalidCrossShardReceipt {
-                receipt_id: receipt_id.clone(),
-                referenced_tx: referenced_tx.clone(),
-            },
-            shard_id,
-            epoch_id,
-            severity: FaultSeverity::High,
-            detection_height: 0,
-            proof: [receipt_id.as_bytes(), referenced_tx.as_bytes()].concat(),
-            details: format!(
-                "Receipt {} references unknown transaction {}",
-                receipt_id, referenced_tx
-            ),
-        })
-    }
-
-    /// Detect execution failure
-    ///
-    /// SAFETY: Execution failed deterministically (not Byzantine; real bug).
-    pub fn detect_execution_failure(
-        &self,
-        shard_id: ShardId,
-        epoch_id: EpochId,
-        block_height: u64,
-        error: String,
-    ) -> Option<FaultEvidence> {
-        warn!(
-            "Execution failure in shard {:?} at height {}: {}",
-            shard_id, block_height, error
-        );
-
-        Some(FaultEvidence {
-            fault_type: FaultType::ExecutionFailure {
-                block_height,
-                error: error.clone(),
-            },
-            shard_id,
-            epoch_id,
-            severity: FaultSeverity::High,
-            detection_height: block_height,
-            proof: error.as_bytes().to_vec(),
-            details: format!("Block execution failed: {}", error),
-        })
-    }
-
     /// Detect liveness failure (missing blocks)
     ///
     /// SAFETY: No blocks produced within timeout period.
@@ -371,75 +310,6 @@ impl FaultDetector {
             detection_height: 0,
             proof: missed_blocks.to_le_bytes().to_vec(),
             details: format!("Shard produced no blocks for {} epochs", missed_epochs),
-        })
-    }
-
-    /// Detect checkpoint state root mismatch
-    ///
-    /// SAFETY: Checkpoint claimed state doesn't match actual reconstructed state.
-    pub fn detect_checkpoint_mismatch(
-        &self,
-        shard_id: ShardId,
-        checkpoint_id: CheckpointId,
-        expected_root: String,
-        observed_root: String,
-    ) -> Option<FaultEvidence> {
-        if expected_root == observed_root {
-            return None;
-        }
-
-        error!(
-            "Checkpoint mismatch in shard {:?}: checkpoint {:?} claims {} but actual is {}",
-            shard_id, checkpoint_id, expected_root, observed_root
-        );
-
-        Some(FaultEvidence {
-            fault_type: FaultType::CheckpointStateRootMismatch {
-                checkpoint_id,
-                expected_root: expected_root.clone(),
-                observed_root: observed_root.clone(),
-            },
-            shard_id,
-            epoch_id: EpochId(0), // Would be set by caller
-            severity: FaultSeverity::Critical,
-            detection_height: 0,
-            proof: [expected_root.as_bytes(), observed_root.as_bytes()].concat(),
-            details: format!(
-                "Checkpoint {:?} state mismatch: {} vs {}",
-                checkpoint_id, expected_root, observed_root
-            ),
-        })
-    }
-
-    /// Detect transaction ordering violation
-    ///
-    /// SAFETY: Transaction appears at different positions in canonical chain.
-    pub fn detect_ordering_violation(
-        &self,
-        shard_id: ShardId,
-        epoch_id: EpochId,
-        block_height: u64,
-        transaction_id: String,
-    ) -> Option<FaultEvidence> {
-        warn!(
-            "Transaction ordering violation in shard {:?} at height {}: tx {}",
-            shard_id, block_height, transaction_id
-        );
-
-        Some(FaultEvidence {
-            fault_type: FaultType::TransactionOrderingViolation {
-                block_height,
-                transaction_id: transaction_id.clone(),
-            },
-            shard_id,
-            epoch_id,
-            severity: FaultSeverity::High,
-            detection_height: block_height,
-            proof: transaction_id.as_bytes().to_vec(),
-            details: format!(
-                "Transaction {} ordering violation at height {}",
-                transaction_id, block_height
-            ),
         })
     }
 }
@@ -479,14 +349,6 @@ impl FaultHistory {
             .get(&shard_id)
             .map(|faults| faults.iter().collect())
             .unwrap_or_default()
-    }
-
-    /// Count critical faults for a shard (indicates severe problems)
-    pub fn count_critical_faults(&self, shard_id: ShardId) -> usize {
-        self.get_shard_faults(shard_id)
-            .iter()
-            .filter(|f| f.severity == FaultSeverity::Critical)
-            .count()
     }
 }
 

@@ -452,32 +452,6 @@ impl OracleBridgeEngine {
         Ok(())
     }
 
-    /// Verify and finalize a bridge transaction
-    pub fn finalize_bridge_transaction(
-        &mut self,
-        tx: BridgeTransaction,
-    ) -> Result<(), OracleError> {
-        // Get bridge config
-        let config = self
-            .bridge_configs
-            .get(&tx.dest_chain)
-            .ok_or(OracleError::BridgeNotRegistered)?;
-
-        if config.kill_switch_enabled {
-            return Err(OracleError::BridgePaused);
-        }
-
-        if tx.amount == 0 {
-            return Err(OracleError::InvalidBridgeAmount);
-        }
-
-        // Verify light client proof (would be checked against consensus)
-        // For now, just record it
-        self.bridge_transactions.insert(tx.tx_id.clone(), tx);
-
-        Ok(())
-    }
-
     /// Get operator reputation
     pub fn get_operator_reputation(&self, operator_id: &[u8]) -> Result<u16, OracleError> {
         self.operators

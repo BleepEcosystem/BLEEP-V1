@@ -58,20 +58,6 @@ impl ParameterValue {
             _ => None,
         }
     }
-
-    pub fn as_f64(&self) -> Option<f64> {
-        match self {
-            ParameterValue::F64(v) => Some(*v),
-            _ => None,
-        }
-    }
-
-    pub fn as_bool(&self) -> Option<bool> {
-        match self {
-            ParameterValue::Bool(v) => Some(*v),
-            _ => None,
-        }
-    }
 }
 
 /// Migration rule for a single parameter

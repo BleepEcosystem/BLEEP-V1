@@ -513,11 +513,6 @@ impl RecoveryController {
         &self.recovery_log
     }
 
-    /// Get active frozen validators
-    pub fn get_frozen_validators(&self) -> &HashMap<String, u64> {
-        &self.frozen_validators
-    }
-
     /// Check if validator is frozen
     pub fn is_validator_frozen(&self, validator_id: &str, current_epoch: u64) -> bool {
         if let Some(frozen_until) = self.frozen_validators.get(validator_id) {

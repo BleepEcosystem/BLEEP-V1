@@ -33,36 +33,6 @@ pub use orchestrator::ConsensusOrchestrator;
 pub use slashing_engine::{SlashingEngine, SlashingEvent, SlashingEvidence, SlashingPenalty};
 pub use validator_identity::{ValidatorIdentity, ValidatorRegistry, ValidatorState};
 
-use crate::engine::ConsensusMetrics;
-use crate::pos_engine::PoSConsensusEngine;
-use std::collections::HashMap;
-use std::sync::Arc;
-
-pub fn run_consensus_engine() -> Result<(), Box<dyn std::error::Error>> {
-    let config = EpochConfig::new(100, 0, bleep_core::block::CURRENT_PROTOCOL_VERSION)
-        .map_err(|e| format!("Consensus epoch configuration failed: {}", e))?;
-
-    let mut engines: HashMap<EpochConsensusMode, Arc<dyn ConsensusEngine>> = HashMap::new();
-    let local_engine = Arc::new(PoSConsensusEngine::new(
-        "local-validator".to_string(),
-        1_000_000,
-    ));
-    engines.insert(EpochConsensusMode::PosNormal, local_engine);
-
-    let mut orchestrator = ConsensusOrchestrator::new(config, engines, 10, 0.66, 3)
-        .map_err(|e| format!("Consensus orchestrator initialization failed: {}", e))?;
-
-    let mode = orchestrator.select_mode(0, &ConsensusMetrics::new());
-    log::info!(
-        "Consensus orchestrator initialized in mode: {}",
-        mode.as_str()
-    );
-    log::warn!(
-        "Consensus orchestrator configuration is initialized only; no distributed vote or quorum-finality loop is running"
-    );
-    Ok(())
-}
-
 pub use block_producer::{
     ensure_live_finality_mode_supported, start_block_producer, BlockProducer, FinalizedBlock,
     ProducerConfig, BLOCK_INTERVAL_MS, MAX_TXS_PER_BLOCK,

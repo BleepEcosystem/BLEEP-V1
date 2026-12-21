@@ -261,14 +261,6 @@ impl SigAvailabilityStore {
             .unwrap_or(0)
     }
 
-    /// `true` if `validator_pk_hash` has already submitted a batch attestation
-    /// for this block.
-    pub fn has_attested(&self, block_id: &BlockId, validator_pk_hash: &[u8; 32]) -> bool {
-        let epoch = self.current_epoch();
-        let key = BatchKey::from(epoch, block_id, validator_pk_hash);
-        self.inner.batch_attestations.contains_key(&key)
-    }
-
     // ── Full-sig cache (slashing evidence) ───────────────────────────────────
 
     pub fn cache_full_sig(
@@ -359,16 +351,6 @@ impl SigAvailabilityStore {
     }
 
     // ── Diagnostics ──────────────────────────────────────────────────────────
-
-    pub fn announcement_count(&self) -> usize {
-        self.inner.announcements.len()
-    }
-    pub fn batch_attestation_count(&self) -> usize {
-        self.inner.batch_attestations.len()
-    }
-    pub fn cached_full_sig_count(&self) -> usize {
-        self.inner.full_sig_cache.len()
-    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

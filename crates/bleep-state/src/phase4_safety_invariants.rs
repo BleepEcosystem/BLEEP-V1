@@ -11,11 +11,9 @@
 // 7. Fork prevention (all nodes reach identical state)
 
 use crate::phase4_recovery_orchestrator::RecoveryStage;
-use crate::shard_checkpoint::{CheckpointStatus, ShardCheckpoint};
-use crate::shard_fault_detection::{FaultEvidence, FaultSeverity};
+use crate::shard_fault_detection::FaultSeverity;
 use crate::shard_registry::ShardId;
 
-use log::{error, warn};
 use serde::{Deserialize, Serialize};
 
 /// Safety invariant violation result
@@ -66,25 +64,6 @@ impl SafetyInvariantChecker {
         Ok(())
     }
 
-    /// Verify checkpoint state integrity
-    ///
-    /// SAFETY: Ensures checkpoint has required signatures and is finalized.
-    pub fn verify_checkpoint_integrity(
-        checkpoint: &ShardCheckpoint,
-    ) -> Result<(), InvariantViolation> {
-        // Must be finalized
-        if checkpoint.status != CheckpointStatus::Finalized {
-            return Err(InvariantViolation::InvalidStateTransition);
-        }
-
-        // Must have quorum signatures
-        if checkpoint.validator_signatures.is_empty() {
-            return Err(InvariantViolation::SilentRecovery);
-        }
-
-        Ok(())
-    }
-
     /// Verify rollback is bounded
     ///
     /// SAFETY: Rollback cannot exceed maximum window to prevent historical attacks.
@@ -97,35 +76,6 @@ impl SafetyInvariantChecker {
 
         if rollback_distance > max_rollback_depth {
             return Err(InvariantViolation::InvalidStateTransition);
-        }
-
-        Ok(())
-    }
-
-    /// Verify cross-shard transaction abort is complete
-    ///
-    /// SAFETY: All cross-shard transactions involving rolled-back shard are aborted.
-    pub fn verify_crossshard_abort_complete(
-        involved_shards: &[ShardId],
-        rolled_back_shard: ShardId,
-        aborted_count: usize,
-        expected_abort_count: usize,
-    ) -> Result<(), InvariantViolation> {
-        // If rolled-back shard was involved in any cross-shard txs,
-        // all must be aborted
-        if involved_shards.contains(&rolled_back_shard) && aborted_count != expected_abort_count {
-            return Err(InvariantViolation::CrossShardCorruption);
-        }
-
-        Ok(())
-    }
-
-    /// Verify fault evidence is complete
-    ///
-    /// SAFETY: All fault evidence has cryptographic proof.
-    pub fn verify_fault_evidence(evidence: &FaultEvidence) -> Result<(), InvariantViolation> {
-        if evidence.proof.is_empty() {
-            return Err(InvariantViolation::SilentRecovery);
         }
 
         Ok(())
@@ -192,36 +142,6 @@ impl SafetyInvariantChecker {
         Ok(())
     }
 
-    /// Verify shard cannot be reintegrated without full healing
-    ///
-    /// SAFETY: No shortcuts in recovery process.
-    pub fn verify_full_healing_required(
-        expected_state_root: &str,
-        actual_state_root: &str,
-        healing_complete: bool,
-    ) -> Result<(), InvariantViolation> {
-        if !healing_complete {
-            return Err(InvariantViolation::UnverifiedReintegration);
-        }
-
-        if expected_state_root != actual_state_root {
-            return Err(InvariantViolation::CrossShardCorruption);
-        }
-
-        Ok(())
-    }
-
-    /// Verify consensus-approved transitions
-    ///
-    /// SAFETY: Recovery operations are consensus-verifiable.
-    pub fn verify_consensus_approval(finalized: bool) -> Result<(), InvariantViolation> {
-        if !finalized {
-            return Err(InvariantViolation::SilentRecovery);
-        }
-
-        Ok(())
-    }
-
     /// Verify fault severity triggers appropriate response
     ///
     /// SAFETY: Fault severity determines isolation level.
@@ -254,113 +174,14 @@ impl SafetyInvariantChecker {
 /// SAFETY: Handles violations according to severity.
 pub struct InvariantViolationHandler;
 
-impl InvariantViolationHandler {
-    /// Handle an invariant violation
-    ///
-    /// SAFETY: Prevents state corruption by halting affected operations.
-    pub fn handle_violation(
-        violation: InvariantViolation,
-        shard_id: ShardId,
-    ) -> Result<(), String> {
-        match violation {
-            InvariantViolation::GlobalRollbackAttempted => {
-                error!(
-                    "CRITICAL: Global rollback attempted for shard {:?}. Halting all recovery.",
-                    shard_id
-                );
-                Err("Global rollback prevention triggered".to_string())
-            }
-            InvariantViolation::CrossShardCorruption => {
-                error!(
-                    "CRITICAL: Cross-shard corruption detected for shard {:?}. Isolating shard.",
-                    shard_id
-                );
-                Err("Cross-shard corruption detected".to_string())
-            }
-            InvariantViolation::SilentRecovery => {
-                error!(
-                    "CRITICAL: Silent recovery attempted for shard {:?}. Audit trail required.",
-                    shard_id
-                );
-                Err("Silent recovery detected".to_string())
-            }
-            InvariantViolation::UnverifiedReintegration => {
-                error!(
-                    "CRITICAL: Shard {:?} reintegration without full healing. Rejecting.",
-                    shard_id
-                );
-                Err("Unverified reintegration attempted".to_string())
-            }
-            InvariantViolation::DeterminismViolation => {
-                error!(
-                    "CRITICAL: Determinism violation for shard {:?}. Fork detected.",
-                    shard_id
-                );
-                Err("Determinism violation detected".to_string())
-            }
-            InvariantViolation::ByzantineThresholdExceeded => {
-                error!(
-                    "CRITICAL: Byzantine threshold exceeded for shard {:?}. Cannot recover.",
-                    shard_id
-                );
-                Err("Byzantine threshold exceeded".to_string())
-            }
-            InvariantViolation::ForkDetected => {
-                error!(
-                    "CRITICAL: Fork detected for shard {:?}. Consensus required.",
-                    shard_id
-                );
-                Err("Fork detected".to_string())
-            }
-            InvariantViolation::InvalidStateTransition => {
-                warn!(
-                    "Invalid state transition for shard {:?}. Rejecting operation.",
-                    shard_id
-                );
-                Err("Invalid state transition".to_string())
-            }
-        }
-    }
-}
+impl InvariantViolationHandler {}
 
 /// Determinism verifier
 ///
 /// SAFETY: Ensures all nodes independently derive identical recovery decisions.
 pub struct DeterminismVerifier;
 
-impl DeterminismVerifier {
-    /// Verify that multiple nodes reach identical recovery decision
-    ///
-    /// SAFETY: All honest nodes must independently derive the same result.
-    pub fn verify_deterministic_decision(
-        local_decision: &[u8],
-        peer_decisions: &[&[u8]],
-    ) -> Result<(), InvariantViolation> {
-        for peer_decision in peer_decisions {
-            if local_decision != *peer_decision {
-                return Err(InvariantViolation::DeterminismViolation);
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Verify checkpoint hashes are identical across nodes
-    ///
-    /// SAFETY: Checkpoint is deterministically computed.
-    pub fn verify_checkpoint_determinism(
-        local_hash: &str,
-        peer_hashes: &[&str],
-    ) -> Result<(), InvariantViolation> {
-        for peer_hash in peer_hashes {
-            if local_hash != *peer_hash {
-                return Err(InvariantViolation::DeterminismViolation);
-            }
-        }
-
-        Ok(())
-    }
-}
+impl DeterminismVerifier {}
 
 #[cfg(test)]
 mod tests {

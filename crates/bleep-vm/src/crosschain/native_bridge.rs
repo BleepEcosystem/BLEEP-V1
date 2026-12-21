@@ -422,15 +422,6 @@ impl ConnectBridge {
         self.pending.read().get(msg_id).map(|m| m.status.clone())
     }
 
-    pub fn pending_for_chain(&self, chain: &ChainId) -> Vec<[u8; 32]> {
-        self.pending
-            .read()
-            .iter()
-            .filter(|(_, m)| &m.destination_chain == chain && m.status == MessageStatus::Pending)
-            .map(|(id, _)| *id)
-            .collect()
-    }
-
     pub fn is_supported(&self, chain: &ChainId) -> bool {
         self.supported_chains.contains_key(chain_key(chain))
     }

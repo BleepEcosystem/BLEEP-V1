@@ -196,21 +196,6 @@ impl UpgradePayload {
         self.code_changes.insert(module, code_hash);
     }
 
-    /// Add state migration
-    pub fn add_state_migration(&mut self, migration: StateMigration) {
-        self.state_migrations.push(migration);
-    }
-
-    /// Add config change
-    pub fn add_config_change(&mut self, key: String, value: Vec<u8>) {
-        self.config_changes.insert(key, value);
-    }
-
-    /// Enable feature flag
-    pub fn enable_feature(&mut self, feature: String) {
-        self.feature_flags.insert(feature, true);
-    }
-
     /// Compute hash of upgrade payload
     pub fn compute_hash(&self) -> Result<Vec<u8>, UpgradeError> {
         let serialized = bincode::serde::encode_to_vec(self, bincode::config::standard())
@@ -306,51 +291,6 @@ impl ApprovedUpgrade {
         } else {
             (self.approval_votes_yes as f64 / self.approval_votes_total as f64) * 100.0
         }
-    }
-
-    /// Check if activation preconditions are met
-    pub fn preconditions_met(
-        &self,
-        current_epoch: u64,
-        current_version: Version,
-        validator_participation: u64,
-        last_upgrade_epoch: u64,
-        has_finality: bool,
-        shards_healthy: bool,
-    ) -> Result<bool, UpgradeError> {
-        let prec = &self.payload.preconditions;
-
-        // Check activation epoch
-        if current_epoch < self.activation_epoch {
-            return Ok(false);
-        }
-
-        // Check version monotonicity
-        if !Version::is_valid_upgrade(current_version, self.payload.version) {
-            return Err(UpgradeError::VersionMismatch);
-        }
-
-        // Check validator participation
-        if validator_participation < prec.min_validator_participation {
-            return Ok(false);
-        }
-
-        // Check time since last upgrade
-        if current_epoch - last_upgrade_epoch < prec.min_epochs_since_last_upgrade {
-            return Ok(false);
-        }
-
-        // Check finality requirement
-        if prec.requires_finality && !has_finality {
-            return Ok(false);
-        }
-
-        // Check shard health
-        if prec.requires_shard_health && !shards_healthy {
-            return Ok(false);
-        }
-
-        Ok(true)
     }
 }
 
@@ -577,14 +517,6 @@ impl ProtocolUpgradeManager {
         warn!("Protocol rolled back to version {}", target_version);
 
         Ok(checkpoint)
-    }
-
-    /// Get next scheduled upgrade
-    pub fn get_next_scheduled_upgrade(&self) -> Option<&ApprovedUpgrade> {
-        self.approved_upgrades
-            .values()
-            .filter(|u| u.status == UpgradeStatus::Scheduled)
-            .min_by_key(|u| u.activation_epoch)
     }
 }
 

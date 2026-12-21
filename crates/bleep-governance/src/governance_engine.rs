@@ -57,6 +57,8 @@ pub struct Proposal {
 // Governance Module
 pub struct SelfAmendingGovernance {
     proposals: Arc<DashMap<u64, Proposal>>,
+    // Cleanup PR-4: only readers were removed dead pub fns; field retained for state shape.
+    #[allow(dead_code)]
     users: Arc<DashMap<u64, User>>,
     #[allow(dead_code)]
     quantum_secure: Arc<QuantumSecure>,
@@ -78,25 +80,6 @@ impl SelfAmendingGovernance {
             zkp_module,
             interoperability,
         })
-    }
-
-    /// Register a new user securely
-    pub async fn register_user(
-        &self,
-        username: &str,
-        role: &str,
-        public_key: Vec<u8>,
-    ) -> Result<u64, SelfAmendingError> {
-        let user_id = self.users.len() as u64 + 1;
-        let user = User {
-            id: user_id,
-            username: username.to_string(),
-            role: role.to_string(),
-            public_key,
-        };
-        self.users.insert(user_id, user);
-        info!("User registered: {}", username);
-        Ok(user_id)
     }
 
     /// Submit a proposal

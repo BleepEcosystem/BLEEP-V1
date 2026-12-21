@@ -336,12 +336,6 @@ impl CosmosAdapter {
     pub fn new(chain: ChainId) -> Self {
         Self { chain }
     }
-    /// Default constructor — uses ChainId::Cosmos.
-    pub fn default_cosmos() -> Self {
-        Self {
-            chain: ChainId::Cosmos,
-        }
-    }
 
     /// Encode as Cosmos SDK MsgExecuteContract JSON bytes.
     fn encode_msg(&self, intent: &InstantIntent) -> Vec<u8> {

@@ -144,42 +144,8 @@ impl SmartContractAutomation {
     }
 
     // 🔒 **Zero-Knowledge Proof (ZKP) Verification for Contract Validity**
-    pub async fn verify_contract_with_zkp(
-        &self,
-        contract_data: &[u8],
-    ) -> Result<ApiResponse, String> {
-        let proof = self
-            .zkp_module
-            .generate_proof(contract_data)
-            .map_err(|error| error.to_string())?;
-        let is_valid = self
-            .zkp_module
-            .verify_proof(&proof, contract_data)
-            .map_err(|error| error.to_string())?;
-
-        if is_valid {
-            Ok(ApiResponse {
-                status: "Verified".to_string(),
-                message: "Contract verified using ZKP.".to_string(),
-                transaction_hash: None,
-            })
-        } else {
-            Err("ZKP verification failed".to_string())
-        }
-    }
 
     // 🏛️ **Quantum-Secure Multi-Signature Approval**
-    pub async fn approve_multisig_transaction(&self, tx_id: &str) -> Result<(), String> {
-        let consensus = self.consensus.read().await;
-        if consensus.is_quorum_reached(tx_id)? {
-            drop(consensus);
-            let consensus = self.consensus.write().await;
-            consensus.finalize_transaction(tx_id)?;
-            Ok(())
-        } else {
-            Err("Quorum not reached for multi-signature approval.".to_string())
-        }
-    }
 
     // 🌐 **Cross-Chain Contract Deployment**
     pub async fn deploy_cross_chain_contract(

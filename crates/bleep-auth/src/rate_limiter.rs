@@ -50,14 +50,6 @@ impl RateLimitConfig {
             window: chrono::Duration::minutes(1),
         }
     }
-
-    /// Relaxed config for read-heavy operations.
-    pub fn relaxed() -> Self {
-        Self {
-            max_requests: 200,
-            window: chrono::Duration::minutes(1),
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -140,10 +132,6 @@ impl RateLimiter {
         let now = chrono::Utc::now();
         self.buckets
             .retain(|_, b| now - b.window_start < self.config.window);
-    }
-
-    pub fn active_buckets(&self) -> usize {
-        self.buckets.len()
     }
 }
 

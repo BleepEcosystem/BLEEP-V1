@@ -89,15 +89,6 @@ impl VoterRegistry {
     pub async fn total_power(&self) -> u128 {
         *self.total_voting_power.read().await
     }
-
-    pub fn verify_voter_signature(&self, address: &str, message: &[u8], signature: &[u8]) -> bool {
-        match self.get(address) {
-            Some(voter) => {
-                ClassicalKeyPair::verify(&voter.public_key, message, signature).unwrap_or(false)
-            }
-            None => false,
-        }
-    }
 }
 
 impl Default for VoterRegistry {

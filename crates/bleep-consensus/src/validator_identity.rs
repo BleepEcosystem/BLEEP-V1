@@ -479,34 +479,6 @@ impl ValidatorRegistry {
         Ok(())
     }
 
-    /// Mark a validator for exit.
-    ///
-    /// SAFETY: Removes from active set but doesn't finalize exit yet.
-    pub fn mark_validator_for_exit(&mut self, id: &str) -> Result<(), String> {
-        let stake = {
-            let validator = self
-                .get_mut(id)
-                .ok_or_else(|| format!("Validator {} not found", id))?;
-
-            validator.mark_for_exit()?;
-            validator.stake
-        };
-
-        self.active_validators.remove(id);
-        self.total_active_stake = self.total_active_stake.saturating_sub(stake);
-
-        Ok(())
-    }
-
-    /// Finalize validator exit.
-    pub fn finalize_validator_exit(&mut self, id: &str, epoch: u64) -> Result<(), String> {
-        let validator = self
-            .get_mut(id)
-            .ok_or_else(|| format!("Validator {} not found", id))?;
-
-        validator.finalize_exit(epoch)
-    }
-
     /// Slash a validator for double-signing.
     ///
     /// SAFETY: This action is irreversible.
@@ -564,15 +536,6 @@ impl ValidatorRegistry {
             .iter()
             .filter_map(|id| self.validators.get(id))
             .collect()
-    }
-
-    /// Check whether `signing_key_id` belongs to an active validator.
-    pub fn has_active_signing_key(&self, signing_key_id: &str) -> bool {
-        self.get_active_validators().iter().any(|validator| {
-            validator
-                .signing_key_id
-                .eq_ignore_ascii_case(signing_key_id)
-        })
     }
 
     /// Get total stake of all active validators.
