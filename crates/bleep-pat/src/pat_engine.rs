@@ -275,10 +275,7 @@ impl PATRegistry {
             return Err(PATError::Unauthorized(caller.to_string()));
         }
         if token.total_supply_cap > 0 {
-            let would_reach = token
-                .current_supply
-                .checked_add(amount)
-                .unwrap_or(u128::MAX);
+            let would_reach = token.current_supply.saturating_add(amount);
             if would_reach > token.total_supply_cap {
                 return Err(PATError::SupplyCapExceeded {
                     cap: token.total_supply_cap,
@@ -540,6 +537,10 @@ const PAT_CF: &str = "pat_registry";
 /// RocksDB-backed durability layer for PATRegistry.
 /// Held as `Option<PATStore>` so in-memory operation (testing) is still
 /// possible by constructing `PATRegistry::new()`.
+/// Tokens + per-token ledgers loaded from RocksDB (`PATStore::load_all`).
+/// Cleanup PR-2: clippy `type_complexity` — named alias for the load result.
+type LoadedPatState = (BTreeMap<String, PATToken>, BTreeMap<String, TokenLedger>);
+
 pub struct PATStore {
     db: DB,
 }
@@ -613,7 +614,7 @@ impl PATStore {
 
         let mut batch = WriteBatch::default();
         batch.put_cf(&cf, event_key.as_bytes(), &event_bytes);
-        batch.put_cf(&cf, seq_key, &(seq + 1).to_be_bytes());
+        batch.put_cf(&cf, seq_key, (seq + 1).to_be_bytes());
 
         let mut write_opts = rocksdb::WriteOptions::default();
         write_opts.set_sync(true);
@@ -626,9 +627,7 @@ impl PATStore {
 
     /// Load all persisted tokens and ledgers from RocksDB.
     /// Called once at node startup by `PATRegistry::open()`.
-    pub fn load_all(
-        &self,
-    ) -> Result<(BTreeMap<String, PATToken>, BTreeMap<String, TokenLedger>), String> {
+    pub fn load_all(&self) -> Result<LoadedPatState, String> {
         let cf = self
             .db
             .cf_handle(PAT_CF)
@@ -804,7 +803,6 @@ impl PersistentPATRegistry {
 #[cfg(test)]
 mod persistence_tests {
     use super::*;
-    use std::path::PathBuf;
 
     fn tmp_db_path(test_name: &str) -> String {
         let mut p = std::env::temp_dir();

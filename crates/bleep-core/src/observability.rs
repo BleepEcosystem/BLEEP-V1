@@ -19,7 +19,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// OBSERVABILITY TYPES
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Unique event ID (deterministic, never duplicated)
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub struct EventId(Vec<u8>);
@@ -189,6 +188,13 @@ pub struct MetricsTimeSeries {
     pub recovery_counts: Vec<usize>,
 }
 
+// Cleanup PR-2: clippy `new_without_default`.
+impl Default for MetricsTimeSeries {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl MetricsTimeSeries {
     pub fn new() -> Self {
         Self {
@@ -229,7 +235,6 @@ impl MetricsTimeSeries {
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// OBSERVABILITY ENGINE - CENTRAL METRICS HUB
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Central observability engine (public-facing)
 pub struct ObservabilityEngine {
     /// Immutable event log (append-only)
@@ -380,7 +385,6 @@ impl PublicDashboard {
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// ALERT SYSTEM - REAL-TIME NOTIFICATIONS
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Alert severity levels
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AlertSeverity {
@@ -402,6 +406,13 @@ pub struct Alert {
 pub struct AlertSystem {
     pub active_alerts: Vec<Alert>,
     pub alert_history: Vec<Alert>,
+}
+
+// Cleanup PR-2: clippy `new_without_default`.
+impl Default for AlertSystem {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl AlertSystem {
@@ -436,7 +447,6 @@ impl AlertSystem {
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// UTILITIES
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 fn current_timestamp() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

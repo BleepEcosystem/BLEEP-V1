@@ -266,7 +266,7 @@ impl AiReportAggregator {
 
         scores.sort_unstable();
 
-        if scores.len() % 2 == 0 {
+        if scores.len().is_multiple_of(2) {
             // Even number: average of two middle values
             let mid = scores.len() / 2;
             ((scores[mid - 1] as u16 + scores[mid] as u16) / 2) as u8

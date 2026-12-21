@@ -14,7 +14,6 @@ use sha2::{Digest, Sha256};
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// VALIDATOR COLLUSION SCENARIO
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Represents colluding validators attempting to fork
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ColludingValidatorGroup {
@@ -106,7 +105,6 @@ impl ColludingValidatorGroup {
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// INVALID STATE INJECTION SCENARIO
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Types of state corruption that can be injected
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum StateCorruptionType {
@@ -218,7 +216,6 @@ impl StateCorruption {
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// GOVERNANCE ABUSE SCENARIO
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Types of governance attacks
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum GovernanceAttackType {
@@ -357,7 +354,6 @@ impl MaliciousProposal {
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// SCENARIO EXECUTOR - DETERMINISTIC ATTACK EXECUTION
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Orchestrates deterministic scenario execution
 pub struct ScenarioExecutor {
     /// Global seed for reproducibility

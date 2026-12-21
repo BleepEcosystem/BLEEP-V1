@@ -43,7 +43,7 @@ pub fn test_zkp_proofs() -> Result<(), Box<dyn std::error::Error>> {
     let module = BLEEPZKPModule::unconfigured();
 
     // Malformed proof hex must error (not silently pass).
-    if matches!(module.verify_proof(b"zz", b""), Ok(_)) {
+    if module.verify_proof(b"zz", b"").is_ok() {
         return Err("malformed proof hex was accepted instead of erroring".into());
     }
 

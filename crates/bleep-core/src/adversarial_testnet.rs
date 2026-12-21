@@ -19,7 +19,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// CORE TYPES
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Unique identifier for testnet instances (deterministic, derived from seed)
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub struct TestnetId(Vec<u8>);
@@ -200,7 +199,6 @@ pub enum DetectedIncidentType {
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// ADVERSARIAL SCENARIO CONFIGURATIONS
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Configuration for validator collusion attack
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CollisionAttackConfig {
@@ -269,7 +267,6 @@ impl Default for AdversarialScenarioConfig {
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// OBSERVABILITY & METRICS
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Real-time metrics for public dashboard
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PublicMetrics {
@@ -332,7 +329,6 @@ impl PublicMetrics {
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// MAIN ADVERSARIAL TESTNET ENGINE
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Orchestrates adversarial testnet execution with all requirements
 #[derive(Debug, Clone)]
 pub struct AdversarialTestnet {

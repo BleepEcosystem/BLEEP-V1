@@ -261,14 +261,14 @@ impl ShardLayer {
             nonce,
         )
         .map_err(|error| format!("register cross-shard transaction: {error:?}"))?;
-        let transaction_id = transaction.id.clone();
+        let transaction_id = transaction.id;
         let mut coordinators = self.coordinators.lock();
         coordinators
             .register_transaction(transaction, height + 32)
             .map_err(|error| format!("coordinator register: {error}"))?;
         for shard_id in &involved {
             let mut vote = PrepareVote {
-                transaction_id: transaction_id.clone(),
+                transaction_id,
                 shard_id: *shard_id,
                 can_commit: true,
                 lock_id: None,
@@ -294,7 +294,7 @@ impl ShardLayer {
                 (
                     *shard_id,
                     CrossShardReceipt {
-                        transaction_id: transaction_id.clone(),
+                        transaction_id,
                         shard_id: *shard_id,
                         block_height: height,
                         status: CrossShardTransactionStatus::Committed,
@@ -1098,7 +1098,7 @@ impl BlockProducer {
                         && receiver_shard.is_some()
                         && sender_shard != receiver_shard
                     {
-                        match bincode::serde::encode_to_vec(&zt, bincode::config::standard()) {
+                        match bincode::serde::encode_to_vec(zt, bincode::config::standard()) {
                             Ok(payload) => {
                                 let height = state.block_height() + 1;
                                 let state_root = hex::encode(state.state_root());
@@ -2309,7 +2309,7 @@ mod shard_layer_tests {
         let mut guard = managers.lock();
         // Mirror the production scheduler sweep: committed coordinators are
         // archived by advance_block on the next height tick.
-        let _ = guard.advance_block(100);
+        guard.advance_block(100);
         assert_eq!(
             guard.active_count(),
             0,

@@ -68,10 +68,6 @@ impl ProtocolVersion {
         })
     }
 
-    pub fn to_string(&self) -> String {
-        format!("{}.{}.{}", self.major, self.minor, self.patch)
-    }
-
     /// Check if this version is compatible with a required version
     /// Compatibility rules:
     /// - Major version must be same
@@ -106,6 +102,15 @@ impl ProtocolVersion {
             ));
         }
         Ok(())
+    }
+}
+
+// Cleanup PR-2: clippy `inherent_to_string` — the former inherent
+// `ProtocolVersion::to_string` is now the `Display` implementation, so
+// `.to_string()` callers keep working through the `ToString` blanket impl.
+impl std::fmt::Display for ProtocolVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
     }
 }
 
