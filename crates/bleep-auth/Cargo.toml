@@ -14,20 +14,15 @@ bincode = { version = "2.0.1", features = ["serde"] }
 
 # Error handling
 thiserror   = "1.0"
-anyhow      = "1.0"
 
 # Async
 tokio       = { version = "1.36", features = ["full"] }
-async-trait = "0.1"
 
 # Cryptography
 sha3        = "0.10"
-sha2        = "0.10"
-hmac        = "0.12"
 rand        = "0.8"
 zeroize     = { version = "1.7", features = ["zeroize_derive"] }
 hex         = "0.4"
-base64      = "0.21"
 constant_time_eq = "0.3"
 
 # JWT
@@ -38,11 +33,9 @@ chrono      = { version = "0.4", features = ["serde"] }
 
 # Concurrency
 dashmap     = "5.5"
-parking_lot = "0.12"
 
 # Logging
 log         = "0.4"
-tracing     = "0.1"
 
 # BLEEP workspace
 bleep-crypto = { path = "../bleep-crypto" }

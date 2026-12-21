@@ -10,12 +10,9 @@ bleep-connect-crypto = { path = "../bleep-connect-crypto" }
 serde      = { version = "1.0", features = ["derive"] }
 bincode = { version = "2.0.1", features = ["serde"] }
 rocksdb    = { version = "0.21", features = ["multi-threaded-cf"] }
-dashmap    = "5.5"
 tokio      = { version = "1.36", features = ["full"] }
 tracing    = "0.1"
-sha2       = "0.10.8"
 hex        = "0.4.3"
-thiserror  = "1.0"
 
 [dev-dependencies]
 tempfile = "3"

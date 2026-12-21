@@ -28,7 +28,6 @@ hex          = "0.4"
 
 # Synchronisation primitives
 parking_lot = "0.12"
-crossbeam-channel = "0.5"
 
 # Observability
 tracing = "0.1"

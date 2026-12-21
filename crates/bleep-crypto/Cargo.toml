@@ -14,10 +14,7 @@ bincode = { version = "2.0.1", features = ["serde"] }
 # Cryptographic Hashing
 sha3 = "0.10"
 sha2 = "0.10"
-blake2 = "0.10"
-tiny-keccak = { version = "2.0.2", features = ["sha3"] }
 hex = "0.4.3"
-ring = "0.17.8" # for SHA3 context hashing
 
 # PQ Cryptography
 
@@ -31,7 +28,6 @@ blake3 = "1.3"  # Modern, fast cryptographic hash
 
 # Merkle Tree (custom or reused)
 # if you're using your own implementation, you can skip this
-merkle_light = "0.3.0"
 
 # Logging
 log = "0.4"
@@ -40,25 +36,18 @@ tracing = "0.1"
 
 # Concurrency
 tokio = { version = "1.36", features = ["full"] }
-parking_lot = "0.12.1"
-rayon = "1.8.1"
 
 # Error Handling
 thiserror = "1.0.39"
-anyhow = "1.0.80"
 
 # Filesystem I/O
-serde_json = "1.0"
 
 # Post-quantum crypto
-pqcrypto = "0.18.1"
 pqcrypto-mlkem = "0.1.1"
 pqcrypto-sphincsplus = "0.7.1"
 pqcrypto-traits = "0.3.5"
 
 # BIP-39 seed derivation (Sprint 4)
-pbkdf2 = { version = "0.12", features = ["hmac"] }
-hmac   = "0.12"
 hkdf = "0.12"
 bip39 = "2.0.1"
 slh-dsa = { version = "0.2.0-rc.5", features = ["zeroize"] }
