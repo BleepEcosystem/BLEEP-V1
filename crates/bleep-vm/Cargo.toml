@@ -13,8 +13,6 @@ path = "src/lib.rs"
 [dependencies]
 # ── Async ──────────────────────────────────────────────────────────────────────
 tokio        = { version = "1.36", features = ["full"] }
-rayon        = "1.8"
-futures      = "0.3"
 async-trait  = "0.1"
 
 # ── WebAssembly ────────────────────────────────────────────────────────────────
@@ -28,46 +26,30 @@ revm         = { version = "3.5", default-features = false, features = ["serde",
 # ── Serialization ─────────────────────────────────────────────────────────────
 serde        = { version = "1.0", features = ["derive"] }
 serde_json   = "1.0"
-bincode = { version = "2.0.1", features = ["serde"] }
 hex          = "0.4"
 base64       = "0.22"
-bytes        = "1.5"
 
 # ── Cryptography ──────────────────────────────────────────────────────────────
 sha2         = "0.10"
 sha3         = "0.10"
 blake2       = "0.10"
-blake3       = "1.5"
-aes-gcm      = "0.10"
-hkdf         = "0.12"
-rand         = "0.8"
-rand_core    = { version = "0.6", features = ["getrandom"] }
 pqcrypto-sphincsplus = "0.7.1"
 pqcrypto-traits = "0.3.5"
-zeroize      = { version = "1.7", features = ["zeroize_derive"] }
-primitive-types = { version = "0.12", features = ["serde"] }
 
 # ── Post-Quantum (Transparent Proofs via SHA256) ─────────────────────────────
 # No trusted setup, no pairing checks, fully transparent
 
 # ── Data Structures ───────────────────────────────────────────────────────────
-dashmap      = "5.5"
 lru = "0.18.0"
 parking_lot  = "0.12"
 
 # ── Logging / Metrics ─────────────────────────────────────────────────────────
 tracing             = "0.1"
-tracing-subscriber  = { version = "0.3", features = ["env-filter"] }
-metrics             = "0.21"
 
 # ── Error Handling ────────────────────────────────────────────────────────────
 thiserror    = "1.0"
-anyhow       = "1.0"
 
 # ── Utilities ─────────────────────────────────────────────────────────────────
-chrono       = { version = "0.4", features = ["serde"] }
-smallvec     = { version = "1.11", features = ["serde"] }
-once_cell    = "1.18"
 uuid         = { version = "1.6", features = ["v4", "serde"] }
 
 [dev-dependencies]

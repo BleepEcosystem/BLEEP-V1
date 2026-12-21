@@ -11,11 +11,8 @@ bleep-connect-commitment-chain = { path = "../bleep-connect-commitment-chain" }
 bleep-crypto                   = { path = "../../bleep-crypto" }
 tokio     = { version = "1.36", features = ["full"] }
 dashmap   = "5.5"
-serde     = { version = "1.0", features = ["derive"] }
 tracing   = "0.1"
 hex       = "0.4.3"
-thiserror = "1.0"
-sha2      = "0.10.8"
 winterfell            = "0.13.1"
 winter-air            = "0.13.1"
 

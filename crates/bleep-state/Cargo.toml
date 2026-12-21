@@ -12,19 +12,13 @@ bincode = { version = "2.0.1", features = ["serde"] }
 thiserror    = "1.0"
 
 # Thread-safe containers
-dashmap      = "5.5.3"
-parking_lot  = "0.12"
-rayon        = "1.10.0"
 
 # Cryptography
 blake3       = "1.5.0"
 sha2         = "0.10.8"
 sha3         = "0.10"
-rand         = "0.8.5"
 hex          = "0.4.3"
 bleep-crypto = { path = "../bleep-crypto" }
-pqcrypto     = "0.18.1"
-pqcrypto-mlkem = "0.1.1"
 pqcrypto-sphincsplus = "0.7.1"
 pqcrypto-traits = "0.3.5"
 
@@ -34,7 +28,6 @@ rocksdb      = "0.21.0"
 libc         = "0.2"
 
 # Async
-tokio        = { version = "1.36", features = ["full"] }
 
 # NOTE: Removed for MVP:
 #   tch      — LibTorch (not used in any lib.rs module)

@@ -11,31 +11,21 @@ license     = "MIT OR Apache-2.0"
 serde        = { version = "1.0", features = ["derive"] }
 serde_json   = "1.0"
 bincode = { version = "2.0.1", features = ["serde"] }
-hex          = "0.4.3"
-rand         = "0.8.5"
 log          = "0.4"
-env_logger   = "0.11"
 thiserror    = "1.0.39"
-anyhow       = "1.0.80"
 chrono       = { version = "0.4", features = ["serde"] }
 
 # Async & sync
-tokio        = { version = "1.36", features = ["full"] }
 dashmap      = "5.5.3"
-parking_lot  = "0.12.1"
 
 # Cryptography
 sha2         = "0.10.8"
-aes-gcm      = "0.10.3"
-pqcrypto     = "0.18.1"
 
 
 # Internal BLEEP modules
 bleep-core   = { path = "../bleep-core" }
 bleep-crypto = { path = "../bleep-crypto" }
-bleep-state  = { path = "../bleep-state" }
 bleep-interop = { path = "../bleep-interop" }
-bleep-ai     = { path = "../bleep-ai" }
 
 # NOTE: tch (PyTorch), ipfs-api, arweave-rs, bulletproofs, zksnarks removed for MVP.
 # The former self_amending.rs / off_chain_voting.rs modules were dropped entirely
