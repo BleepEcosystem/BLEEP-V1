@@ -1,5 +1,5 @@
 // PHASE 1: CONSENSUS LAYER CORRECTION - SAFETY INVARIANTS
-// 
+//
 // This module documents the formal safety guarantees of the adaptive consensus system.
 // All claims are enforced by code and verified by tests.
 
@@ -8,7 +8,7 @@
 //! ## 1. EPOCH-BASED DETERMINISM
 //!
 //! **Invariant**: Consensus mode for an epoch is fully deterministic.
-//! 
+//!
 //! **Guarantee**: All honest nodes independently compute identical consensus mode
 //! for any given epoch, given identical on-chain observable metrics.
 //!

@@ -173,5 +173,5 @@ Phase 4 and Phase 5 integration tests: `phase4_governance_tests.rs`, `phase5_int
 
 ---
 
-*Part of the [BLEEP Quantum Trust Network](https://github.com/BleepEcosystem/BLEEP-v1) · Protocol Version 5*
+*Part of the [BLEEP Quantum Trust Network](https://github.com/BleepEcosystem/BLEEP-v1) · Protocol Version 6*
 *© 2026 Muhammad Attahir — Apache 2.0 Licence*

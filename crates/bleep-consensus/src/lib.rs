@@ -1,4 +1,3 @@
-pub mod ai_adaptive_logic;
 pub mod block_producer;
 pub mod blockchain_state;
 pub mod consensus;
@@ -6,6 +5,7 @@ pub mod engine;
 pub mod epoch;
 pub mod finality;
 pub mod incident_detector;
+pub mod legacy_adaptive_logic;
 pub mod networking;
 pub mod orchestrator;
 pub mod pbft_engine;
@@ -15,6 +15,10 @@ pub mod recovery_controller;
 pub mod self_healing_orchestrator;
 pub mod slashing_engine;
 pub mod validator_identity;
+
+// === Cleanup PR-2: previously-orphaned modules (integrated) ===
+pub mod ai_advisory;
+pub mod safety_invariants;
 
 pub use blockchain_state::BlockchainState;
 pub use consensus::{BLEEPAdaptiveConsensus, ConsensusMode, Validator};

@@ -128,8 +128,11 @@ mod tests {
     #[test]
     fn initial_hashrate_is_zero() {
         let nm = NetworkingModule::new();
-        assert_eq!(nm.get_network_hashrate(), 0,
-            "hashrate must be 0 before set_total_stake_micro is called");
+        assert_eq!(
+            nm.get_network_hashrate(),
+            0,
+            "hashrate must be 0 before set_total_stake_micro is called"
+        );
     }
 
     #[test]
@@ -152,8 +155,8 @@ mod tests {
     #[test]
     fn update_overwrites_previous_value() {
         let nm = NetworkingModule::new();
-        nm.set_total_stake_micro(100_000_000);   // 1 BLEEP
-        nm.set_total_stake_micro(500_000_000_00); // 500 BLEEP
+        nm.set_total_stake_micro(100_000_000); // 1 BLEEP
+        nm.set_total_stake_micro(50_000_000_000); // 500 BLEEP
         assert_eq!(nm.get_network_hashrate(), 500);
     }
 

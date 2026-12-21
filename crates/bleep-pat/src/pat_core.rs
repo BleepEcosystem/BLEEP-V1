@@ -1,3 +1,9 @@
+//! ARCHIVED — Cleanup PR-2 (orphan reconciliation).
+//! Reason: Cannot compile: requires ink! / frame_support / sp_runtime / sp_std (Substrate smart-contract toolchain) which are not dependencies.
+//! Disposition: ARCHIVE. Not part of any module tree; retained in-tree
+//! per standing policy (no orphan/AI file deletions). Full table:
+//! ORPHAN_DISPOSITIONS.md.
+
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use ink::prelude::{vec, Vec};

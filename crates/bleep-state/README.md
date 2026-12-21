@@ -158,9 +158,9 @@ cargo +nightly fuzz run fuzz_state_apply_tx   # State transition under malformed
 cargo test -p bleep-state
 ```
 
-Phase 2, Phase 4, and proptest suites: `phase2_integration_tests.rs`, `phase4_integration_tests.rs`, `proptest_sprint8.rs` (40+ property-based tests).
+Phase 2 and Phase 4 suites: `phase2_integration_tests.rs`, `phase4_integration_tests.rs`, plus property-based supply-invariant tests in `state_manager.rs`.
 
 ---
 
-*Part of the [BLEEP Quantum Trust Network](https://github.com/BleepEcosystem/BLEEP-v1) · Protocol Version 5*
+*Part of the [BLEEP Quantum Trust Network](https://github.com/BleepEcosystem/BLEEP-v1) · Protocol Version 6*
 *© 2026 Muhammad Attahir — Apache 2.0 Licence*

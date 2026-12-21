@@ -1,3 +1,9 @@
+//! ARCHIVED — Cleanup PR-2 (orphan reconciliation).
+//! Reason: Superseded module index — the crate root (lib.rs) is the authoritative module tree; this file cannot be declared without duplicate-module conflicts.
+//! Disposition: ARCHIVE. Not part of any module tree; retained in-tree
+//! per standing policy (no orphan/AI file deletions). Full table:
+//! ORPHAN_DISPOSITIONS.md.
+
 //! AI-Powered Decision Module for BLEEP Blockchain
 //! Handles AI-driven automation, risk analysis, and governance optimizations.
 

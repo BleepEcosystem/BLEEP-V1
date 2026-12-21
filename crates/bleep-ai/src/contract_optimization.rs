@@ -1,3 +1,9 @@
+//! ARCHIVED — Cleanup PR-2 (orphan reconciliation).
+//! Reason: Cannot compile: requires ethers / web3, which are not bleep-ai dependencies (adding them is a dependency-architecture decision, PR-3+). AI-subsystem file retained per standing policy.
+//! Disposition: ARCHIVE. Not part of any module tree; retained in-tree
+//! per standing policy (no orphan/AI file deletions). Full table:
+//! ORPHAN_DISPOSITIONS.md.
+
 use std::collections::HashMap;
 use serde_json::Value;
 use ethers::types::Address;

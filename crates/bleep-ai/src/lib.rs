@@ -84,6 +84,7 @@ pub mod interoperability;
 pub mod security;
 pub mod sharding;
 pub mod smart_contracts;
+pub mod tx_advisory;
 pub mod wallet;
 pub mod zkp_verification;
 

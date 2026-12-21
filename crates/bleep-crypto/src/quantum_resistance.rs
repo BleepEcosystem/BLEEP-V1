@@ -1,7 +1,7 @@
 use log::info;
 use pqcrypto_mlkem::mlkem1024;
 use pqcrypto_sphincsplus::sphincsshake256fsimple;
-use pqcrypto_traits::kem::{PublicKey as _, SecretKey as _};
+use pqcrypto_traits::kem::{PublicKey as _, SecretKey as _, SharedSecret as _};
 use pqcrypto_traits::sign::{DetachedSignature as _, PublicKey as _, SecretKey};
 use serde::{Deserialize, Serialize};
 use sha3::{Digest, Sha3_256};
@@ -56,32 +56,93 @@ pub fn init_crypto_logging() {
 /// Initialize SPHINCS+ post-quantum signing support.
 pub fn init_sphincs() -> Result<(), Box<dyn Error>> {
     init_crypto_logging();
-    info!("SPHINCS+ post-quantum signing initialized.");
+    // PR-1 (Scope C): readiness is only reported after a REAL keygen +
+    // sign/verify round-trip — never because init was called.
+    let (pk, sk) = generate_sphincs_keypair()?;
+    if pk.is_empty() || sk.is_empty() {
+        return Err("SPHINCS+ keygen returned empty keys".into());
+    }
+    let message = b"bleep sphincs+ init self-test v1";
+    let signature = crate::tx_signer::sign_tx_payload(message, &sk)
+        .map_err(|error| format!("SPHINCS+ signing self-test failed: {error}"))?;
+    if !crate::tx_signer::verify_tx_signature(message, &signature, &pk) {
+        return Err("SPHINCS+ signature round-trip failed (verify returned false)".into());
+    }
+    info!(
+        "SPHINCS+ active: keygen + signature round-trip verified (pk {} bytes)",
+        pk.len()
+    );
     Ok(())
 }
 
 /// Initialize ML-KEM post-quantum key encapsulation support.
 pub fn init_mlkem() -> Result<(), Box<dyn Error>> {
     init_crypto_logging();
-    info!("ML-KEM post-quantum key encapsulation initialized.");
+    // PR-1 (Scope C): readiness is only reported after a REAL keygen +
+    // encapsulate/decapsulate round-trip — never because init was called.
+    let (pk, sk) = generate_mlkem_keypair()?;
+    if pk.is_empty() || sk.is_empty() {
+        return Err("ML-KEM-1024 keygen returned empty keys".into());
+    }
+    let public = mlkem1024::PublicKey::from_bytes(&pk)
+        .map_err(|e| format!("ML-KEM public key parse: {e}"))?;
+    let (shared_secret, ciphertext) = mlkem1024::encapsulate(&public);
+    let secret = mlkem1024::SecretKey::from_bytes(&sk)
+        .map_err(|e| format!("ML-KEM secret key parse: {e}"))?;
+    let recovered = mlkem1024::decapsulate(&ciphertext, &secret);
+    if shared_secret.as_bytes() != recovered.as_bytes() {
+        return Err("ML-KEM-1024 encapsulate/decapsulate round-trip mismatch".into());
+    }
+    info!(
+        "ML-KEM-1024 active: encapsulate/decapsulate round-trip verified ({} byte shared secret)",
+        shared_secret.as_bytes().len()
+    );
     Ok(())
 }
 
-/// Run basic quantum-resistant key generation self-tests.
+/// Run quantum-resistant key generation self-tests.
+///
+/// PR-1 (Scope C): exercises both algorithms end-to-end — key generation for
+/// each, plus the SPHINCS+ sign/verify and ML-KEM encapsulate/decapsulate
+/// round-trips performed by the init functions.
 pub fn run_keygen_tests() -> Result<(), Box<dyn std::error::Error>> {
     let (sphincs_pk, sphincs_sk) = generate_sphincs_keypair()?;
     let (mlkem_pk, mlkem_sk) = generate_mlkem_keypair()?;
     if sphincs_pk.is_empty() || sphincs_sk.is_empty() || mlkem_pk.is_empty() || mlkem_sk.is_empty()
     {
-        Err("Post-quantum key generation returned empty key material".into())
-    } else {
-        Ok(())
+        return Err("Post-quantum key generation returned empty key material".into());
     }
+    init_sphincs()?;
+    init_mlkem()?;
+    info!("Post-quantum keygen self-tests passed (SPHINCS+ and ML-KEM-1024)");
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn init_sphincs_performs_verified_roundtrip() {
+        // PR-1 (Scope C): init must only succeed after a real sign/verify
+        // round-trip — a bare "initialized" log is not enough.
+        init_sphincs()
+            .expect("SPHINCS+ init must only succeed after a verified signature round-trip");
+    }
+
+    #[test]
+    fn init_mlkem_performs_verified_roundtrip() {
+        // PR-1 (Scope C): init must only succeed after a real
+        // encapsulate/decapsulate round-trip.
+        init_mlkem().expect(
+            "ML-KEM init must only succeed after a verified encapsulate/decapsulate round-trip",
+        );
+    }
+
+    #[test]
+    fn run_keygen_tests_exercises_both_algorithms() {
+        run_keygen_tests().expect("keygen self-tests must exercise SPHINCS+ and ML-KEM end-to-end");
+    }
 
     #[test]
     fn mlkem_generator_returns_mlkem_1024_keys() {

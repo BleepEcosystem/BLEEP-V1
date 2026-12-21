@@ -25,6 +25,18 @@ pub mod protocol_invariants;
 pub mod decision_attestation;
 pub mod decision_verification;
 
+// === Cleanup PR-2: previously-orphaned modules (integrated) ===
+// These files existed in-tree but were not declared by any module tree.
+// PR-2 wires them in; each compiles cleanly with existing dependencies and
+// has no runtime side effects (pure types/logic — nothing runs on import).
+pub mod adversarial_testnet;
+pub mod migration_rules;
+pub mod observability;
+pub mod protocol_version;
+pub mod rollback_mechanism;
+pub mod scenario_injector;
+pub mod upgrade_engine;
+
 // === Re-exports for broader ecosystem access ===
 pub use anti_asset_loss::*;
 pub use block::{Block, BlockHeader, CompactBlock};

@@ -12,14 +12,13 @@
 // 6. Deterministic adversarial execution (repeatable for audits)
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
-use sha2::{Sha256, Digest};
 
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// CORE TYPES
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Unique identifier for testnet instances (deterministic, derived from seed)
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub struct TestnetId(Vec<u8>);
@@ -40,10 +39,10 @@ impl TestnetId {
 /// Scenario type - what attack to run
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum AdversarialScenario {
-    ValidatorCollusion,      // 2+ validators collude to produce invalid blocks
-    InvalidStateInjection,   // Invalid state committed to chain
-    GovernanceAbuse,         // Attacker proposes destructive upgrade
-    CombinedAttack,          // Multiple attacks simultaneously
+    ValidatorCollusion,    // 2+ validators collude to produce invalid blocks
+    InvalidStateInjection, // Invalid state committed to chain
+    GovernanceAbuse,       // Attacker proposes destructive upgrade
+    CombinedAttack,        // Multiple attacks simultaneously
 }
 
 impl AdversarialScenario {
@@ -69,9 +68,9 @@ impl AdversarialScenario {
 /// State of an adversarial testnet run
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum TestnetRunState {
-    Initializing,     // Setting up validators
-    Running,          // Normal operation, waiting for injection
-    AttackInjected,   // Attack phase started
+    Initializing,   // Setting up validators
+    Running,        // Normal operation, waiting for injection
+    AttackInjected, // Attack phase started
     DetectionTriggered,
     GovernanceActive,
     RecoveryInProgress,
@@ -165,7 +164,8 @@ impl IncidentLogEntry {
             detection_time: self.detection_time,
             incident_type: self.incident_type.clone(),
             description: self.description.clone(),
-        }).unwrap_or_default();
+        })
+        .unwrap_or_default();
         hasher.update(&data);
         hasher.finalize().to_vec()
     }
@@ -199,7 +199,6 @@ pub enum DetectedIncidentType {
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// ADVERSARIAL SCENARIO CONFIGURATIONS
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Configuration for validator collusion attack
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CollisionAttackConfig {
@@ -268,7 +267,6 @@ impl Default for AdversarialScenarioConfig {
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// OBSERVABILITY & METRICS
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Real-time metrics for public dashboard
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PublicMetrics {
@@ -331,7 +329,6 @@ impl PublicMetrics {
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// MAIN ADVERSARIAL TESTNET ENGINE
 /// ═══════════════════════════════════════════════════════════════════════════════
-
 /// Orchestrates adversarial testnet execution with all requirements
 #[derive(Debug, Clone)]
 pub struct AdversarialTestnet {
@@ -379,7 +376,7 @@ impl AdversarialTestnet {
     /// Initialize testnet and capture before-state
     pub fn initialize(&mut self) -> Result<StateCommitment, String> {
         self.state = TestnetRunState::Running;
-        
+
         let before_state = StateCommitment {
             state_hash: self.compute_state_hash(),
             epoch: self.current_epoch,
@@ -387,14 +384,18 @@ impl AdversarialTestnet {
             metrics: self.capture_metrics(),
         };
 
-        self.state_history.insert(self.current_epoch, before_state.clone());
+        self.state_history
+            .insert(self.current_epoch, before_state.clone());
         Ok(before_state)
     }
 
     /// Inject adversarial scenario at specified epoch
     pub fn inject_scenario(&mut self, target_epoch: u64) -> Result<(), String> {
         if self.current_epoch < target_epoch {
-            return Err(format!("Cannot inject at epoch {} when current is {}", target_epoch, self.current_epoch));
+            return Err(format!(
+                "Cannot inject at epoch {} when current is {}",
+                target_epoch, self.current_epoch
+            ));
         }
 
         self.state = TestnetRunState::AttackInjected;
@@ -434,7 +435,8 @@ impl AdversarialTestnet {
                     cfg.attack_epoch
                 ),
                 state_before: self.capture_state_commitment(),
-                evidence: cfg.colluding_validators
+                evidence: cfg
+                    .colluding_validators
                     .iter()
                     .map(|v| format!("validator_{}", v))
                     .collect(),
@@ -449,10 +451,10 @@ impl AdversarialTestnet {
 
             let mut entry = incident;
             entry.entry_hash = entry.compute_hash();
-            
+
             self.metrics.incidents_detected += 1;
-            self.metrics.validators_slashed += entry.evidence.len();
-            
+            self.metrics.validators_slashed += entry.evidence.len() as u64;
+
             self.incident_log.push(entry);
         }
         Ok(())
@@ -485,7 +487,7 @@ impl AdversarialTestnet {
 
             let mut entry = incident;
             entry.entry_hash = entry.compute_hash();
-            
+
             self.metrics.incidents_detected += 1;
             self.incident_log.push(entry);
         }
@@ -519,7 +521,7 @@ impl AdversarialTestnet {
 
             let mut entry = incident;
             entry.entry_hash = entry.compute_hash();
-            
+
             self.metrics.incidents_detected += 1;
             self.incident_log.push(entry);
 
@@ -545,8 +547,10 @@ impl AdversarialTestnet {
         self.metrics.run_state = TestnetRunState::DetectionTriggered;
 
         // Update last incident log with recovery state
+        // (capture the commitment before taking the &mut borrow of the log)
+        let state_commitment = self.capture_state_commitment();
         if let Some(last_incident) = self.incident_log.last_mut() {
-            last_incident.state_after = Some(self.capture_state_commitment());
+            last_incident.state_after = Some(state_commitment);
         }
 
         self.state = TestnetRunState::Recovered;
@@ -581,7 +585,7 @@ impl AdversarialTestnet {
     pub fn advance_epoch(&mut self) -> Result<(), String> {
         self.current_epoch += 1;
         self.block_height += 12; // Assume ~12 blocks per epoch
-        
+
         let state = StateCommitment {
             state_hash: self.compute_state_hash(),
             epoch: self.current_epoch,
@@ -609,7 +613,9 @@ impl AdversarialTestnet {
 
     /// Verify all incidents have immutable proofs
     pub fn verify_incident_integrity(&self) -> bool {
-        self.incident_log.iter().all(|incident| incident.verify_integrity())
+        self.incident_log
+            .iter()
+            .all(|incident| incident.verify_integrity())
     }
 
     /// Get public metrics for dashboard
@@ -634,7 +640,8 @@ impl AdversarialTestnet {
         StateMetrics {
             block_height: self.block_height,
             validator_count: self.config.validator_count,
-            honest_validators: self.config.validator_count - self.metrics.validators_slashed as usize,
+            honest_validators: self.config.validator_count
+                - self.metrics.validators_slashed as usize,
             byzantine_validators: self.config.byzantine_count,
             finalized_blocks: self.block_height,
             proposal_acceptance_rate: self.metrics.proposal_acceptance_rate,
@@ -760,10 +767,18 @@ mod tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        // inject_scenario requires the current epoch to have reached the
+        // configured attack epoch (implementation precondition).
+        while testnet.current_epoch < 10 {
+            let _ = testnet.advance_epoch();
+        }
         let _ = testnet.inject_scenario(10);
 
         assert!(!testnet.incident_log.is_empty());
-        assert_eq!(testnet.incident_log[0].incident_type, DetectedIncidentType::ValidatorMisbehavior);
+        assert_eq!(
+            testnet.incident_log[0].incident_type,
+            DetectedIncidentType::ValidatorMisbehavior
+        );
     }
 
     #[test]
@@ -784,10 +799,18 @@ mod tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        // inject_scenario requires the current epoch to have reached the
+        // configured attack epoch (implementation precondition).
+        while testnet.current_epoch < 50 {
+            let _ = testnet.advance_epoch();
+        }
         let _ = testnet.inject_scenario(50);
 
         assert!(!testnet.incident_log.is_empty());
-        assert_eq!(testnet.incident_log[0].incident_type, DetectedIncidentType::StateInvalidity);
+        assert_eq!(
+            testnet.incident_log[0].incident_type,
+            DetectedIncidentType::StateInvalidity
+        );
     }
 
     #[test]
@@ -809,20 +832,28 @@ mod tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        // inject_scenario requires the current epoch to have reached the
+        // configured attack epoch (implementation precondition).
+        while testnet.current_epoch < 30 {
+            let _ = testnet.advance_epoch();
+        }
         let _ = testnet.inject_scenario(30);
 
         assert!(!testnet.incident_log.is_empty());
-        assert_eq!(testnet.incident_log[0].incident_type, DetectedIncidentType::GovernanceViolation);
+        assert_eq!(
+            testnet.incident_log[0].incident_type,
+            DetectedIncidentType::GovernanceViolation
+        );
     }
 
     #[test]
     fn test_metrics_update() {
         let config = AdversarialScenarioConfig::default();
         let mut testnet = AdversarialTestnet::new(config);
-        
+
         let initial_epoch = testnet.current_epoch;
         let _ = testnet.advance_epoch();
-        
+
         assert_eq!(testnet.current_epoch, initial_epoch + 1);
         assert_eq!(testnet.metrics.current_epoch, initial_epoch + 1);
     }
@@ -831,7 +862,7 @@ mod tests {
     fn test_state_history_tracking() {
         let config = AdversarialScenarioConfig::default();
         let mut testnet = AdversarialTestnet::new(config);
-        
+
         let _ = testnet.initialize();
         let _ = testnet.advance_epoch();
         let _ = testnet.advance_epoch();

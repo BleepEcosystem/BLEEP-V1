@@ -3,14 +3,14 @@
 #
 # Policy: `cargo audit --deny warnings` stays enabled. Every ID below is a
 # triaged finding; cargo-audit's ignore list is plain advisory IDs, so the
-# written justification for each lives in `.github-deny.toml` (kept in sync —
+# written justification for each lives in `deny.toml` (kept in sync —
 # that file carries the same IDs with reasons and is enforced by cargo-deny).
 #
 # Two classes are represented:
 #   1. No fix exists anywhere (upstream PQClean archived) — the pqcrypto stack.
 #   2. A fix exists upstream but applying it requires regenerating Cargo.lock
 #      against crates.io (unavailable when this triage was done); each reason
-#      in `.github-deny.toml` names the fixed version as the follow-up.
+#      in `deny.toml` names the fixed version as the follow-up.
 #
 # If a new advisory appears in CI, prefer upgrading the dependency; only add an
 # ignore here after recording why the finding does not apply or cannot yet be
@@ -57,6 +57,7 @@ ignore = [
     "RUSTSEC-2024-0436", # paste unmaintained; no drop-in replacement
     "RUSTSEC-2024-0449", # unsafe-libyaml unmaintained (via deprecated serde_yaml)
     "RUSTSEC-2025-0141", # bincode unmaintained; embedded across serialization
+    "RUSTSEC-2026-0173", # proc-macro-error2 unmaintained; vendored + pinned (workspace patch)
     "RUSTSEC-2026-0543", # chrono unmaintained; direct dependency, no successor
     "RUSTSEC-2026-0186", # memmap2 unsound; fixed >=0.9.11 (major, via wasmer)
     "RUSTSEC-2026-0486", # rustix unsound xattr; fixed >=1.1.6 (semver-compatible)
@@ -64,6 +65,6 @@ ignore = [
 
 [yanked]
 # cargo-audit has no per-crate yank ignore; yanked versions are enforced by
-# cargo-deny instead (.github-deny.toml: yanked = "deny" with a scoped
+# cargo-deny instead (deny.toml: yanked = "deny" with a scoped
 # pin-project-lite@0.2.17 exception).
 enabled = false

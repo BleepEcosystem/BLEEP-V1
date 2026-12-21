@@ -29,6 +29,7 @@ bleep-ai = { path = "../bleep-ai" }
 bleep-crypto = { path = "../bleep-crypto" }
 bleep-pat = { path = "../bleep-pat" }
 bleep-state = { path = "../bleep-state" }
+bleep-indexer = { path = "../bleep-indexer" }
 bleep-consensus = { path = "../bleep-consensus" }
 bleep-sig-availability = { path = "../bleep-sig-availability" }
 bleep-economics = { path = "../bleep-economics" }

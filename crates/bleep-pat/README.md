@@ -73,7 +73,7 @@ Every PAT operation is expressed as a typed intent struct. Key types:
 
 `PATStateDiff` captures all state changes from a single PAT operation in a revertable, serialisable form. Applied atomically to `bleep-state` — never written directly.
 
-### `pat_engine` — Pure Execution
+### `engine` — Pure Execution
 
 `PATEngine` is a pure function: `(intent, current_state) → PATStateDiff`. No side effects. Identical inputs always produce identical outputs.
 
@@ -215,5 +215,5 @@ cargo test -p bleep-pat
 
 ---
 
-*Part of the [BLEEP Quantum Trust Network](https://github.com/BleepEcosystem/BLEEP-v1) · Protocol Version 5*
+*Part of the [BLEEP Quantum Trust Network](https://github.com/BleepEcosystem/BLEEP-v1) · Protocol Version 6*
 *© 2026 Muhammad Attahir — Apache 2.0 Licence*

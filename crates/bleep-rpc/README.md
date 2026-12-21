@@ -17,9 +17,10 @@ Copyright © 2025 Muhammad Attahir.
 
 ```
 bleep-rpc
-├── lib.rs       — rpc_routes_with_state(), RpcState, all route handlers
-├── rpc.rs       — Lightweight re-export shim
-└── bin/rpc.rs   — Standalone RPC server binary entry point
+├── lib.rs             — rpc_routes_with_state(), route groups, RpcState, handlers
+├── tests.rs           — unit tests (cfg(test))
+├── tests_sprint8.rs   — Sprint 8 unit tests (cfg(test))
+└── bin/rpc.rs         — Standalone RPC server binary entry point
 ```
 
 `rpc_routes_with_state()` returns a Warp `Filter` that can be plugged directly into the main node binary or run standalone as `bleep-rpc`.

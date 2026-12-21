@@ -5,13 +5,14 @@ All notable changes to the BLEEP Quantum Trust Network are documented in this fi
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-> **Licence note:** Core protocol is Apache 2.0. `bleep-vm` is BSL-1.1 (converts to Apache 2.0 on 2028-07-13). `bleep-ai` is MIT. See [`LICENSE`](./LICENSE), [`NOTICE`](./NOTICE), and per-crate `LICENSE` files for full terms.
+> **Licence note:** Core protocol is dual-licensed MIT or Apache 2.0. `bleep-vm` is BSL-1.1 (converts to Apache 2.0 on 2028-07-13). `bleep-ai` is MIT. See [`LICENSE`](./LICENSE), [`LICENSE-MIT`](./LICENSE-MIT), [`NOTICE`](./NOTICE), and per-crate `LICENSE` files for full terms.
 
 ---
 
 ## [Unreleased]
 
 ### Changed
+- **Repository review remediation (H1–H4, M1–M4):** licensing reconciled across `README`, `NOTICE`, `CONTRIBUTING`, `docs/architecture.md`, and per-crate LICENSE files (dual MIT/Apache-2.0 stated consistently; `bleep-ai` matches its MIT LICENSE; `bleep-vm` keeps BSL-1.1); AI-consensus documentation made honest — the deterministic `AdaptiveModeRecommender` in `legacy_adaptive_logic.rs` replaces the aspirational `AIAdaptiveConsensus` stub and `ai_adaptive_logic.rs` is gone; `.well-known/security.txt` now points at this repository; `cargo-deny` consolidated into the workspace `deny.toml` with CI running `cargo deny check all` and `.cargo/audit.toml`/`deny.toml` ignore lists synced (39 IDs); 56 orphaned source files removed across 13 crates with READMEs updated; `bleep-rpc` unit tests extracted to `src/tests.rs` / `src/tests_sprint8.rs` and `rpc_routes_with_state` split into node-status / transaction / chain-query / validator route-group functions
 - **PBFT protocol V3 coordinated upgrade:** proposals now carry their view and a verifiable count-and-stake-quorum view-change certificate; certified views select deterministic round-based proposers and reset at finalized heights. The message tag is `BLEEP_PBFT_V3`; all validators must upgrade together
 - **PBFT protocol V4 coordinated upgrade:** deterministic stake-weighted fallback rounds visit each eligible validator before repeating a proposer, improving recovery when the primary is unavailable. The message tag is `BLEEP_PBFT_V4`; all validators must upgrade together
 - **PBFT protocol V5 coordinated upgrade:** signed view-change votes carry a prepared-block claim; certified views select and repropose the same prepared block, including after a validator restart. The message tag is `BLEEP_PBFT_V5`; all validators must upgrade together
@@ -27,15 +28,17 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Identity Merkle paths and BLEEP Connect L3 batch roots now use the shared domain-separated, position-bound, versioned commitment format; legacy Merkle roots are incompatible, and empty L3 trees return no root
 - P2P encoded frame-body limit reduced to 2 MiB and enforced before receive-side allocation/deserialization; SAL payload allowance reserves transport overhead
 - Non-genesis block protocol version bumped to 3: block signatures and emergency PoW now use `Block::compute_hash()`; genesis remains pinned to v2 to preserve the chain anchor. v2 nodes are incompatible and must be upgraded together before activation
-- Repository documentation updated to Protocol Version 5 narrative: Proven Execution · Quantum Foundation · Intent Native
+- Repository documentation updated to the Protocol Version 6 narrative: Proven Execution · Quantum Foundation · Intent Native
 - README, ROADMAP, CONTRIBUTING, NOTICE, and BUILDING updated to reflect current architecture and strategic positioning
 - SECURITY.md restored as the vulnerability-disclosure policy with a private reporting address, response SLA, and explicit in-scope components
-- Protocol version references corrected from v4 to v5 across all documentation
+- Protocol version references corrected across all documentation; the authority is `CURRENT_PROTOCOL_VERSION = 6` in `crates/bleep-core/src/block.rs`
 - ROADMAP expanded with explicit mainnet gate requirements and known limitations section
 
 ### Added
 - `.well-known/security.txt` with the vulnerability-reporting contact, policy URL, and expiry
 - `.github/SECURITY.md` and `docs/SECURITY_POLICY.md` pointers to the canonical root `SECURITY.md`
+- Root `LICENSE-MIT` carrying the MIT half of the dual licence referenced by `README`, `NOTICE`, and `CONTRIBUTING`
+- ROADMAP mainnet gate: clear every fixable RustSec advisory triaged in `.cargo/audit.toml` / `deny.toml` by regenerating `Cargo.lock` against crates.io (blocked without registry access; no-fix-upstream PQClean findings may remain with written reasons)
 
 ### Removed
 - Recorded the deletion of `SECURITY.md` in commit `40a940d` and `docs/SECURITY_AUDIT.md` in commit `4d9f61a` (2026-10-26); the disclosure policy is restored, while no standalone audit report is published
@@ -142,7 +145,7 @@ An internal engineering audit of the six core crates (49,677 lines) was complete
 - `docs/glossary.md`: comprehensive ecosystem glossary
 - Per-crate `README.md` for all 19 workspace crates
 - `CHANGELOG.md` (this file)
-- `LICENSE_BSL.md`: rendered BSL-1.1 licence for `bleep-vm`
+- `crates/bleep-vm/LICENSE`: BSL-1.1 licence for `bleep-vm`
 - `WHITEPAPER.md` updated to Protocol Version 5
 
 ### Changed
@@ -280,7 +283,7 @@ Sprint 3 delivers **multi-mode BFT consensus** — PoS-Normal (primary), Emergen
 ### Added
 - `bleep-consensus`: PoS-BFT primary mode — stake-proportional proposer selection, 3,000ms slots
 - `bleep-consensus`: PBFT emergency mode; PoW fallback
-- `bleep-consensus`: `ConsensusOrchestrator` with AI-adaptive mode selection (linfa k-NN)
+- `bleep-consensus`: `ConsensusOrchestrator` with adaptive mode selection (recency-weighted reliability predictor)
 - `bleep-consensus`: `SlashingEngine` — double-sign 33%, equivocation 25%, downtime 0.1%/block
 - `bleep-consensus`: `FinalityManager` — irreversible finalisation at >6,667 bps of total stake
 - `bleep-consensus`: `EpochManager` — 1,000-block mainnet epochs, 100-block testnet epochs

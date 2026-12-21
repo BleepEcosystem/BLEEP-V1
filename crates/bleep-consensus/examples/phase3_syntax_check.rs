@@ -123,6 +123,7 @@ impl SelfHealingOrchestrator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest, Sha256};
 
     #[test]
     fn test_incident_detection() {

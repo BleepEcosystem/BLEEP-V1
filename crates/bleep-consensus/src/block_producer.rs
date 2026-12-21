@@ -35,6 +35,11 @@ use bleep_core::blockchain::Blockchain;
 use bleep_core::transaction::{compact_transaction_size, ZKTransaction, MAX_TRANSACTION_BYTES};
 use bleep_core::transaction_pool::TransactionPool;
 use bleep_sig_availability::{broadcast_block_announcement, BlockId, GossipBroadcaster};
+use bleep_state::cross_shard_2pc::{CommitDecision, CoordinatorManager};
+use bleep_state::cross_shard_transaction::{
+    CrossShardReceipt, CrossShardTransaction, CrossShardTransactionStatus, PrepareVote,
+};
+use bleep_state::shard_registry::{EpochId, ShardId, ShardRegistry};
 use bleep_state::state_manager::StateManager;
 use bleep_zkp::{
     bleep_proof_options, ExtendedBlockPublicInputs, ParallelBatchSigProver, EXTENDED_STARK_MAGIC,
@@ -170,6 +175,148 @@ impl Default for ProducerConfig {
 
 /// Drives the full consensus → VM execution → state commit pipeline.
 /// P2P gossip is handled externally via GossipBridge subscribing to block_tx.
+/// Shard-aware execution layer wired into the block-production hot path:
+/// deterministic keyspace routing plus cross-shard2PC (prepare votes signed
+/// with the local validator SPHINCS+ key, commit execution, receipt
+/// finalization) driven synchronously before a cross-shard transfer may
+/// enter a block. State roots stay in `block.shard_state_root`; per-shard
+/// roots are exposed through the RPC shard routes.
+pub struct ShardLayer {
+    /// Deterministic shard registry (keyspace layout + validator sets).
+    pub registry: Arc<RwLock<ShardRegistry>>,
+    /// Cross-shard two-phase-commit coordinator manager.
+    pub coordinators: Arc<PLMutex<CoordinatorManager>>,
+    /// Local validator SPHINCS+ secret key (signs prepare votes).
+    pub validator_sk: Vec<u8>,
+    /// Local validator SPHINCS+ public key (registered as shard validator).
+    pub validator_pk: Vec<u8>,
+    /// Number of shards in the registry.
+    pub num_shards: u64,
+}
+
+impl ShardLayer {
+    pub fn new(
+        registry: Arc<RwLock<ShardRegistry>>,
+        coordinators: Arc<PLMutex<CoordinatorManager>>,
+        validator_sk: Vec<u8>,
+        validator_pk: Vec<u8>,
+        num_shards: u64,
+    ) -> Self {
+        Self {
+            registry,
+            coordinators,
+            validator_sk,
+            validator_pk,
+            num_shards,
+        }
+    }
+
+    /// Deterministic home shard for an address: registry keyspace match
+    /// first (hex first byte), FNV-1a modulo fallback for other formats.
+    pub fn home_shard(&self, address: &str) -> Option<ShardId> {
+        let key = address.as_bytes();
+        if let Some(shard) = self
+            .registry
+            .read()
+            .ok()
+            .and_then(|guard| guard.find_shard_for_key(key))
+        {
+            return Some(shard);
+        }
+        let mut hash: u64 = 0xcbf29ce484222325;
+        for byte in key {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        Some(ShardId(hash % self.num_shards))
+    }
+
+    /// Run the full2PC lifecycle for a cross-shard transaction: register,
+    /// sign+cast prepare votes for every involved shard, execute commit and
+    /// finalize receipts. Returns the canonical transaction id hex.
+    pub fn drive_cross_shard(
+        &self,
+        sender: &str,
+        receiver: &str,
+        payload: &[u8],
+        nonce: u64,
+        height: u64,
+        state_root: &str,
+    ) -> Result<String, String> {
+        let sender_shard = self
+            .home_shard(sender)
+            .ok_or_else(|| "no home shard for sender".to_string())?;
+        let receiver_shard = self
+            .home_shard(receiver)
+            .ok_or_else(|| "no home shard for receiver".to_string())?;
+        if sender_shard == receiver_shard {
+            return Err("not a cross-shard transaction".to_string());
+        }
+        let involved: std::collections::BTreeSet<ShardId> =
+            [sender_shard, receiver_shard].into_iter().collect();
+        let transaction = CrossShardTransaction::new(
+            payload.to_vec(),
+            involved.clone(),
+            EpochId(height / 100 + 1),
+            nonce,
+        )
+        .map_err(|error| format!("register cross-shard transaction: {error:?}"))?;
+        let transaction_id = transaction.id;
+        let mut coordinators = self.coordinators.lock();
+        coordinators
+            .register_transaction(transaction, height + 32)
+            .map_err(|error| format!("coordinator register: {error}"))?;
+        for shard_id in &involved {
+            let mut vote = PrepareVote {
+                transaction_id,
+                shard_id: *shard_id,
+                can_commit: true,
+                lock_id: None,
+                rejection_reason: None,
+                signature: Vec::new(),
+                vote_height: height,
+            };
+            vote.sign(&self.validator_sk)
+                .map_err(|error| format!("sign prepare vote: {error:?}"))?;
+            match coordinators
+                .process_prepare_vote(transaction_id, vote)
+                .map_err(|error| format!("process prepare vote: {error}"))?
+            {
+                CommitDecision::CommitTransaction | CommitDecision::AwaitingPrepareVotes => {}
+                CommitDecision::AbortTransaction(reason) => {
+                    return Err(format!("2PC aborted: {reason}"))
+                }
+            }
+        }
+        let receipts: std::collections::BTreeMap<ShardId, CrossShardReceipt> = involved
+            .iter()
+            .map(|shard_id| {
+                (
+                    *shard_id,
+                    CrossShardReceipt {
+                        transaction_id,
+                        shard_id: *shard_id,
+                        block_height: height,
+                        status: CrossShardTransactionStatus::Committed,
+                        state_root_after: state_root.to_string(),
+                        merkle_proof: Vec::new(),
+                    },
+                )
+            })
+            .collect();
+        let coordinator = coordinators
+            .get_coordinator_mut(&transaction_id)
+            .ok_or_else(|| "coordinator missing after prepare votes".to_string())?;
+        coordinator
+            .execute_commit()
+            .map_err(|error| format!("execute commit: {error}"))?;
+        coordinator
+            .finalize_commit(receipts)
+            .map_err(|error| format!("finalize commit: {error:?}"))?;
+        Ok(transaction_id.as_hex())
+    }
+}
+
 pub struct BlockProducer {
     blockchain: Arc<RwLock<Blockchain>>,
     tx_pool: Arc<TransactionPool>,
@@ -191,6 +338,8 @@ pub struct BlockProducer {
     view_change_timer: PLMutex<Option<(u64, u64, Instant, bool)>>,
     slot_skips_total: std::sync::atomic::AtomicU64,
     last_error: PLMutex<Option<String>>,
+    /// Optional shard-aware execution layer (registry + cross-shard2PC).
+    shard_layer: Option<Arc<ShardLayer>>,
 }
 
 impl BlockProducer {
@@ -217,6 +366,12 @@ impl BlockProducer {
     /// Attach the PBFT committee and transport shared with inbound P2P handling.
     pub fn set_pbft_finality(&mut self, finality: Arc<LivePbftFinality>) {
         self.pbft_finality = Some(finality);
+    }
+
+    /// Attach the sharding layer so cross-shard transfers run2PC before
+    /// they may be included in a block.
+    pub fn set_shard_layer(&mut self, layer: Arc<ShardLayer>) {
+        self.shard_layer = Some(layer);
     }
 
     /// Share the canonical-state commit gate with inbound block processing.
@@ -324,6 +479,7 @@ impl BlockProducer {
                 view_change_timer: PLMutex::new(None),
                 slot_skips_total: std::sync::atomic::AtomicU64::new(0),
                 last_error: PLMutex::new(None),
+                shard_layer: None,
             },
             block_rx,
         )
@@ -930,6 +1086,46 @@ impl BlockProducer {
                             continue;
                         }
                     };
+
+                // ── Cross-shard gate (Phase 2): a transfer whose sender and
+                // receiver live on different shards must complete the full
+                //2PC lifecycle (register → signed prepare votes → commit →
+                // receipts) before it may enter the block. ──
+                if let Some(layer) = self.shard_layer.as_ref() {
+                    let sender_shard = layer.home_shard(&zt.sender);
+                    let receiver_shard = layer.home_shard(&zt.receiver);
+                    if sender_shard.is_some()
+                        && receiver_shard.is_some()
+                        && sender_shard != receiver_shard
+                    {
+                        match bincode::serde::encode_to_vec(zt, bincode::config::standard()) {
+                            Ok(payload) => {
+                                let height = state.block_height() + 1;
+                                let state_root = hex::encode(state.state_root());
+                                if let Err(error) = layer.drive_cross_shard(
+                                    &zt.sender,
+                                    &zt.receiver,
+                                    &payload,
+                                    zt.nonce,
+                                    height,
+                                    &state_root,
+                                ) {
+                                    warn!(
+                                        "[BlockProducer] cross-shard2PC failed for {}→{}: {error}",
+                                        zt.sender, zt.receiver
+                                    );
+                                    failed_tx_ids.insert(Self::canonical_tx_id(zt));
+                                    continue;
+                                }
+                            }
+                            Err(error) => {
+                                warn!("[BlockProducer] cross-shard payload encode failed: {error}");
+                                failed_tx_ids.insert(Self::canonical_tx_id(zt));
+                                continue;
+                            }
+                        }
+                    }
+                }
                 let block_tx = Transaction {
                     version: zt.version,
                     chain_id: zt.chain_id.clone(),
@@ -2021,5 +2217,125 @@ mod real_transaction_benchmark {
         eprintln!(
             "1000-real-tx benchmark: admitted={admitted}, committed={committed_transactions}, height={height}, tx_health={healthy_transactions}/{TRANSACTION_COUNT}, sphincs_block_signature={healthy_block_signature}, stark={healthy_stark}, signing_ms={signing_ms:.2}, admission_ms={admission_ms:.2}, production_ms={production_ms:.2}, total_ms={total_ms:.2}, production_tps={production_tps:.2}, end_to_end_tps={end_to_end_tps:.2}, block_signature_bytes={block_signature_bytes}, proof_bytes={proof_bytes}"
         );
+    }
+}
+
+#[cfg(test)]
+mod shard_layer_tests {
+    use super::*;
+    use bleep_crypto::tx_signer::generate_tx_keypair;
+    use bleep_state::cross_shard_transaction::TransactionId;
+
+    fn test_layer() -> Arc<ShardLayer> {
+        let (pk, sk) = generate_tx_keypair();
+        let protocol = bleep_core::block::CURRENT_PROTOCOL_VERSION;
+        let mut registry = ShardRegistry::new(EpochId(0), protocol);
+        for shard_number in 0u64..10 {
+            let (start, end) = match shard_number {
+                number @ 0..=4 => {
+                    let base = 0x30 + number * 2;
+                    (vec![base as u8], vec![(base + 2) as u8])
+                }
+                number @ 5..=8 => {
+                    let base = 0x61 + (number - 5);
+                    (vec![base as u8], vec![(base + 1) as u8])
+                }
+                _ => (vec![0x65u8], vec![0x67u8]),
+            };
+            let shard_id = ShardId(shard_number);
+            let assignment = bleep_state::shard_registry::ValidatorAssignment {
+                shard_id,
+                epoch_id: EpochId(0),
+                validators: vec![pk.clone()],
+                proposer_rotation_index: shard_number as usize,
+            };
+            registry
+                .add_shard(bleep_state::shard_registry::Shard::new(
+                    shard_id,
+                    EpochId(0),
+                    assignment,
+                    start,
+                    end,
+                ))
+                .expect("valid test shard");
+        }
+        let registry = Arc::new(RwLock::new(registry));
+        let coordinators = Arc::new(PLMutex::new(CoordinatorManager::new()));
+        {
+            let mut guard = coordinators.lock();
+            for shard_number in 0u64..10 {
+                guard
+                    .set_shard_validator_keys(ShardId(shard_number), vec![pk.clone()])
+                    .expect("validator key registration");
+            }
+        }
+        Arc::new(ShardLayer::new(registry, coordinators, sk, pk, 10))
+    }
+
+    #[test]
+    fn home_shard_maps_hex_keyspace_deterministically() {
+        let layer = test_layer();
+        assert_eq!(
+            layer.home_shard("0000000000000000000000000000000000000000"),
+            Some(ShardId(0))
+        );
+        assert_eq!(layer.home_shard("2abc"), Some(ShardId(1)));
+        assert_eq!(layer.home_shard("5def"), Some(ShardId(2)));
+        assert_eq!(layer.home_shard("9abc"), Some(ShardId(4)));
+        assert_eq!(layer.home_shard("aaaa"), Some(ShardId(5)));
+        assert_eq!(layer.home_shard("bbbb"), Some(ShardId(6)));
+        assert_eq!(layer.home_shard("eeee"), Some(ShardId(9)));
+        assert_eq!(layer.home_shard("ffff"), Some(ShardId(9)));
+        // Non-hex formats fall back to the FNV-1a modulo path, never None.
+        assert!(layer.home_shard("not-a-hex-address").is_some());
+    }
+
+    #[test]
+    fn drive_cross_shard_completes_full_lifecycle() {
+        let layer = test_layer();
+        let payload = b"cross-shard transfer payload".to_vec();
+        let tx_hex = layer
+            .drive_cross_shard(
+                "0000000000000000000000000000000000000000",
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                &payload,
+                7,
+                100,
+                "deadbeef",
+            )
+            .expect("cross-shard2PC must commit");
+        assert_eq!(tx_hex.len(), 64);
+        let managers = &layer.coordinators;
+        let mut guard = managers.lock();
+        // Mirror the production scheduler sweep: committed coordinators are
+        // archived by advance_block on the next height tick.
+        guard.advance_block(100);
+        assert_eq!(
+            guard.active_count(),
+            0,
+            "transaction must leave the active set"
+        );
+        let mut id_bytes = [0u8; 32];
+        id_bytes.copy_from_slice(&hex::decode(&tx_hex).expect("hex id"));
+        assert!(
+            guard.get_terminal(&TransactionId(id_bytes)).is_some(),
+            "committed transaction must be in the terminal archive"
+        );
+    }
+
+    #[test]
+    fn drive_cross_shard_rejects_same_shard_transfer() {
+        let layer = test_layer();
+        let error = layer
+            .drive_cross_shard(
+                "0000000000000000000000000000000000000000",
+                "0123456789abcdef0123456789abcdef01234567",
+                b"payload".to_vec().as_slice(),
+                1,
+                100,
+                "root",
+            )
+            .expect_err("same-shard transfer must be rejected");
+        assert!(error.contains("not a cross-shard"));
     }
 }

@@ -150,9 +150,8 @@ bleep (root binary)
 | Core protocol (`bleep-core`, `bleep-consensus`, `bleep-state`, `bleep-rpc`, `bleep-p2p`, `bleep-pat`, `bleep-scheduler`, `bleep-indexer`, `bleep-telemetry`, `bleep-wallet-core`, `bleep-zkp`, `bleep-economics`, `bleep-governance`, `bleep-auth`, `bleep-interop`, `bleep-cli`, `bleep-crypto`) | MIT OR Apache-2.0 |
 | `bleep-ai` | MIT |
 | `bleep-vm` | **BSL-1.1** (converts to Apache-2.0 on **2028-07-13**) |
-| `smart-contracts/` | GNU GPL v3 |
 | `docs/` | CC-BY-4.0 |
-| Root workspace | Apache-2.0 |
+| Root workspace | MIT OR Apache-2.0 |
 
 ---
 

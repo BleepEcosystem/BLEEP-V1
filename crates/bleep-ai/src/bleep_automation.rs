@@ -1,3 +1,9 @@
+//! ARCHIVED — Cleanup PR-2 (orphan reconciliation).
+//! Reason: Cannot compile: references crate::state_merkle / crate::p2p, which do not exist in bleep-ai. AI-subsystem file retained per standing policy (never deleted).
+//! Disposition: ARCHIVE. Not part of any module tree; retained in-tree
+//! per standing policy (no orphan/AI file deletions). Full table:
+//! ORPHAN_DISPOSITIONS.md.
+
 use std::sync::{Arc, Mutex};
 use std::collections::HashMap;
 use log::{info, warn, error};

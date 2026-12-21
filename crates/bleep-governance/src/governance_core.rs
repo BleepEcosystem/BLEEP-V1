@@ -176,6 +176,42 @@ impl Vote {
         hasher.update(self.vote_epoch.to_le_bytes());
         hasher.finalize().to_vec()
     }
+
+    /// PR-1 (Scope A): verify this vote's signature.
+    ///
+    /// Wire format: `signature = public_key (SPHINCS+ pk bytes) || detached
+    /// signature`, over `compute_hash(proposal_id)` — the canonical scheme
+    /// used by transaction signing. The hash binds validator identity,
+    /// proposal id, approval bit, stake and epoch, and the public key must
+    /// derive `validator_id`, so a captured vote cannot be re-targeted at a
+    /// different proposal, stake, epoch, or validator.
+    pub fn verify_signature(&self, proposal_id: &str) -> Result<(), GovernanceError> {
+        // SPHINCS+-SHAKE-256f-SIMPLE public key length (bleep_core::block::SPHINCS_PK_LEN).
+        const SPHINCS_PK_LEN: usize = 64;
+        if self.signature.len() <= SPHINCS_PK_LEN {
+            return Err(GovernanceError::InvalidVoteSignature(
+                "vote is unsigned or truncated (expected public_key || signature)".to_string(),
+            ));
+        }
+        let (pk, signature) = self.signature.split_at(SPHINCS_PK_LEN);
+        if !bleep_crypto::account_address_matches_public_key(&self.validator_id, pk) {
+            return Err(GovernanceError::InvalidVoteSignature(
+                "validator id does not match the signing public key".to_string(),
+            ));
+        }
+        let payload = self.compute_hash(proposal_id);
+        if !bleep_crypto::verify_tx_signature_for_address(
+            &payload,
+            signature,
+            pk,
+            &self.validator_id,
+        ) {
+            return Err(GovernanceError::InvalidVoteSignature(
+                "signature verification failed".to_string(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Tally result: vote counts and voting power
@@ -285,6 +321,12 @@ pub enum GovernanceError {
 
     #[error("No votes cast")]
     NoVotesCast,
+
+    #[error("Invalid vote signature: {0}")]
+    InvalidVoteSignature(String),
+
+    #[error("Vote epoch mismatch: vote is for epoch {0}, current epoch is {1}")]
+    VoteEpochMismatch(u64, u64),
 }
 
 /// On-chain governance proposal
@@ -400,6 +442,19 @@ impl Proposal {
 
         if !self.voting_window.is_active(current_epoch) {
             return Err(GovernanceError::VotingWindowExpired);
+        }
+
+        // PR-1 (Scope A): unsigned, malformed, or misattributed votes are
+        // rejected here — this is the single choke point every cast vote
+        // passes through (engine, CLI, tests).
+        vote.verify_signature(&self.id)?;
+
+        // Replay protection: a vote must be cast at the epoch it claims.
+        if vote.vote_epoch != current_epoch {
+            return Err(GovernanceError::VoteEpochMismatch(
+                vote.vote_epoch,
+                current_epoch,
+            ));
         }
 
         // Check double voting
@@ -903,14 +958,165 @@ mod tests {
         );
         proposal.state = ProposalState::Voting;
 
-        let vote1 = Vote::new("val-1".to_string(), true, 1000, 2, vec![1, 2, 3]);
-        let vote2 = Vote::new("val-1".to_string(), false, 1000, 2, vec![4, 5, 6]);
+        // PR-1 (Scope A): votes must carry a valid signature; the second vote
+        // uses the same validator identity and must hit the double-vote guard.
+        let (pk, sk) = bleep_crypto::tx_signer::generate_tx_keypair();
+        let address = bleep_crypto::tx_signer::derive_account_address(&pk);
+        let mut vote1 = Vote::new(address.clone(), true, 1000, 2, Vec::new());
+        let payload1 = vote1.compute_hash("prop-1");
+        vote1.signature = [pk.clone(), sign_with(&payload1, &sk)].concat();
+        let mut vote2 = Vote::new(address, false, 1000, 2, Vec::new());
+        let payload2 = vote2.compute_hash("prop-1");
+        vote2.signature = [pk, sign_with(&payload2, &sk)].concat();
 
         assert!(proposal.cast_vote(vote1, 2).is_ok());
         assert!(matches!(
             proposal.cast_vote(vote2, 2),
             Err(GovernanceError::DoubleVoting(_))
         ));
+    }
+
+    fn sign_with(payload: &[u8], sk: &[u8]) -> Vec<u8> {
+        bleep_crypto::tx_signer::sign_tx_payload(payload, sk).expect("test vote must be signable")
+    }
+
+    /// Build a fully signed vote whose `validator_id` is the address derived
+    /// from a fresh SPHINCS+ keypair (PR-1 Scope A test helper).
+    fn signed_vote(proposal_id: &str, approval: bool, stake: u128, epoch: u64) -> (String, Vote) {
+        let (pk, sk) = bleep_crypto::tx_signer::generate_tx_keypair();
+        let address = bleep_crypto::tx_signer::derive_account_address(&pk);
+        let mut vote = Vote::new(address.clone(), approval, stake, epoch, Vec::new());
+        let payload = vote.compute_hash(proposal_id);
+        vote.signature = [pk, sign_with(&payload, &sk)].concat();
+        (address, vote)
+    }
+
+    #[test]
+    fn test_rejects_unsigned_and_malformed_votes() {
+        let voting_window = VotingWindow::new(2, 4).unwrap();
+        let mut proposal = Proposal::new(
+            "prop-sig".to_string(),
+            ProposalType::ProtocolParameter,
+            "Test".to_string(),
+            "Test".to_string(),
+            voting_window,
+            5,
+            67,
+            GovernancePayload::ProtocolParameterChange {
+                rule_name: "BLOCK_TIME".to_string(),
+                new_value: 6000,
+            },
+            1,
+        );
+        proposal.state = ProposalState::Voting;
+
+        // Empty signature.
+        let (_, unsigned) = signed_vote("prop-sig", true, 1000, 2);
+        let mut unsigned = unsigned;
+        unsigned.signature.clear();
+        assert!(matches!(
+            proposal.cast_vote(unsigned, 2),
+            Err(GovernanceError::InvalidVoteSignature(_))
+        ));
+
+        // Truncated signature (public key only).
+        let (_, mut truncated) = signed_vote("prop-sig", true, 1000, 2);
+        truncated.signature.truncate(32);
+        assert!(matches!(
+            proposal.cast_vote(truncated, 2),
+            Err(GovernanceError::InvalidVoteSignature(_))
+        ));
+
+        // Tampered signature bytes.
+        let (_, mut tampered) = signed_vote("prop-sig", true, 1000, 2);
+        let last = tampered.signature.len() - 1;
+        tampered.signature[last] ^= 0xFF;
+        assert!(matches!(
+            proposal.cast_vote(tampered, 2),
+            Err(GovernanceError::InvalidVoteSignature(_))
+        ));
+    }
+
+    #[test]
+    fn test_rejects_votes_for_mismatched_validator_identity() {
+        let voting_window = VotingWindow::new(2, 4).unwrap();
+        let mut proposal = Proposal::new(
+            "prop-id".to_string(),
+            ProposalType::ProtocolParameter,
+            "Test".to_string(),
+            "Test".to_string(),
+            voting_window,
+            5,
+            67,
+            GovernancePayload::ProtocolParameterChange {
+                rule_name: "BLOCK_TIME".to_string(),
+                new_value: 6000,
+            },
+            1,
+        );
+        proposal.state = ProposalState::Voting;
+
+        // Signature valid for address A, but claimed validator id is address B.
+        let (address_a, mut vote) = signed_vote("prop-id", true, 1000, 2);
+        let (address_b, _) = signed_vote("prop-id", true, 1000, 2);
+        assert_ne!(address_a, address_b);
+        vote.validator_id = address_b;
+        assert!(matches!(
+            proposal.cast_vote(vote, 2),
+            Err(GovernanceError::InvalidVoteSignature(_))
+        ));
+    }
+
+    #[test]
+    fn test_rejects_vote_epoch_mismatch() {
+        let voting_window = VotingWindow::new(2, 8).unwrap();
+        let mut proposal = Proposal::new(
+            "prop-epoch".to_string(),
+            ProposalType::ProtocolParameter,
+            "Test".to_string(),
+            "Test".to_string(),
+            voting_window,
+            5,
+            67,
+            GovernancePayload::ProtocolParameterChange {
+                rule_name: "BLOCK_TIME".to_string(),
+                new_value: 6000,
+            },
+            1,
+        );
+        proposal.state = ProposalState::Voting;
+
+        // Validly signed vote that claims epoch 3 while cast at epoch 4:
+        // a replayed vote from another epoch must not be accepted.
+        let (_, vote) = signed_vote("prop-epoch", true, 1000, 3);
+        assert!(matches!(
+            proposal.cast_vote(vote, 4),
+            Err(GovernanceError::VoteEpochMismatch(3, 4))
+        ));
+    }
+
+    #[test]
+    fn test_accepts_validly_signed_vote() {
+        let voting_window = VotingWindow::new(2, 4).unwrap();
+        let mut proposal = Proposal::new(
+            "prop-ok".to_string(),
+            ProposalType::ProtocolParameter,
+            "Test".to_string(),
+            "Test".to_string(),
+            voting_window,
+            5,
+            67,
+            GovernancePayload::ProtocolParameterChange {
+                rule_name: "BLOCK_TIME".to_string(),
+                new_value: 6000,
+            },
+            1,
+        );
+        proposal.state = ProposalState::Voting;
+
+        let (_, vote) = signed_vote("prop-ok", true, 1000, 2);
+        assert!(proposal.cast_vote(vote, 2).is_ok());
+        assert_eq!(proposal.votes.len(), 1);
     }
 
     #[test]

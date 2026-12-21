@@ -1,3 +1,9 @@
+//! ARCHIVED — Cleanup PR-2 (orphan reconciliation).
+//! Reason: Legacy TCP listener design superseded by live p2p_node + onion/dark/multi-hop routing; imports crate-root items that no longer exist.
+//! Disposition: ARCHIVE. Not part of any module tree; retained in-tree
+//! per standing policy (no orphan/AI file deletions). Full table:
+//! ORPHAN_DISPOSITIONS.md.
+
 use crate::gossip_protocol::GossipProtocol;
 use crate::message_protocol::P2PMessage;
 use crate::peer_manager::PeerManager;

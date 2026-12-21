@@ -32,6 +32,14 @@ pub mod registry;
 pub mod state_diff;
 pub mod token;
 
+// === Cleanup PR-2: previously-orphaned modules (integrated) ===
+// `pat_engine` is the RocksDB-persistent PAT registry (shares the crate's
+// rocksdb dependency; its types live under the `pat_engine::` namespace and
+// do not collide with the v2 re-exports above). `asset_token` holds the
+// standalone PATConfig supply-cap type.
+pub mod asset_token;
+pub mod pat_engine;
+
 pub use error::{PATError, PATResult};
 pub use gas_model::PATGasModel;
 pub use intent::{

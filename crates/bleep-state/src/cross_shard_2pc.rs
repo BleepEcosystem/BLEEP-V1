@@ -413,6 +413,15 @@ impl CoordinatorManager {
         self.coordinators.get(transaction_id)
     }
 
+    /// Terminal (committed/aborted/archived) coordinator snapshot lookup
+    /// for RPC inspection of finished cross-shard transactions.
+    pub fn get_terminal(
+        &self,
+        transaction_id: &TransactionId,
+    ) -> Option<&CoordinatorStateSnapshot> {
+        self.terminal_transactions.get(transaction_id)
+    }
+
     /// Get mutable reference to a coordinator
     pub fn get_coordinator_mut(
         &mut self,

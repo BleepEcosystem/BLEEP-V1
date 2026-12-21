@@ -44,11 +44,11 @@ All workflows live in `.github/workflows/`:
 
 ```bash
 cargo audit --deny warnings                 # requires cargo-audit
-cargo deny --config .github-deny.toml check all   # requires cargo-deny
+cargo deny check all   # requires cargo-deny
 ```
 
 Advisory triage lives in `.cargo/audit.toml` (cargo-audit) and
-`.github-deny.toml` (cargo-deny: licenses/bans/sources/advisories). Both are
+`deny.toml` (cargo-deny: licenses/bans/sources/advisories). Both are
 enforced by the Security workflow and must list the same advisory IDs.
 
 ## Running Workflows
@@ -114,11 +114,11 @@ make ci
 **cargo-audit fails**
 - Check the advisory in https://rustsec.org/advisories/. If it does not
   affect this workspace (or has no fix yet), add the ID to
-  `.cargo/audit.toml` **and** `.github-deny.toml` (with a reason); otherwise
+  `.cargo/audit.toml` **and** `deny.toml` (with a reason); otherwise
   upgrade the affected dependency.
 
 **cargo-deny fails**
-- Bans/licenses/sources policy is in `.github-deny.toml`. Prefer fixing the
+- Bans/licenses/sources policy is in `deny.toml`. Prefer fixing the
   dependency over adding an exception.
 
 **Build timeout**

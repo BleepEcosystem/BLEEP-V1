@@ -164,5 +164,5 @@ End-to-end interchain demo: `bash ./demo_interchain.sh` (requires Sepolia RPC UR
 
 ---
 
-*Part of the [BLEEP Quantum Trust Network](https://github.com/BleepEcosystem/BLEEP-v1) · Protocol Version 5*
+*Part of the [BLEEP Quantum Trust Network](https://github.com/BleepEcosystem/BLEEP-v1) · Protocol Version 6*
 *© 2026 Muhammad Attahir — Apache 2.0 Licence*
