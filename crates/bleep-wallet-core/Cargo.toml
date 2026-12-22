@@ -9,8 +9,6 @@ license     = "MIT"
 [dependencies]
 bleep-crypto = { path = "../bleep-crypto" }
 # Async
-tokio        = { version = "1.37", features = ["full"] }
-async-trait  = "0.1.80"
 
 # Logging & errors
 log          = "0.4"
@@ -19,35 +17,28 @@ thiserror    = "1.0"
 # Serialisation
 serde        = { version = "1.0", features = ["derive"] }
 serde_json   = "1.0"
-bincode = { version = "2.0.1", features = ["serde"] }
 
 # Post-quantum crypto
 pqcrypto-traits      = "0.3.5"
 pqcrypto-mlkem = "0.1.1"
-pqcrypto-sphincsplus = "0.7.1"
 
 # Classical crypto
 aes-gcm      = { version = "0.10", features = ["aes"] }
 argon2       = "0.5"
 zeroize      = "1.8"
-blake3       = "1.5"
 sha2         = "0.10"
 sha3         = "0.10"
-blake2       = "0.10"
 
 # HD Wallet / mnemonic
-bip39        = "2.0.1"
+bip39        = { version = "2.0.1", features = ["rand"] }  # Cleanup PR-5: Mnemonic::generate_in for restored tests
 
 # Blockchain utilities (classical; ethers brought in for address handling)
 
 # Storage
-rocksdb      = "0.21"
 
 # Misc
 hex          = "0.4"
 rand         = "0.8"
-rayon        = "1.8"
-uuid         = { version = "1", features = ["v4", "serde"] }
 hkdf         = "0.12"
 pbkdf2       = { version = "0.12", features = ["hmac"] }
 
@@ -58,8 +49,9 @@ pbkdf2       = { version = "0.12", features = ["hmac"] }
 
 [features]
 default = []
-std     = ["serde/std", "tokio/full"]
+std     = ["serde/std"]
 ml      = []
 
 [dev-dependencies]
 tempfile = "3"
+tokio    = { version = "1.37", features = ["full"] }  # Cleanup PR-5: restored src/tests.rs

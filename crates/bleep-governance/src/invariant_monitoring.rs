@@ -118,7 +118,7 @@ impl InvariantThreshold {
         triggers_rollback: bool,
         severity: InvariantSeverity,
     ) -> Result<Self, InvariantError> {
-        if threshold < 0.0 || threshold > 100.0 {
+        if !(0.0..=100.0).contains(&threshold) {
             return Err(InvariantError::InvalidThreshold(format!(
                 "Threshold must be [0, 100], got {}",
                 threshold
@@ -313,20 +313,6 @@ impl InvariantMonitor {
             violated_count: violated as u64,
             is_healthy: violated == 0,
         }
-    }
-
-    /// Reset epoch violations (called at epoch boundary)
-    pub fn reset_epoch_violations(&mut self) {
-        self.violation_counts.clear();
-    }
-
-    /// Get violation history for specific invariant
-    pub fn violation_history_for(&self, invariant_type: InvariantType) -> Vec<&ViolationRecord> {
-        let key = invariant_type.as_str();
-        self.violation_history
-            .iter()
-            .filter(|r| r.invariant_type.as_str() == key)
-            .collect()
     }
 }
 

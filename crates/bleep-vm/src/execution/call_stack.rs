@@ -65,11 +65,6 @@ impl CallStack {
         self.frames.iter().any(|f| f.is_static)
     }
 
-    /// Peek at the topmost frame without removing it.
-    pub fn peek(&self) -> Option<&CallFrame> {
-        self.frames.last()
-    }
-
     /// Accesses the current gas used in the topmost frame.
     pub fn top_gas_used(&self) -> u64 {
         self.frames.last().map_or(0, |f| f.gas_used)

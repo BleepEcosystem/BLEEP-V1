@@ -161,16 +161,6 @@ impl ValidatorSlashingManager {
         Ok(())
     }
 
-    /// Finalize a slashing record (commit to consensus)
-    pub fn finalize_slashing(&mut self, index: usize) -> Result<(), String> {
-        if index >= self.slashing_records.len() {
-            return Err("Invalid slashing record index".to_string());
-        }
-
-        self.slashing_records[index].is_finalized = true;
-        Ok(())
-    }
-
     /// Get total amount slashed for a validator
     pub fn get_slashed_amount(&self, validator_pubkey: &[u8]) -> u64 {
         self.slashed_validators
@@ -187,14 +177,6 @@ impl ValidatorSlashingManager {
     /// Get all slashing records
     pub fn get_all_slashings(&self) -> Vec<&SlashingRecord> {
         self.slashing_records.iter().collect()
-    }
-
-    /// Get slashing records for a shard
-    pub fn get_shard_slashings(&self, shard_id: ShardId) -> Vec<&SlashingRecord> {
-        self.slashing_records
-            .iter()
-            .filter(|r| r.shard_id == shard_id)
-            .collect()
     }
 }
 

@@ -78,13 +78,6 @@ impl TwoPhaseCommitCoordinator {
         }
     }
 
-    /// Process a prepare vote from a shard
-    ///
-    /// SAFETY: Verify vote signature before accepting
-    pub fn receive_prepare_vote(&mut self, vote: PrepareVote) -> Result<CommitDecision, String> {
-        self.receive_prepare_vote_with_keys(vote, &[])
-    }
-
     /// Process a prepare vote with the registered shard validator public keys.
     pub fn receive_prepare_vote_with_keys(
         &mut self,
@@ -474,13 +467,6 @@ impl CoordinatorManager {
     /// Get count of active coordinators
     pub fn active_count(&self) -> usize {
         self.coordinators.len()
-    }
-
-    /// Get iterator over all coordinators
-    pub fn iter_coordinators(
-        &self,
-    ) -> impl Iterator<Item = (&TransactionId, &TwoPhaseCommitCoordinator)> {
-        self.coordinators.iter()
     }
 }
 

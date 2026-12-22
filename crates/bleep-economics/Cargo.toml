@@ -10,33 +10,19 @@ license = "MIT OR Apache-2.0"
 # --- Core Utilities ---
 bleep-core = { path = "../bleep-core" }
 serde = { version = "1.0", features = ["derive"] }
-bincode = { version = "2.0.1", features = ["serde"] }
-hex = "0.4.3"
-rand = "0.8.5"
-log = "0.4"
-env_logger = "0.11"
 tracing = "0.1.40"
 thiserror = "1.0.39"
-anyhow = "1.0.80"
 
 # --- Async & Sync Control ---
-tokio = { version = "1.36", features = ["full"] }
-dashmap = "5.5.3"
-parking_lot = "0.12.1"
 
 # --- Cryptography ---
 sha2 = "0.10.8"
-aes-gcm = "0.10.3"
-aes = "0.8.3"
 pqcrypto-sphincsplus = "0.7.1"
 pqcrypto-traits = "0.3.5"
 
 # --- Numeric Precision ---
-num-rational = "0.4"
 
 # --- Standard Library Ext ---
-itertools = "0.12"
-lazy_static = "1.4"
 
 [dev-dependencies]
 approx = "0.5"

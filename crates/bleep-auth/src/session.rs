@@ -289,10 +289,6 @@ impl SessionManager {
         let now = chrono::Utc::now().timestamp();
         self.issued.retain(|_, claims| claims.exp > now);
     }
-
-    pub fn revoked_count(&self) -> usize {
-        self.revoked.len()
-    }
 }
 
 fn has_minimum_secret_entropy(secret: &[u8]) -> bool {

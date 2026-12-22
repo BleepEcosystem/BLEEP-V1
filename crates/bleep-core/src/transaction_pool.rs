@@ -374,25 +374,6 @@ impl TransactionPool {
             .any(|transaction| transaction.get_hash() == tx_id)
     }
 
-    /// Remove all pending transactions (called after a block is committed).
-    pub async fn clear_pool(&self) {
-        let mut pool = self.pool.lock().await;
-        if let Some(state) = self.state.as_ref() {
-            let changes = pool
-                .iter()
-                .map(|transaction| (durable_transaction_key(&transaction.get_hash()), None))
-                .collect::<Vec<_>>();
-            if let Err(error) = state.lock().update_application_data(&changes) {
-                log::error!("[TxPool] Failed to clear durable mempool: {error}");
-                return;
-            }
-        }
-        pool.clear();
-        self.pool_bytes.store(0, Ordering::Relaxed);
-        self.seen_hashes.lock().await.clear();
-        self.sig_cache.lock().clear();
-    }
-
     /// Remove transactions older than the supplied age.
     pub async fn prune_expired(&self, max_age: chrono::Duration) -> usize {
         let now = chrono::Utc::now().timestamp().max(0) as u64;

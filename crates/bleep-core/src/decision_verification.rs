@@ -91,6 +91,8 @@ impl VerificationResult {
 
 /// Decision Verification Pipeline
 /// Executes all verification steps in strict order
+// Cleanup PR-4: fields' only readers were removed dead pub fns; retained for pipeline state shape.
+#[allow(dead_code)]
 pub struct DecisionVerificationPipeline {
     /// Attestation engine (for signature verification)
     attestation_engine: Arc<Mutex<DecisionAttestationEngine>>,
@@ -330,88 +332,6 @@ impl DecisionVerificationPipeline {
         // All steps passed
         result.passed = true;
         result
-    }
-
-    /// Execute a verified decision on protected state
-    /// PRECONDITION: verify_decision() must have passed
-    pub fn execute_decision(
-        &mut self,
-        attested_decision: &AttestedDecision,
-        verification: &VerificationResult,
-    ) -> Result<(), String> {
-        // Check that verification passed
-        if !verification.passed {
-            return Err(format!(
-                "Cannot execute unverified decision ({}): {}",
-                verification.verification_id,
-                verification
-                    .rejection_reason
-                    .as_deref()
-                    .unwrap_or("unknown reason")
-            ));
-        }
-
-        // Check decision not already executed
-        if attested_decision.executed {
-            return Err(format!(
-                "Decision {} already executed",
-                attested_decision.decision_id
-            ));
-        }
-
-        // Execute based on decision type
-        match &attested_decision.decision {
-            DecisionType::ConsensusModeChange {
-                epoch: _,
-                new_mode: _,
-            } => {
-                // In full implementation, would update consensus mode
-                Ok(())
-            }
-
-            DecisionType::GovernanceExecution {
-                proposal_id,
-                execution_data: _,
-            } => {
-                // In full implementation, would execute governance
-                self.protected_state
-                    .hook_after_governance_execution(proposal_id)
-                    .map_err(|e| e.to_string())
-            }
-
-            DecisionType::AIAdvisory {
-                decision_id: _,
-                advisory_data: _,
-            } => {
-                // AI advisory doesn't directly execute state changes
-                Ok(())
-            }
-
-            DecisionType::ValidatorSlashing {
-                validator_id,
-                amount,
-                reason: _,
-            } => {
-                // Execute slashing on protected state
-                self.protected_state
-                    .hook_slash_validator(validator_id, *amount, "decision_executed")
-                    .map(|_| ())
-                    .map_err(|e| e.to_string())
-            }
-
-            DecisionType::StateRecovery {
-                recovery_height: _,
-                recovery_data: _,
-            } => {
-                // In full implementation, would execute state recovery
-                Ok(())
-            }
-        }
-    }
-
-    /// Update block height (for time-based validation)
-    pub fn update_block_height(&mut self, new_height: u64) {
-        self.current_block_height = new_height;
     }
 }
 

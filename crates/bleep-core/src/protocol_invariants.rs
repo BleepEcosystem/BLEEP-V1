@@ -305,12 +305,6 @@ impl ProtocolInvariantEngine {
         Ok(self)
     }
 
-    /// With custom consensus configuration
-    pub fn with_consensus_config(mut self, config: ConsensusInvariantConfig) -> Self {
-        self.consensus_config = config;
-        self
-    }
-
     /// CHECK: Supply invariant - total issuance cannot exceed cap
     pub fn check_supply_invariant(&self) -> InvariantResult<()> {
         if self.current_supply > self.economic_config.supply_cap {
@@ -429,30 +423,6 @@ impl ProtocolInvariantEngine {
                 cryptographic_evidence: Self::compute_proof("insufficient_participation"),
             });
         }
-        Ok(())
-    }
-
-    /// CHECK: Validator lifecycle consistency
-    pub fn check_validator_lifecycle(&self, validator_id: &str) -> InvariantResult<()> {
-        let validator = self.validators.get(validator_id).ok_or_else(|| {
-            InvariantError::ValidatorLifecycleViolation {
-                validator_id: validator_id.to_string(),
-                violation_type: "validator_not_found".to_string(),
-                proof: Self::compute_proof("unknown_validator"),
-            }
-        })?;
-
-        // If exit epoch is set, it must be greater than join epoch
-        if let Some(exit_epoch) = validator.exit_epoch {
-            if exit_epoch <= validator.join_epoch {
-                return Err(InvariantError::ValidatorLifecycleViolation {
-                    validator_id: validator_id.to_string(),
-                    violation_type: "invalid_exit_epoch".to_string(),
-                    proof: Self::compute_proof("exit_epoch_not_after_join_epoch"),
-                });
-            }
-        }
-
         Ok(())
     }
 

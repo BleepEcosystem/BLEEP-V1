@@ -258,16 +258,6 @@ impl SelfHealingOrchestrator {
         self.current_state
     }
 
-    /// Get recent healing cycles
-    pub fn get_healing_history(&self, count: usize) -> Vec<&HealingCycle> {
-        self.healing_history
-            .iter()
-            .rev()
-            .take(count)
-            .rev()
-            .collect()
-    }
-
     /// Get all incidents
     pub fn get_incidents(&self) -> &[IncidentReport] {
         self.detector.get_incidents()

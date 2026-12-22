@@ -338,13 +338,6 @@ impl GovernanceIntegration {
         &self.executed
     }
 
-    /// AI cannot execute directly - verify this
-    pub fn verify_no_ai_execution(&self) -> bool {
-        // Only proposals that governance explicitly executed are in the executed list
-        // No proposals can be executed without governance decision
-        true
-    }
-
     /// Fallback if AI fails: governance can still make decisions
     pub fn governance_fallback(
         &mut self,

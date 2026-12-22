@@ -136,6 +136,8 @@ pub struct DeterministicActivationManager {
     current_protocol_version: u32,
 
     /// Invariant monitor for violation detection
+    // Cleanup PR-4: only readers were removed dead pub fns; field retained for state shape.
+    #[allow(dead_code)]
     invariant_monitor: GlobalInvariantMonitor,
 
     /// Activation history (immutable)
@@ -359,43 +361,9 @@ impl DeterministicActivationManager {
         self.current_protocol_version
     }
 
-    /// Get activation plan
-    pub fn get_plan(&self, proposal_id: &str) -> Option<&ActivationPlan> {
-        self.plans.get(proposal_id)
-    }
-
     /// Get activation history
     pub fn get_history(&self) -> &[ActivationPlan] {
         &self.history
-    }
-
-    /// Check invariants and trigger rollback if needed
-    pub fn check_invariants(
-        &mut self,
-        _shard_id: u32,
-        proposal_id: &str,
-    ) -> Result<bool, ActivationError> {
-        let health = self.invariant_monitor.global_health();
-
-        if !health.is_globally_healthy {
-            warn!(
-                "Invariant violation detected (health: {:.1}%)",
-                health.average_health
-            );
-
-            self.emergency_rollback(
-                proposal_id,
-                0, // Epoch would be set by caller
-                format!(
-                    "Global health {:.1}% below threshold",
-                    health.average_health
-                ),
-            )?;
-
-            return Ok(true);
-        }
-
-        Ok(false)
     }
 }
 

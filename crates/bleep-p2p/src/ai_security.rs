@@ -286,11 +286,6 @@ impl SybilDetector {
         false
     }
 
-    /// Explicitly flag a peer as suspicious.
-    pub fn flag(&self, id: &NodeId) {
-        self.flagged.insert(id.clone(), true);
-    }
-
     pub fn is_flagged(&self, id: &NodeId) -> bool {
         self.flagged.get(id).map(|v| *v).unwrap_or(false)
     }

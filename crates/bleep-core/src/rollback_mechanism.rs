@@ -183,7 +183,8 @@ pub struct RollbackHistoryEntry {
 /// Rollback mechanism
 pub struct RollbackMechanism {
     /// Current rollback state
-    state: RollbackState,
+    // Cleanup PR-5: crate-visible for in-crate restoration tests.
+    pub(crate) state: RollbackState,
 
     /// Snapshots (circular buffer of last 10)
     snapshots: VecDeque<VersionSnapshot>,
@@ -193,10 +194,10 @@ pub struct RollbackMechanism {
     history: Vec<RollbackHistoryEntry>,
 
     /// Current version
-    current_version: ProtocolVersion,
+    pub(crate) current_version: ProtocolVersion,
 
     /// Current epoch
-    current_epoch: u64,
+    pub(crate) current_epoch: u64,
 }
 
 impl RollbackMechanism {
@@ -317,16 +318,10 @@ impl RollbackMechanism {
         Ok(previous_version)
     }
 
-    /// Resume normal operation
-    pub fn resume_normal_operation(&mut self) {
-        self.state = RollbackState::Idle;
-    }
-
     /// Get current state
     pub fn get_state(&self) -> RollbackState {
         self.state
     }
-
     /// Get last snapshot
     pub fn get_last_snapshot(&self) -> Option<&VersionSnapshot> {
         self.snapshots.back()

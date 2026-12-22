@@ -72,17 +72,6 @@ impl PostQuantumProof {
         .map(|(v, _)| v)
         .map_err(|e| format!("Deserialization failed: {e}"))
     }
-
-    /// Proof size in bytes
-    pub fn size_bytes(&self) -> usize {
-        32 + self.transcript.len()
-            + self.signature_bytes.len()
-            + self
-                .merkle_paths
-                .iter()
-                .map(|p| 64 + p.path.len() * 32)
-                .sum::<usize>()
-    }
 }
 
 // =================================================================================================

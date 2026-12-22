@@ -357,19 +357,3 @@ impl AdaptiveConsensus {
         info!("Consensus mode switched to {}", self.consensus_mode);
     }
 }
-
-/// Run self-tests and validation for the cryptographic module
-///
-/// This is a demonstration/testing function showing how to initialize and use
-/// the quantum-resistant cryptography components.
-///
-/// # Example
-///
-/// This function is intended for internal testing and integration verification.
-/// Production code should use the individual cryptographic functions directly.
-pub async fn crypto_self_test() {
-    init_crypto_logging();
-    let _blockchain = BlockchainState::new();
-    let _consensus = AdaptiveConsensus::new();
-    info!("Blockchain initialized with genesis block.");
-}

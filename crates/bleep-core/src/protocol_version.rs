@@ -332,26 +332,6 @@ impl ProtocolVersionManager {
     pub fn get_pending_upgrade(&self) -> Option<&ProtocolSpec> {
         self.pending_upgrade.as_ref()
     }
-
-    /// Cancel pending upgrade
-    pub fn cancel_upgrade(&mut self) -> Result<(), VersionError> {
-        if self.pending_upgrade.is_some() {
-            self.pending_upgrade = None;
-            Ok(())
-        } else {
-            Err(VersionError::InvalidFormat(
-                "No pending upgrade".to_string(),
-            ))
-        }
-    }
-
-    /// Verify version compatibility
-    pub fn verify_compatibility(&self, version: ProtocolVersion) -> Result<(), VersionError> {
-        if !version.is_compatible(self.current_version) {
-            return Err(VersionError::IncompatibleVersion(version.to_string()));
-        }
-        Ok(())
-    }
 }
 
 impl Default for ProtocolVersionManager {

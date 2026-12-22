@@ -12,7 +12,7 @@
 
 #[cfg(test)]
 #[allow(clippy::module_inception)]
-mod phase2_integration_tests {
+mod phase2_tests {
     use crate::shard_ai_extension::*;
     use crate::shard_epoch_binding::*;
     use crate::shard_lifecycle::*;

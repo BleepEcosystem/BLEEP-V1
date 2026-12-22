@@ -160,21 +160,7 @@ pub struct StateSnapshot {
     pub block_num: u64,
 }
 
-impl StateSnapshot {
-    /// Compute the state root from the ordered writes using SHA-256 chaining.
-    pub fn compute_root(writes: &[StateWrite]) -> [u8; 32] {
-        use sha2::{Digest, Sha256};
-        let mut h = Sha256::new();
-        for w in writes {
-            h.update(w.write_index.to_le_bytes());
-            h.update((w.key.len() as u64).to_le_bytes());
-            h.update(&w.key);
-            h.update((w.value.len() as u64).to_le_bytes());
-            h.update(&w.value);
-        }
-        h.finalize().into()
-    }
-}
+impl StateSnapshot {}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // EXECUTION RESULT
@@ -280,14 +266,7 @@ pub struct OptimisationReport {
     pub constants_folded: u32,
 }
 
-impl OptimisationReport {
-    pub fn size_reduction_pct(&self) -> f64 {
-        if self.original_size == 0 {
-            return 0.0;
-        }
-        (1.0 - self.optimised_size as f64 / self.original_size as f64) * 100.0
-    }
-}
+impl OptimisationReport {}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GAS SCHEDULE

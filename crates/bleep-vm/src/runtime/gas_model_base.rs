@@ -116,35 +116,15 @@ impl GasMeter {
         self.charge(cost)
     }
 
-    pub fn charge_memory_pages(&mut self, pages: u32) -> VmResult<()> {
-        let cost = (pages as u64)
-            .checked_mul(self.schedule.memory_per_page)
-            .ok_or(VmError::GasOverflow)?;
-        self.breakdown.memory = self.breakdown.memory.saturating_add(cost);
-        self.charge(cost)
-    }
-
     pub fn charge_storage_write(&mut self, n: usize) -> VmResult<()> {
         let cost = (n as u64).saturating_mul(self.schedule.storage_per_byte);
         self.breakdown.storage_writes = self.breakdown.storage_writes.saturating_add(cost);
         self.charge(cost)
     }
 
-    pub fn charge_storage_read(&mut self) -> VmResult<()> {
-        let cost = self.schedule.storage_per_byte;
-        self.breakdown.storage_reads = self.breakdown.storage_reads.saturating_add(cost);
-        self.charge(cost)
-    }
-
     pub fn charge_cross_call(&mut self) -> VmResult<()> {
         let cost = self.schedule.cross_call_base;
         self.breakdown.cross_calls = self.breakdown.cross_calls.saturating_add(cost);
-        self.charge(cost)
-    }
-
-    pub fn charge_sha256(&mut self, chunks: u64) -> VmResult<()> {
-        let cost = chunks.saturating_mul(self.schedule.sha256_per_chunk);
-        self.breakdown.crypto = self.breakdown.crypto.saturating_add(cost);
         self.charge(cost)
     }
 
@@ -178,10 +158,6 @@ impl GasMeter {
     }
     pub fn op_counts(&self) -> &BTreeMap<WasmOpcode, u64> {
         &self.op_counts
-    }
-
-    pub fn refund_amount(&self, refund_fraction: f64) -> u64 {
-        ((self.used as f64) * refund_fraction.clamp(0.0, 1.0)) as u64
     }
 }
 
@@ -224,10 +200,6 @@ impl AdaptiveGasPricer {
 
     pub fn base_fee(&self) -> u64 {
         (self.base_fee.load(Ordering::Relaxed) + 500) / 1_000
-    }
-
-    pub fn effective_gas_price(&self, tip: u64) -> u64 {
-        self.base_fee().saturating_add(tip)
     }
 }
 

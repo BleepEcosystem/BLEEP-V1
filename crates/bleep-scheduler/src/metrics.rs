@@ -15,15 +15,7 @@ pub struct TaskMetrics {
     pub last_ran_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-impl TaskMetrics {
-    pub fn avg_ms(&self) -> f64 {
-        if self.success_count == 0 {
-            0.0
-        } else {
-            self.total_ms as f64 / self.success_count as f64
-        }
-    }
-}
+impl TaskMetrics {}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SchedulerMetrics {
@@ -84,11 +76,6 @@ impl MetricsStore {
         m.run_count += 1;
         m.timeout_count += 1;
         m.last_ran_at = Some(chrono::Utc::now());
-    }
-
-    pub fn record_skip(&self, id: &TaskId) {
-        self.aggregate.lock().total_skips += 1;
-        self.per_task.entry(id.0.clone()).or_default().skip_count += 1;
     }
 
     pub fn snapshot(&self) -> SchedulerMetrics {

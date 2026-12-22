@@ -84,11 +84,6 @@ impl QuantumKeyPair {
         &self.sign_pk
     }
 
-    /// Return the ML-KEM-1024 public key bytes (for sharing).
-    pub fn kem_public_key_bytes(&self) -> &[u8] {
-        &self.kem_pk
-    }
-
     /// Sign a message with SPHINCS+. Returns a detached signature.
     pub fn sign(&self, message: &[u8]) -> CryptoResult<QuantumSignature> {
         let sk = sphincsshake256fsimple::SecretKey::from_bytes(&self.sign_sk).map_err(|_| {

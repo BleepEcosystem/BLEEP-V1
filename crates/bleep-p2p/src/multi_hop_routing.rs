@@ -132,7 +132,7 @@ impl MultiHopRouting {
             let Some(addr) = self.peer_manager.get_peer_addr(&relay) else {
                 continue;
             };
-            match self.message_protocol.send_message(addr, &message).await {
+            match self.message_protocol.send_message(addr, message).await {
                 Ok(()) => {
                     delivered += 1;
                     debug!(relay = %relay, hop = message.hop_count, "onion relay forwarded");

@@ -401,15 +401,6 @@ impl MerkleTree {
         })
     }
 
-    /// Get a leaf
-    pub fn get_leaf(&self, index: u64) -> MerkleResult<MerkleLeaf> {
-        let position = self
-            .leaf_index
-            .get(&index)
-            .ok_or_else(|| MerkleError::LeafNotFound(format!("Leaf {} not found", index)))?;
-        Ok(self.leaves[*position].clone())
-    }
-
     /// Get number of leaves
     pub fn len(&self) -> usize {
         self.leaves.len()

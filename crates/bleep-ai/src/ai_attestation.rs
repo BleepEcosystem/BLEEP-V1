@@ -357,12 +357,6 @@ impl AIAttestationRecord {
         self.verified_by = Some(verifier);
     }
 
-    /// Mark consensus decision
-    pub fn mark_consensus_decision(&mut self, decision: bool) {
-        self.consensus_decision = Some(decision);
-        self.consensus_at = Some(Self::current_timestamp());
-    }
-
     fn current_timestamp() -> u64 {
         use std::time::{SystemTime, UNIX_EPOCH};
         SystemTime::now()
@@ -419,32 +413,6 @@ impl AIAttestationManager {
         self.records.insert(record.attestation_id.clone(), record);
 
         Ok(())
-    }
-
-    /// Get attestation by ID
-    pub fn get_attestation(&self, attestation_id: &str) -> Option<AIAttestationRecord> {
-        self.records.get(attestation_id).cloned()
-    }
-
-    /// Get all attestations for an epoch
-    pub fn get_epoch_attestations(&self, epoch: u64) -> Vec<AIAttestationRecord> {
-        self.records
-            .values()
-            .filter(|record| record.commitment.epoch == epoch)
-            .cloned()
-            .collect()
-    }
-
-    /// Count approved proposals in epoch
-    pub fn count_approved_in_epoch(&self, epoch: u64) -> usize {
-        self.records
-            .values()
-            .filter(|record| {
-                record.commitment.epoch == epoch
-                    && record.commitment.constraint_approved
-                    && record.consensus_decision == Some(true)
-            })
-            .count()
     }
 
     /// Update epoch

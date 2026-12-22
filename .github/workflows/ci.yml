@@ -349,11 +349,8 @@ jobs:
       - name: Run audit
         run: cargo audit --deny warnings
 
-      - name: Install cargo-deny
-        run: cargo install cargo-deny --version 0.20.2 --locked
-
-      - name: Check dependency policy
-        run: cargo deny check all
+      # cargo-deny runs in .github/workflows/audit-deny.yml (separate job with
+      # finding annotations) so an advisory-database change cannot fail this job.
 
   # ------------------------------------------------------------------ #
   #  7. DEPENDENCY REVIEW (on PRs)                                       #

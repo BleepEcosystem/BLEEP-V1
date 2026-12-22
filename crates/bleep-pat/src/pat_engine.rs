@@ -696,14 +696,6 @@ impl PersistentPATRegistry {
         })
     }
 
-    /// In-memory only (for tests / devnet without a db_path).
-    pub fn in_memory() -> Self {
-        Self {
-            inner: PATRegistry::new(),
-            store: None,
-        }
-    }
-
     fn flush_token(&self, symbol: &str) {
         if let Some(store) = &self.store {
             if let (Some(token), Some(ledger)) = (

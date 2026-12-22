@@ -11,7 +11,6 @@
 // and investor demonstrations.
 
 use serde::{Deserialize, Serialize};
-use serde_json;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -217,19 +216,6 @@ impl MetricsTimeSeries {
         self.slashing_counts.push(metrics.validators_slashed);
         self.recovery_counts.push(metrics.recovery_count as usize);
     }
-
-    pub fn get_latest_metrics(&self) -> Option<(u64, u64, f64)> {
-        if self.epochs.is_empty() {
-            None
-        } else {
-            let idx = self.epochs.len() - 1;
-            Some((
-                self.epochs[idx],
-                self.block_heights[idx],
-                self.finalization_rates[idx],
-            ))
-        }
-    }
 }
 
 /// ═══════════════════════════════════════════════════════════════════════════════
@@ -322,7 +308,6 @@ impl ObservabilityEngine {
         self.current_metrics = new_metrics.clone();
         self.metrics_history.add_snapshot(&new_metrics);
     }
-
     /// Get public dashboard data
     pub fn get_public_dashboard(&self) -> PublicDashboard {
         PublicDashboard {
@@ -341,7 +326,6 @@ impl ObservabilityEngine {
             latest_critical_event: self.critical_events.last().cloned(),
         }
     }
-
     /// Get immutable event log (for verification)
     pub fn get_event_log(&self) -> Vec<ObservableEvent> {
         self.event_log.clone()
@@ -351,7 +335,6 @@ impl ObservabilityEngine {
     pub fn verify_log_integrity(&self) -> bool {
         self.event_log.iter().all(|event| event.verify())
     }
-
     /// Get metrics history for charts
     pub fn get_metrics_history(&self) -> MetricsTimeSeries {
         self.metrics_history.clone()
@@ -376,11 +359,7 @@ pub struct PublicDashboard {
     pub latest_critical_event: Option<ObservableEvent>,
 }
 
-impl PublicDashboard {
-    pub fn to_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(self)
-    }
-}
+impl PublicDashboard {}
 
 /// ═══════════════════════════════════════════════════════════════════════════════
 /// ALERT SYSTEM - REAL-TIME NOTIFICATIONS

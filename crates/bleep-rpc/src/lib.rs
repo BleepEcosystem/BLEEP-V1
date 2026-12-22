@@ -327,29 +327,6 @@ impl RpcState {
     pub fn uptime_secs(&self) -> u64 {
         now_secs().saturating_sub(self.start_time)
     }
-
-    pub fn update_watchdog(
-        &self,
-        highest_known_height: u64,
-        consensus_view: u64,
-        verify_queue_depth: usize,
-        chain_stalled_seconds: u64,
-    ) {
-        self.highest_known_height
-            .store(highest_known_height, std::sync::atomic::Ordering::Relaxed);
-        self.consensus_view
-            .store(consensus_view, std::sync::atomic::Ordering::Relaxed);
-        self.verify_queue_depth
-            .store(verify_queue_depth, std::sync::atomic::Ordering::Relaxed);
-        self.chain_stalled_seconds
-            .store(chain_stalled_seconds, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    pub fn set_degraded_reason(&self, reason: Option<String>) {
-        if let Ok(mut slot) = self.degraded_reason.write() {
-            *slot = reason;
-        }
-    }
 }
 
 impl Default for RpcState {
@@ -564,7 +541,7 @@ fn live_telemetry(st: &RpcState) -> Option<OnChainTelemetry> {
                     id: format!("validator-{index}"),
                     proposals: 0,
                     missed: 0,
-                    stake: u128::from(validator.stake),
+                    stake: validator.stake,
                     is_active: true,
                 })
                 .collect()
@@ -1003,22 +980,6 @@ impl UnstakeRequest {
     pub fn parse(data: &[u8]) -> Result<Self, serde_json::Error> {
         serde_json::from_slice(data)
     }
-}
-
-pub fn parse_tx_request(data: &[u8]) -> Result<TxReq, serde_json::Error> {
-    TxReq::parse(data)
-}
-
-pub fn parse_mint_request(data: &[u8]) -> Result<MintReq, serde_json::Error> {
-    MintReq::parse(data)
-}
-
-pub fn parse_stake_request(data: &[u8]) -> Result<StakeRequest, serde_json::Error> {
-    StakeRequest::parse(data)
-}
-
-pub fn parse_unstake_request(data: &[u8]) -> Result<UnstakeRequest, serde_json::Error> {
-    UnstakeRequest::parse(data)
 }
 
 // ─── Route factory ────────────────────────────────────────────────────────────
@@ -2025,7 +1986,7 @@ fn transaction_routes(
                 // propagation is unavailable on this (route-less) node.
                 let inner = {
                     let mut nonce = [0u8; 16];
-                    nonce.copy_from_slice(&tx_id.as_bytes()[..16.min(tx_id.as_bytes().len())]);
+                    nonce.copy_from_slice(&tx_id.as_bytes()[..16.min(tx_id.len())]);
                     let mut message = bleep_p2p::types::SecureMessage {
                         version: 1,
                         sender_id: p2p_node.node_id.clone(),
@@ -2995,11 +2956,6 @@ async fn handle_rpc_rejection(
         warp::reply::json(&ErrResp { error }),
         status,
     ))
-}
-
-/// Convenience wrapper with zero-state (stub / test mode).
-pub fn rpc_routes() -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
-    rpc_routes_with_state(RpcState::new())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

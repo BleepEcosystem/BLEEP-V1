@@ -24,8 +24,8 @@
 #[cfg(test)]
 mod phase6_adversarial_testnet_tests {
     use crate::adversarial_testnet::*;
-    use crate::scenario_injector::*;
     use crate::observability::*;
+    use crate::scenario_injector::*;
 
     // ═══════════════════════════════════════════════════════════════════════════════
     // VALIDATOR COLLUSION SCENARIOS (5 tests)
@@ -52,6 +52,9 @@ mod phase6_adversarial_testnet_tests {
         let mut testnet = AdversarialTestnet::new(config);
         let before_state = testnet.initialize().expect("Initialize failed");
 
+        while testnet.current_epoch < 10 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(10).expect("Injection failed");
 
         assert_eq!(testnet.state, TestnetRunState::AttackInjected);
@@ -60,7 +63,7 @@ mod phase6_adversarial_testnet_tests {
             testnet.incident_log[0].incident_type,
             DetectedIncidentType::ValidatorMisbehavior
         );
-        
+
         // Verify before state recorded
         assert_eq!(before_state.epoch, 0);
         assert!(!testnet.state_history.is_empty());
@@ -86,6 +89,9 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 20 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(20).expect("Injection failed");
 
         assert_eq!(testnet.metrics.incidents_detected, 1);
@@ -112,8 +118,13 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 15 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(15).expect("Injection failed");
-        testnet.trigger_autonomous_recovery().expect("Recovery failed");
+        testnet
+            .trigger_autonomous_recovery()
+            .expect("Recovery failed");
 
         assert_eq!(testnet.state, TestnetRunState::Recovered);
         assert!(testnet.incident_log[0].state_after.is_some());
@@ -139,6 +150,9 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 12 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(12).expect("Injection failed");
 
         // Verify integrity
@@ -173,6 +187,9 @@ mod phase6_adversarial_testnet_tests {
         assert_eq!(initial_metrics.incidents_detected, 0);
 
         let _ = testnet.initialize();
+        while testnet.current_epoch < 30 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(30).expect("Injection failed");
 
         let updated_metrics = testnet.get_public_metrics();
@@ -202,6 +219,9 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 50 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(50).expect("Injection failed");
 
         assert_eq!(testnet.state, TestnetRunState::AttackInjected);
@@ -230,6 +250,9 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let before = testnet.initialize().expect("Initialize failed");
+        while testnet.current_epoch < 40 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(40).expect("Injection failed");
 
         // Verify before/after state captured
@@ -256,6 +279,9 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 60 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(60).expect("Injection failed");
 
         assert!(testnet.metrics.incidents_detected > 0);
@@ -280,8 +306,13 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 55 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(55).expect("Injection failed");
-        testnet.trigger_autonomous_recovery().expect("Recovery failed");
+        testnet
+            .trigger_autonomous_recovery()
+            .expect("Recovery failed");
 
         assert_eq!(testnet.state, TestnetRunState::Recovered);
     }
@@ -304,13 +335,18 @@ mod phase6_adversarial_testnet_tests {
         };
 
         let mut testnet = AdversarialTestnet::new(config);
-        let before = testnet.initialize().expect("Initialize failed");
+        let _before = testnet.initialize().expect("Initialize failed");
+        while testnet.current_epoch < 45 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(45).expect("Injection failed");
-        testnet.trigger_autonomous_recovery().expect("Recovery failed");
+        testnet
+            .trigger_autonomous_recovery()
+            .expect("Recovery failed");
 
         let history = testnet.get_state_history();
         assert!(history.contains_key(&0)); // Before state
-        assert!(history.len() > 0);
+        assert!(!history.is_empty());
     }
 
     // ═══════════════════════════════════════════════════════════════════════════════
@@ -337,6 +373,9 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 30 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(30).expect("Injection failed");
 
         assert_eq!(
@@ -370,6 +409,9 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 35 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(35).expect("Injection failed");
 
         assert_eq!(testnet.metrics.incidents_detected, 1);
@@ -395,6 +437,9 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 25 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(25).expect("Injection failed");
 
         // Proposal should be rejected
@@ -424,6 +469,9 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 40 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(40).expect("Injection failed");
 
         assert_eq!(testnet.state, TestnetRunState::AttackInjected);
@@ -449,6 +497,9 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 28 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(28).expect("Injection failed");
         testnet
             .execute_upgrade("1.0.0", "1.0.1")
@@ -482,10 +533,16 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet1 = AdversarialTestnet::new(config.clone());
         let _ = testnet1.initialize();
+        while testnet1.current_epoch < 10 {
+            testnet1.advance_epoch().expect("advance");
+        }
         testnet1.inject_scenario(10).expect("Injection 1 failed");
 
         let mut testnet2 = AdversarialTestnet::new(config);
         let _ = testnet2.initialize();
+        while testnet2.current_epoch < 10 {
+            testnet2.advance_epoch().expect("advance");
+        }
         testnet2.inject_scenario(10).expect("Injection 2 failed");
 
         // Same incident type
@@ -557,6 +614,9 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config_restored);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 15 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(15).expect("Injection failed");
 
         assert!(!testnet.incident_log.is_empty());
@@ -604,6 +664,9 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 20 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(20).expect("Injection failed");
 
         // Attack detected automatically
@@ -630,8 +693,13 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 50 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(50).expect("Injection failed");
-        testnet.trigger_autonomous_recovery().expect("Recovery failed");
+        testnet
+            .trigger_autonomous_recovery()
+            .expect("Recovery failed");
 
         assert_eq!(testnet.state, TestnetRunState::Recovered);
         assert!(testnet.incident_log[0].state_after.is_some());
@@ -657,15 +725,20 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 25 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(25).expect("Injection failed");
-        testnet.propose_governance_recovery(RecoveryAction {
-            action_id: "recovery_001".to_string(),
-            recovery_epoch: 26,
-            action_type: "Governance".to_string(),
-            description: "Reject harmful proposal".to_string(),
-            executed: true,
-            execution_time: 0,
-        }).expect("Recovery failed");
+        testnet
+            .propose_governance_recovery(RecoveryAction {
+                action_id: "recovery_001".to_string(),
+                recovery_epoch: 26,
+                action_type: "Governance".to_string(),
+                description: "Reject harmful proposal".to_string(),
+                executed: true,
+                execution_time: 0,
+            })
+            .expect("Recovery failed");
 
         assert_eq!(testnet.state, TestnetRunState::GovernanceActive);
     }
@@ -691,6 +764,9 @@ mod phase6_adversarial_testnet_tests {
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
         let initial_slashed = testnet.metrics.validators_slashed;
+        while testnet.current_epoch < 15 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(15).expect("Injection failed");
         let final_slashed = testnet.metrics.validators_slashed;
 
@@ -739,10 +815,7 @@ mod phase6_adversarial_testnet_tests {
     fn test_27_critical_events_tracked() {
         let mut engine = ObservabilityEngine::new(b"critical_test".to_vec());
 
-        engine.record_event(
-            EventType::AttackDetected,
-            "Attack detected".to_string(),
-        );
+        engine.record_event(EventType::AttackDetected, "Attack detected".to_string());
 
         let dashboard = engine.get_public_dashboard();
         assert!(dashboard.critical_events_count > 0);
@@ -813,6 +886,9 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 20 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(20).expect("Injection failed");
 
         // All three attacks detected
@@ -839,9 +915,14 @@ mod phase6_adversarial_testnet_tests {
         let mut testnet = AdversarialTestnet::new(config);
 
         // Complete automated lifecycle
-        let before = testnet.initialize().expect("Init failed");
+        let _before = testnet.initialize().expect("Init failed");
+        while testnet.current_epoch < 10 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(10).expect("Injection failed");
-        testnet.trigger_autonomous_recovery().expect("Recovery failed");
+        testnet
+            .trigger_autonomous_recovery()
+            .expect("Recovery failed");
 
         // All phases automated, no manual steps
         assert_eq!(testnet.state, TestnetRunState::Recovered);
@@ -877,6 +958,9 @@ mod phase6_adversarial_testnet_tests {
 
         let mut testnet = AdversarialTestnet::new(config);
         let _ = testnet.initialize();
+        while testnet.current_epoch < 15 {
+            testnet.advance_epoch().expect("advance");
+        }
         testnet.inject_scenario(15).expect("Injection failed");
 
         // Get public dashboard (what investors see)
@@ -912,11 +996,17 @@ mod phase6_adversarial_testnet_tests {
         // Run 1
         let mut testnet1 = AdversarialTestnet::new(config.clone());
         let _ = testnet1.initialize();
+        while testnet1.current_epoch < 10 {
+            testnet1.advance_epoch().expect("advance");
+        }
         testnet1.inject_scenario(10).expect("Injection 1 failed");
 
         // Run 2 (identical config)
         let mut testnet2 = AdversarialTestnet::new(config);
         let _ = testnet2.initialize();
+        while testnet2.current_epoch < 10 {
+            testnet2.advance_epoch().expect("advance");
+        }
         testnet2.inject_scenario(10).expect("Injection 2 failed");
 
         // Same results = deterministic execution verified

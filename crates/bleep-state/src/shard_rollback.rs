@@ -12,7 +12,7 @@
 use crate::shard_checkpoint::{CheckpointId, ShardCheckpointManager};
 use crate::shard_fault_detection::FaultEvidence;
 use crate::shard_registry::{EpochId, ShardId, ShardStateRoot};
-use log::{error, info};
+use log::info;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 
@@ -282,30 +282,6 @@ impl RollbackEngine {
         Ok(restored_state)
     }
 
-    /// Verify restored state matches checkpoint
-    ///
-    /// SAFETY: Prevents corrupted rollback.
-    pub fn verify_restored_state(
-        &self,
-        shard_id: ShardId,
-        checkpoint_id: CheckpointId,
-        restored_state_root: &str,
-    ) -> Result<(), String> {
-        let checkpoint = self
-            .checkpoint_manager
-            .get_checkpoint(shard_id, checkpoint_id)
-            .ok_or("Checkpoint not found")?;
-
-        if checkpoint.state_root.root_hash != restored_state_root {
-            return Err(format!(
-                "State root mismatch: expected {}, got {}",
-                checkpoint.state_root.root_hash, restored_state_root
-            ));
-        }
-
-        Ok(())
-    }
-
     /// Complete rollback operation
     ///
     /// SAFETY: Mark rollback as finished.
@@ -321,12 +297,6 @@ impl RollbackEngine {
         Ok(())
     }
 
-    /// Mark rollback as failed (must retry differently)
-    pub fn mark_rollback_failed(&mut self, shard_id: ShardId, record: &mut RollbackRecord) {
-        record.phase = RollbackPhase::Failed;
-        error!("Rollback failed for shard {:?}", shard_id);
-    }
-
     /// Get rollback history for a shard
     pub fn get_rollback_history(&self, shard_id: ShardId) -> Vec<&RollbackRecord> {
         self.rollback_history
@@ -338,11 +308,6 @@ impl RollbackEngine {
     /// Add in-flight cross-shard transaction
     pub fn add_in_flight_transaction(&mut self, tx_id: String, involved_shards: Vec<ShardId>) {
         self.in_flight_txs.insert(tx_id, involved_shards);
-    }
-
-    /// Remove in-flight transaction (when committed)
-    pub fn remove_in_flight_transaction(&mut self, tx_id: &str) {
-        self.in_flight_txs.remove(tx_id);
     }
 
     /// Add state lock for a shard

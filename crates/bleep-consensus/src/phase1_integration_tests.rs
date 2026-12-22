@@ -8,11 +8,10 @@
 // Tests Byzantine scenarios, slashing, finality proofs, etc.
 
 #[cfg(test)]
-mod phase1_integration_tests {
+mod phase1_tests {
     use bleep_consensus::{
-        ConsensusMode, EpochConfig, EpochState, FinalityManager, FinalizyCertificate,
-        FinalityHeader, SlashingEngine, SlashingEvidence, SlashingPenalty, ValidatorIdentity,
-        ValidatorRegistry, ValidatorState,
+        EpochConfig, EpochState, FinalityHeader, FinalityManager, FinalizyCertificate,
+        SlashingEngine, SlashingEvidence, ValidatorIdentity, ValidatorRegistry, ValidatorState,
     };
     use bleep_crypto::SignatureScheme;
     use std::collections::HashMap;
@@ -379,19 +378,20 @@ mod phase1_integration_tests {
 
     #[test]
     fn test_phase1_consensus_mode_immutability_per_epoch() {
-        let config = EpochConfig::new(1000, 0, 1).unwrap();
+        // Cleanup PR-5: adapted to the current EpochState::new(id, mode, start, end)
+        // API (no config argument, no Result) and the epoch-scoped ConsensusMode enum.
+        use bleep_consensus::epoch::ConsensusMode;
 
         // Consensus mode for epoch 0 is determined at the start of epoch 0
         // and cannot change mid-epoch
-        let epoch_0 = EpochState::new(0, &config, ConsensusMode::PosNormal).unwrap();
+        let epoch_0 = EpochState::new(0, ConsensusMode::PosNormal, 0, 999);
         assert_eq!(epoch_0.consensus_mode, ConsensusMode::PosNormal);
-        assert_eq!(epoch_0.locked_mode, Some(ConsensusMode::PosNormal));
 
         // Mode is locked - cannot be changed
         assert!(epoch_0.consensus_mode == ConsensusMode::PosNormal);
 
         // At epoch boundary (height 1000), a new epoch with potentially different mode
-        let epoch_1 = EpochState::new(1, &config, ConsensusMode::PbftFastFinality).unwrap();
+        let epoch_1 = EpochState::new(1, ConsensusMode::PbftFastFinality, 1000, 1999);
         assert_eq!(epoch_1.consensus_mode, ConsensusMode::PbftFastFinality);
 
         // Each epoch independently locks its mode

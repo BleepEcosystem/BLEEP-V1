@@ -279,16 +279,6 @@ impl SparseMerkleTrie {
 
     // ── Bulk helpers ──────────────────────────────────────────────────────────
 
-    /// Bulk-load from an (address, balance, nonce) iterator.
-    pub fn load_from<'a, I>(&mut self, iter: I)
-    where
-        I: IntoIterator<Item = (&'a str, u128, u64)>,
-    {
-        for (addr, bal, nonce) in iter {
-            self.insert(addr, bal, nonce);
-        }
-    }
-
     pub fn len(&self) -> usize {
         self.leaves.len()
     }

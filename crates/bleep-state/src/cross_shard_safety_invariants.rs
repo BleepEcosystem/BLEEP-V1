@@ -211,7 +211,6 @@
 //! 6. **Review slashing evidence**: Byzantine behavior is provable
 //! 7. **Trace recovery paths**: All recovery is consensus-verifiable
 
-use crate::cross_shard_locking::ShardLockManager;
 use crate::cross_shard_transaction::CrossShardTransactionStatus;
 use crate::shard_registry::ShardId;
 use std::collections::BTreeSet;
@@ -243,16 +242,12 @@ impl SafetyVerifier {
         let coordinator = *involved_shards.iter().next().unwrap();
         Ok(coordinator)
     }
-
-    /// Verify locking manager consistency
-    pub fn verify_lock_consistency(manager: &ShardLockManager) -> Result<(), String> {
-        manager.verify_consistency()
-    }
 }
 
 #[cfg(test)]
 mod safety_tests {
     use super::*;
+    use crate::cross_shard_locking::ShardLockManager;
     use crate::cross_shard_transaction::CrossShardTransaction;
     use crate::shard_registry::EpochId;
 

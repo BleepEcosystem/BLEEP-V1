@@ -404,15 +404,6 @@ impl ProposalRecord {
         self.transition_state(ProposalState::Executed, current_epoch, block_height)
     }
 
-    /// Mark proposal as expired
-    pub fn expire(&mut self, current_epoch: u64, block_height: u64) -> Result<(), ProposalError> {
-        if self.state != ProposalState::Voting {
-            return Err(ProposalError::InvalidStateTransition);
-        }
-
-        self.transition_state(ProposalState::Expired, current_epoch, block_height)
-    }
-
     /// Get proposal as immutable archive entry
     pub fn archive_hash(&self) -> Result<Vec<u8>, ProposalError> {
         let serialized = bincode::serde::encode_to_vec(self, bincode::config::standard())
@@ -594,38 +585,12 @@ impl ProposalLifecycleManager {
         self.proposals.get(proposal_id)
     }
 
-    /// Get all proposals
-    pub fn get_all_proposals(&self) -> Vec<&ProposalRecord> {
-        self.proposals.values().collect()
-    }
-
     /// Get proposals in a specific state
     pub fn get_proposals_by_state(&self, state: ProposalState) -> Vec<&ProposalRecord> {
         self.proposals
             .values()
             .filter(|p| p.state == state)
             .collect()
-    }
-
-    /// Create archive of all proposals
-    pub fn create_archive(&self) -> Result<ProposalArchive, ProposalError> {
-        let mut proposal_hashes = Vec::new();
-
-        for proposal in self.proposals.values() {
-            proposal_hashes.push(proposal.archive_hash()?);
-        }
-
-        let mut hasher = Sha256::new();
-        for hash in &proposal_hashes {
-            hasher.update(hash);
-        }
-
-        Ok(ProposalArchive {
-            epoch: self.current_epoch,
-            proposal_count: self.proposals.len(),
-            archive_root: hasher.finalize().to_vec(),
-            proposal_hashes,
-        })
     }
 }
 

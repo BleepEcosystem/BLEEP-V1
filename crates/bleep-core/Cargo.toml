@@ -7,7 +7,6 @@ description = "Core data structures, transaction processing, identity proofing, 
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-ark-std = "0.4.0"
 hex = "0.4.3"
 log = "0.4.21"
 # Serialization & Encoding
@@ -17,9 +16,6 @@ bincode = { version = "2.0.1", features = ["serde"] }
 thiserror = "1.0"
 sha3 = "0.10"
 sha2 = "0.10"
-blake2 = "0.10"
-tiny-keccak = { version = "2.0.2", features = ["sha3"] }
-zeroize = { version = "1.7.0", features = ["zeroize_derive"] }
 # Quantum & Signature (delegated to bleep-crypto)
 # Referenced but implemented in bleep-crypto
 
@@ -33,7 +29,6 @@ bleep-state = { path = "../bleep-state" }
 
 # Async & Concurrency
 tokio = { version = "1.36", features = ["full"] }
-async-trait = "0.1.77"
 parking_lot = "0.12.1"
 tracing = "0.1"
 
@@ -41,15 +36,12 @@ tracing = "0.1"
 chrono = { version = "0.4.34", features = ["serde"] }
 linfa = "0.7.1"
 linfa-clustering = "0.7.1"
-pqcrypto = { version = "0.18.1", optional = true }
-pqcrypto-mlkem = { version = "0.1.1", optional = true }
 pqcrypto-sphincsplus = "0.7.1"
 pqcrypto-traits = "0.3.5"
 linfa-nn = "0.7.2"
 ndarray = "0.15.6"
 bleep-crypto = { path = "../bleep-crypto" }
 bleep-sig-availability = { path = "../bleep-sig-availability" }
-bleep-p2p = { path = "../bleep-p2p" }
 rayon = "1.9"
 
 [dev-dependencies]

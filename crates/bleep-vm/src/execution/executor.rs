@@ -26,8 +26,7 @@
 use crate::crosschain::native_bridge::ConnectBridge;
 use crate::engines::evm_engine::EvmEngine;
 use crate::engines::wasm_engine_adapter::{
-    new_storage_backend, storage_backend_key, SharedStorageBackend, StorageBackend,
-    WasmEngineAdapter,
+    new_storage_backend, storage_backend_key, SharedStorageBackend, WasmEngineAdapter,
 };
 use crate::engines::zk_engine_adapter::ZkEngineAdapter;
 use crate::error::{VmError, VmResult};
@@ -108,14 +107,6 @@ impl Executor {
     /// Build a production executor with all engines registered.
     pub fn production(config: ExecutorConfig) -> Self {
         Self::production_with_shared_storage(config, new_storage_backend())
-    }
-
-    /// Build a production executor with an application-provided persistent storage backend.
-    pub fn production_with_storage_backend(
-        config: ExecutorConfig,
-        backend: Box<dyn StorageBackend>,
-    ) -> Self {
-        Self::production_with_shared_storage(config, Arc::new(parking_lot::RwLock::new(backend)))
     }
 
     fn production_with_shared_storage(

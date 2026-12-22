@@ -206,7 +206,6 @@ impl ConsensusOrchestrator {
 
         false
     }
-
     /// Verify that a block is valid for the given epoch.
     ///
     /// SAFETY: Blocks with incorrect consensus mode are rejected unconditionally.
@@ -289,94 +288,6 @@ impl ConsensusOrchestrator {
             epoch_state,
             blockchain_state,
         )
-    }
-
-    /// Execute PBFT pre-prepare phase for a specific block.
-    ///
-    /// SAFETY: This method should only be called when consensus mode is PbftFastFinality.
-    /// Blocks must already be produced by PoS before this is called.
-    ///
-    /// # Arguments
-    /// * `block` - The block to pre-prepare
-    /// * `epoch_state` - Current epoch state
-    pub fn execute_pbft_pre_prepare(
-        &mut self,
-        _block: &Block,
-        epoch_state: &EpochState,
-    ) -> Result<(), ConsensusError> {
-        // SAFETY: Verify we're in PBFT mode
-        if epoch_state.consensus_mode != ConsensusMode::PbftFastFinality {
-            return Err(ConsensusError::ConsensusModeMismatch {
-                expected: "PBFT".to_string(),
-                got: epoch_state.consensus_mode.as_str().to_string(),
-                epoch: epoch_state.epoch_id,
-            });
-        }
-
-        Err(ConsensusError::ProposalRejected {
-            reason: "PBFT pre-prepare requires registered block-signature verification; the unauthenticated orchestrator path is disabled"
-                .to_string(),
-        })
-    }
-
-    /// Execute PBFT prepare phase for a specific block.
-    ///
-    /// SAFETY: Should only be called after pre-prepare has succeeded.
-    ///
-    /// # Arguments
-    /// * `block_height` - Height of the block being prepared
-    /// * `validator_id` - ID of the validator sending prepare message
-    pub fn execute_pbft_prepare(
-        &mut self,
-        block_height: u64,
-        validator_id: &str,
-        epoch_state: &EpochState,
-    ) -> Result<(), ConsensusError> {
-        // SAFETY: Verify we're in PBFT mode
-        if epoch_state.consensus_mode != ConsensusMode::PbftFastFinality {
-            return Err(ConsensusError::ConsensusModeMismatch {
-                expected: "PBFT".to_string(),
-                got: epoch_state.consensus_mode.as_str().to_string(),
-                epoch: epoch_state.epoch_id,
-            });
-        }
-
-        let _ = (block_height, validator_id);
-        Err(ConsensusError::ProposalRejected {
-            reason:
-                "PBFT prepare votes require a cryptographic signature; ID-only votes are disabled"
-                    .to_string(),
-        })
-    }
-
-    /// Execute PBFT commit phase for a specific block.
-    ///
-    /// SAFETY: Should only be called after prepare phase has reached quorum.
-    ///
-    /// # Arguments
-    /// * `block_height` - Height of the block being committed
-    /// * `validator_id` - ID of the validator sending commit message
-    pub fn execute_pbft_commit(
-        &mut self,
-        block_height: u64,
-        validator_id: &str,
-        epoch_state: &EpochState,
-    ) -> Result<(), ConsensusError> {
-        // SAFETY: Verify we're in PBFT mode
-        if epoch_state.consensus_mode != ConsensusMode::PbftFastFinality {
-            return Err(ConsensusError::ConsensusModeMismatch {
-                expected: "PBFT".to_string(),
-                got: epoch_state.consensus_mode.as_str().to_string(),
-                epoch: epoch_state.epoch_id,
-            });
-        }
-
-        let _ = (block_height, validator_id);
-        Err(ConsensusError::ProposalRejected {
-            reason:
-                "PBFT commit votes require a cryptographic signature; ID-only votes are disabled"
-                    .to_string(),
-        })
     }
 
     /// Get a reference to the engine for a given mode.

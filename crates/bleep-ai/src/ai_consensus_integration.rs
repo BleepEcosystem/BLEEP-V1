@@ -150,11 +150,6 @@ impl ProposalOutcome {
         self.epoch_decided = Some(epoch);
     }
 
-    /// Mark as executing
-    pub fn mark_executing(&mut self) {
-        self.state = ProposalState::Executing;
-    }
-
     /// Mark as executed
     pub fn mark_executed(&mut self, epoch: u64) {
         self.state = ProposalState::Executed;
@@ -305,6 +300,8 @@ pub struct AIConsensusOrchestrator {
     outcomes: BTreeMap<String, ProposalOutcome>,
 
     /// Healing executions linked to proposals
+    // Cleanup PR-4: only readers were removed dead pub fns; field retained for state shape.
+    #[allow(dead_code)]
     healing_executions: BTreeMap<String, HealingExecution>,
 
     /// Current epoch
@@ -358,111 +355,6 @@ impl AIConsensusOrchestrator {
         self.active_proposals.insert(proposal_id.clone(), proposal);
 
         Ok(proposal_id)
-    }
-
-    /// Record consensus decision
-    pub fn record_consensus_decision(
-        &mut self,
-        proposal_id: &str,
-        approved: bool,
-        votes_for: u32,
-        votes_against: u32,
-    ) -> IntegrationResult<()> {
-        let outcome = self.outcomes.get_mut(proposal_id).ok_or_else(|| {
-            IntegrationError::InvalidState(format!("Proposal not found: {}", proposal_id))
-        })?;
-
-        if approved {
-            outcome.mark_approved(votes_for, votes_against, self.current_epoch);
-        } else {
-            outcome.mark_rejected(votes_for, votes_against, self.current_epoch);
-        }
-
-        Ok(())
-    }
-
-    /// Start healing execution for approved proposal
-    pub fn start_healing(
-        &mut self,
-        proposal_id: &str,
-        action: HealingAction,
-    ) -> IntegrationResult<()> {
-        let outcome = self.outcomes.get(proposal_id).ok_or_else(|| {
-            IntegrationError::InvalidState(format!("Proposal not found: {}", proposal_id))
-        })?;
-
-        if outcome.state != ProposalState::Approved {
-            return Err(IntegrationError::HealingNotApplicable(
-                "Proposal not approved".to_string(),
-            ));
-        }
-
-        let execution = HealingExecution {
-            proposal_id: proposal_id.to_string(),
-            action,
-            epoch_started: self.current_epoch,
-            epoch_completed: None,
-            status: HealingStatus::InProgress,
-            completion_evidence: None,
-            metrics_before: BTreeMap::new(),
-            metrics_after: BTreeMap::new(),
-        };
-
-        self.healing_executions
-            .insert(proposal_id.to_string(), execution);
-
-        Ok(())
-    }
-
-    /// Complete healing execution
-    pub fn complete_healing(
-        &mut self,
-        proposal_id: &str,
-        success: bool,
-        metrics_after: BTreeMap<String, f32>,
-    ) -> IntegrationResult<()> {
-        let execution = self
-            .healing_executions
-            .get_mut(proposal_id)
-            .ok_or_else(|| {
-                IntegrationError::InvalidState(format!("Healing not in progress: {}", proposal_id))
-            })?;
-
-        execution.epoch_completed = Some(self.current_epoch);
-        execution.status = if success {
-            HealingStatus::Succeeded
-        } else {
-            HealingStatus::Failed
-        };
-        execution.metrics_after = metrics_after;
-
-        // Update outcome
-        if let Some(outcome) = self.outcomes.get_mut(proposal_id) {
-            if success {
-                outcome.mark_executed(self.current_epoch);
-            } else {
-                outcome.mark_failed("Healing failed".to_string());
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Record AI accuracy
-    pub fn record_ai_accuracy(&mut self, proposal_id: &str, was_correct: bool) {
-        if let Some(outcome) = self.outcomes.get_mut(proposal_id) {
-            outcome.record_accuracy(was_correct);
-        }
-    }
-
-    /// Get proposal outcome
-    pub fn get_outcome(&self, proposal_id: &str) -> Option<ProposalOutcome> {
-        self.outcomes.get(proposal_id).cloned()
-    }
-
-    /// Get all outcomes
-    pub fn get_all_outcomes(&self) -> Vec<ProposalOutcome> {
-        self.outcomes.values().cloned().collect()
     }
 
     /// Update epoch

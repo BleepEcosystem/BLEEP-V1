@@ -10,7 +10,6 @@ description = "BLEEP Blockchain CLI"
 tokio              = { version = "1.36", features = ["full"] }
 serde              = { version = "1.0", features = ["derive"] }
 serde_json         = "1.0"
-tracing            = "0.1.40"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 anyhow             = "1.0.80"
 clap               = { version = "4.5.1", features = ["derive"] }
@@ -23,18 +22,12 @@ bleep-crypto      = { path = "../bleep-crypto" }
 bleep-pat         = { path = "../bleep-pat" }
 bleep-state       = { path = "../bleep-state" }
 bleep-zkp         = { path = "../bleep-zkp" }
-bleep-auth        = { path = "../bleep-auth" }
 bleep-economics   = { path = "../bleep-economics" }
 reqwest           = { version = "0.13.3", features = ["json"] }
-sha3              = "0.10"
 hex               = "0.4"
-base64            = "0.21"
 rpassword         = "7.3"
 zeroize           = "1.8"
-chrono            = { version = "0.4", features = ["serde"] }
-bleep-telemetry   = { path = "../bleep-telemetry" }
 bleep-governance  = { path = "../bleep-governance" }
-bleep-consensus   = { path = "../bleep-consensus" }
 bleep-p2p         = { path = "../bleep-p2p" }
 
 [dev-dependencies]

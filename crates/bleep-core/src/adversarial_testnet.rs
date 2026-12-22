@@ -91,18 +91,7 @@ pub struct StateCommitment {
     pub metrics: StateMetrics,
 }
 
-impl StateCommitment {
-    pub fn compute_commitment(&self) -> Vec<u8> {
-        let mut hasher = Sha256::new();
-        hasher.update(&self.state_hash);
-        hasher.update(self.epoch.to_le_bytes());
-        hasher.update(self.timestamp.to_le_bytes());
-        // Include metrics in commitment
-        let metrics_bytes = serde_json::to_vec(&self.metrics).unwrap_or_default();
-        hasher.update(&metrics_bytes);
-        hasher.finalize().to_vec()
-    }
-}
+impl StateCommitment {}
 
 /// Snapshot of network metrics at a point in time
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -536,7 +525,6 @@ impl AdversarialTestnet {
         }
         Ok(())
     }
-
     /// Trigger autonomous detection and recovery
     pub fn trigger_autonomous_recovery(&mut self) -> Result<(), String> {
         if self.incident_log.is_empty() {
@@ -600,7 +588,6 @@ impl AdversarialTestnet {
 
         Ok(())
     }
-
     /// Get immutable incident log (proves what happened)
     pub fn get_incident_log(&self) -> Vec<IncidentLogEntry> {
         self.incident_log.clone()
@@ -617,7 +604,6 @@ impl AdversarialTestnet {
             .iter()
             .all(|incident| incident.verify_integrity())
     }
-
     /// Get public metrics for dashboard
     pub fn get_public_metrics(&self) -> PublicMetrics {
         self.metrics.clone()

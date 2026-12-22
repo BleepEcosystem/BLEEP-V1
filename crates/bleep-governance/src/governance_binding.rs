@@ -66,12 +66,7 @@ pub enum ProposalOutcome {
     },
 }
 
-impl ProposalOutcome {
-    /// Check if outcome was successful
-    pub fn is_successful(&self) -> bool {
-        matches!(self, ProposalOutcome::Passed { .. })
-    }
-}
+impl ProposalOutcome {}
 
 /// Record of activation of a governance action
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -268,29 +263,6 @@ impl GovernanceConsensusBinding {
         Ok(())
     }
 
-    /// Verify consensus can accept a block with governance actions
-    pub fn verify_block_governance(&self, action_ids: &[String]) -> Result<(), BindingError> {
-        for action_id in action_ids {
-            let action =
-                self.finalized_actions
-                    .get(action_id)
-                    .ok_or(BindingError::ConsensusViolation(format!(
-                        "Action {} not finalized",
-                        action_id
-                    )))?;
-
-            // Check action is approved
-            if !action.approved {
-                return Err(BindingError::ConsensusViolation(format!(
-                    "Action {} was not approved",
-                    action_id
-                )));
-            }
-        }
-
-        Ok(())
-    }
-
     /// Check if governance action can be activated
     pub fn can_activate(&self, action_id: &str) -> Result<bool, BindingError> {
         let action =
@@ -314,55 +286,9 @@ impl GovernanceConsensusBinding {
         Ok(true)
     }
 
-    /// Activate a governance action
-    pub fn activate_action(
-        &mut self,
-        action_id: &str,
-        execution_result: Vec<u8>,
-    ) -> Result<ActivationRecord, BindingError> {
-        let action = self
-            .finalized_actions
-            .get(action_id)
-            .ok_or(BindingError::ConsensusViolation(format!(
-                "Action {} not found",
-                action_id
-            )))?
-            .clone();
-
-        // Check can activate
-        if !self.can_activate(action_id)? {
-            return Err(BindingError::InvalidActivation);
-        }
-
-        // Create activation record
-        let record = ActivationRecord::new(
-            action_id.to_string(),
-            ProposalOutcome::Passed {
-                yes_votes: action.voting_result.yes_votes,
-                no_votes: action.voting_result.no_votes,
-                yes_percentage: action.voting_result.yes_percentage,
-            },
-            self.current_epoch,
-            self.current_block_height,
-            action.voting_proof.clone(),
-            execution_result,
-        )?;
-
-        self.activation_records
-            .insert(action_id.to_string(), record.clone());
-
-        // Archive governance event
-        self.archive_governance_event(&record)?;
-
-        info!(
-            "Governance action {} activated at epoch {}",
-            action_id, self.current_epoch
-        );
-
-        Ok(record)
-    }
-
     /// Archive governance event
+    // Cleanup PR-4: only callers were removed dead pub fns; method retained for API surface.
+    #[allow(dead_code)]
     fn archive_governance_event(&mut self, record: &ActivationRecord) -> Result<(), BindingError> {
         record.verify_hash()?;
         self.governance_archive.push(record.record_hash.clone());
@@ -398,23 +324,6 @@ impl GovernanceConsensusBinding {
     pub fn advance_epoch(&mut self, block_height: u64) {
         self.current_epoch += 1;
         self.current_block_height = block_height;
-    }
-
-    /// Get governance archive root
-    pub fn get_archive_root(&self) -> Result<Vec<u8>, BindingError> {
-        if self.governance_archive.is_empty() {
-            // Genesis archive
-            let mut hasher = Sha256::new();
-            hasher.update(b"BLEEP_GOVERNANCE_GENESIS");
-            return Ok(hasher.finalize().to_vec());
-        }
-
-        let mut hasher = Sha256::new();
-        for event_hash in &self.governance_archive {
-            hasher.update(event_hash);
-        }
-
-        Ok(hasher.finalize().to_vec())
     }
 }
 

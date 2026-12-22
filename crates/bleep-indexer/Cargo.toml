@@ -9,22 +9,15 @@ license = "MIT OR Apache-2.0"
 [dependencies]
 # Serialization
 serde       = { version = "1.0",  features = ["derive"] }
-serde_json  = "1.0"
-bincode = { version = "2.0.1", features = ["serde"] }
 
 # Error handling
 thiserror   = "1.0"
-anyhow      = "1.0"
 
 # Async
 tokio       = { version = "1.36", features = ["full"] }
-async-trait = "0.1"
-futures     = "0.3"
-tokio-stream = "0.1"
 
 # Concurrency
 dashmap     = "5.5"
-parking_lot = "0.12"
 
 # Hashing
 sha3        = "0.10"
@@ -35,7 +28,6 @@ chrono      = { version = "0.4", features = ["serde"] }
 
 # Logging
 log         = "0.4"
-tracing     = "0.1"
 
 [dev-dependencies]
 tokio-test  = "0.4"

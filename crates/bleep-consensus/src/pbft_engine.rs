@@ -2113,24 +2113,6 @@ impl PbftConsensusEngine {
             >= self.stake_quorum
     }
 
-    /// Atomically replace the full voting committee with equal voting power.
-    ///
-    /// Production callers with stake-weighted validators must use
-    /// `set_committee_with_stakes`.
-    ///
-    /// Build and validate the replacement before changing engine state so
-    /// callers never observe a partially updated quorum or key registry.
-    pub fn set_committee(
-        &mut self,
-        validator_keys: Vec<(String, Vec<u8>)>,
-    ) -> Result<(), ConsensusError> {
-        let stakes = validator_keys
-            .iter()
-            .map(|(id, _)| (id.clone(), 1))
-            .collect();
-        self.set_committee_with_stakes(validator_keys, stakes)
-    }
-
     /// Atomically replace committee keys and their active voting-power snapshot.
     pub fn set_committee_with_stakes(
         &mut self,
@@ -2254,60 +2236,6 @@ impl PbftConsensusEngine {
         self.total_validators = self.known_validators.len();
         self.quorum_size = (self.total_validators * 2) / 3 + 1;
         Ok(())
-    }
-
-    /// Register a validator with the public key required to authenticate votes.
-    pub fn add_validator_with_public_key(
-        &mut self,
-        validator_id: String,
-        public_key: Vec<u8>,
-    ) -> Result<(), ConsensusError> {
-        if validator_id.is_empty() || public_key.len() != SPHINCS_PK_LEN {
-            return Err(ConsensusError::ProposalRejected {
-                reason: "Invalid validator ID or SPHINCS+ public key".to_string(),
-            });
-        }
-        sphincsshake256fsimple::PublicKey::from_bytes(&public_key).map_err(|e| {
-            ConsensusError::ProposalRejected {
-                reason: format!("Invalid SPHINCS+ public key: {e:?}"),
-            }
-        })?;
-        if !self.known_validators.contains(&validator_id) {
-            self.total_stake = self.total_stake.checked_add(1).ok_or_else(|| {
-                ConsensusError::ProposalRejected {
-                    reason: "PBFT committee voting stake overflow".to_string(),
-                }
-            })?;
-            self.validator_stakes.insert(validator_id.clone(), 1);
-            self.stake_quorum = minimum_stake_quorum(self.total_stake);
-        }
-        self.known_validators.insert(validator_id.clone());
-        self.validator_pubkeys
-            .insert(validator_id.clone(), public_key);
-        self.total_validators = self.known_validators.len();
-        self.quorum_size = (self.total_validators * 2) / 3 + 1;
-        Ok(())
-    }
-
-    /// Remove a validator (e.g. after slashing or exit).
-    pub fn remove_validator(&mut self, validator_id: &str) {
-        self.known_validators.remove(validator_id);
-        self.validator_pubkeys.remove(validator_id);
-        self.validator_stakes.remove(validator_id);
-        for votes in self.prepare_votes.values_mut() {
-            votes.remove(validator_id);
-        }
-        for votes in self.commit_votes.values_mut() {
-            votes.remove(validator_id);
-        }
-        self.total_stake = self.validator_stakes.values().copied().sum();
-        self.stake_quorum = minimum_stake_quorum(self.total_stake);
-        self.total_validators = self.known_validators.len();
-        self.quorum_size = if self.total_validators > 0 {
-            (self.total_validators * 2) / 3 + 1
-        } else {
-            1
-        };
     }
 
     /// Process a pre-prepare message (block proposal from the leader).

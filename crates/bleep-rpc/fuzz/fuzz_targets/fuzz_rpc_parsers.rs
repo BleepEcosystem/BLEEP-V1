@@ -1,11 +1,14 @@
 #![no_main]
 
-use bleep_rpc::{parse_mint_request, parse_stake_request, parse_tx_request, parse_unstake_request};
+use bleep_rpc::{MintReq, StakeRequest, TxReq, UnstakeRequest};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
-    let _ = parse_tx_request(data);
-    let _ = parse_mint_request(data);
-    let _ = parse_stake_request(data);
-    let _ = parse_unstake_request(data);
+    // The free `parse_*_request` wrappers were removed as dead code in
+    // Cleanup PR-4; the `Type::parse` entry points they delegated to are
+    // still the RPC request-parsing surface, so fuzz those directly.
+    let _ = TxReq::parse(data);
+    let _ = MintReq::parse(data);
+    let _ = StakeRequest::parse(data);
+    let _ = UnstakeRequest::parse(data);
 });

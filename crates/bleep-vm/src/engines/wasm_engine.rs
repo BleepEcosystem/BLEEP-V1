@@ -213,17 +213,6 @@ impl WasmRuntime {
         }
     }
 
-    pub fn with_policy(mut self, policy: SecurityPolicy) -> Self {
-        self.timeout = policy.timeout;
-        self.security_policy = policy;
-        self
-    }
-
-    pub fn with_memory_limit(mut self, limit: MemoryLimit) -> Self {
-        self.mem_limit = limit;
-        self
-    }
-
     // ── Public entry point ────────────────────────────────────────────────────
 
     pub async fn execute(

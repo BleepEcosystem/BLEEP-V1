@@ -231,15 +231,6 @@ impl SlashingEngine {
         }
     }
 
-    /// Create a new slashing engine with custom penalties.
-    pub fn with_penalties(penalties: SlashingPenalty) -> Self {
-        SlashingEngine {
-            penalties,
-            slashing_history: Vec::new(),
-            processed_evidence: HashMap::new(),
-        }
-    }
-
     /// Process evidence and slash the validator.
     ///
     /// SAFETY: This is the entry point for all slashing and verifies evidence
@@ -420,12 +411,6 @@ impl SlashingEngine {
     /// Get the slashing history (immutable audit trail).
     pub fn history(&self) -> &[SlashingEvent] {
         &self.slashing_history
-    }
-
-    /// Check if evidence has already been processed.
-    pub fn has_evidence(&self, validator_id: &str, height: u64) -> bool {
-        self.processed_evidence
-            .contains_key(&(validator_id.to_string(), height))
     }
 
     /// Get the total slashed amount across all events.

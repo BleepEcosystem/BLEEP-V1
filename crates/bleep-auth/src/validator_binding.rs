@@ -205,19 +205,11 @@ impl ValidatorBindingRegistry {
 
     // ── Queries ───────────────────────────────────────────────────────────
 
-    pub fn get_binding(&self, binding_id: &str) -> Option<&ValidatorBinding> {
-        self.bindings.get(binding_id)
-    }
-
     pub fn get_binding_for_validator(&self, validator_id: &str) -> Option<&ValidatorBinding> {
         self.by_validator
             .get(validator_id)
             .and_then(|bid| self.bindings.get(bid))
             .filter(|b| b.active)
-    }
-
-    pub fn total_bindings(&self) -> usize {
-        self.bindings.len()
     }
 }
 

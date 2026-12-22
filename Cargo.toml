@@ -60,10 +60,6 @@ path = "src/bin/executor.rs"
 name = "bleep-loadgen"
 path = "src/bin/bleep-loadgen.rs"
 [[bin]]
-name = "bleep-tps-prepare"
-path = "src/bin/bleep-tps-prepare.rs"
-
-[[bin]]
 name = "bleep-admin-sign"
 path = "src/bin/bleep-admin-sign.rs"
 
@@ -88,15 +84,11 @@ bleep-zkp = { path = "crates/bleep-zkp" }
 bleep-state = { path = "crates/bleep-state" }
 bleep-indexer = { path = "crates/bleep-indexer" }
 bleep-telemetry = { path = "crates/bleep-telemetry" }
-bleep-vm = { path = "crates/bleep-vm" }
 bleep-wallet-core = { path = "crates/bleep-wallet-core" }
 bleep-ai = { path = "crates/bleep-ai" }
 bleep-economics = { path = "crates/bleep-economics" }
 bleep-auth = { path = "crates/bleep-auth" }
 tokio = { version = "1.36", features = ["full"] }
-tokio-stream = "0.1.15"
-tokio-util = { version = "0.7.10", features = ["codec"] }
-async-trait = "0.1.77"
 futures = "0.3.30"
 rayon = "1.8.1"
 parking_lot = "0.12.1"
@@ -106,19 +98,8 @@ bincode = "2.0.1"
 libc = "0.2"
 hex = "0.4.3"
 base64 = "0.21.7"
-blake2 = "0.10.6"
 sha2 = "0.10.8"
 sha3 = "0.10.8"
-tiny-keccak = { version = "2.0.2", features = ["sha3"] }
-zeroize = { version = "1.7.0", features = ["zeroize_derive"] }
-aes-gcm = "0.10.3"
-hkdf = "0.12.4"
-halo2_proofs = "0.3.0"
-ark-r1cs-std = "0.6.0"
-libp2p = "0.56.0"
-rocksdb = { version = "0.21.0", features = ["multi-threaded-cf"] }
-dashmap = "5.5.3"
-lru = "0.18.0"
 warp = { version = "0.4.3", features = ["server"] }
 reqwest = { version = "0.13.3", default-features = false, features = ["json", "rustls"] }
 rand = "0.8.5"
@@ -127,14 +108,12 @@ log = "0.4.21"
 env_logger = "0.11.2"
 tracing = "0.1.40"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
-thiserror = "1.0.56"
 anyhow = "1.0.80"
 config = "0.14.0"
 clap = { version = "4.5.1", features = ["derive"] }
 chrono = { version = "0.4.34", features = ["serde"] }
 pqcrypto = { version = "0.18.1", optional = true }
 pqcrypto-mlkem = { version = "0.1.1", optional = true }
-socket2 = "0.5"
 
 [dev-dependencies]
 tokio-test = "0.4.3"

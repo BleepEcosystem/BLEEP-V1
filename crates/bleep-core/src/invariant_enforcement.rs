@@ -7,7 +7,7 @@
 /// ARCHITECTURAL PRINCIPLE:
 /// The invariant engine cannot be bypassed. All mutations go through these hooks.
 /// No unchecked state changes are possible anywhere in the system.
-use crate::protocol_invariants::{ProtocolInvariantEngine, ValidatorRecord, ValidatorState};
+use crate::protocol_invariants::{ProtocolInvariantEngine, ValidatorRecord};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
@@ -312,51 +312,6 @@ impl ProtectedState {
         Ok(record)
     }
 
-    /// Hook: Validator exit (graceful deactivation)
-    /// INVARIANTS:
-    /// - Validator must be active
-    /// - Exit must be recorded for grace period verification
-    pub fn hook_initiate_validator_exit(
-        &self,
-        validator_id: &str,
-        exit_epoch: u64,
-    ) -> StateTransitionResult<()> {
-        let engine = self
-            .invariant_engine
-            .lock()
-            .map_err(|_| StateTransitionError::InvariantViolation("Lock poisoned".to_string()))?;
-
-        let validator = engine.get_validator(validator_id).ok_or_else(|| {
-            StateTransitionError::ValidatorOperationFailed(format!(
-                "Validator {} does not exist",
-                validator_id
-            ))
-        })?;
-
-        // Can only exit if active
-        if validator.state != ValidatorState::Active {
-            return Err(StateTransitionError::ValidatorOperationFailed(format!(
-                "Cannot exit validator in state {:?}",
-                validator.state
-            )));
-        }
-
-        // Verify exit epoch is after join epoch
-        if exit_epoch <= validator.join_epoch {
-            return Err(StateTransitionError::ValidatorOperationFailed(
-                "Exit epoch must be after join epoch".to_string(),
-            ));
-        }
-
-        log::debug!(
-            "Validator {} exit initiated with exit epoch {}",
-            validator_id,
-            exit_epoch
-        );
-
-        Ok(())
-    }
-
     /// Hook: Validator slashing
     /// INVARIANTS:
     /// - Validator must exist and be active
@@ -416,41 +371,6 @@ impl ProtectedState {
         Ok(remaining_stake)
     }
 
-    /// Hook: Validator ejection (permanent removal)
-    /// INVARIANTS:
-    /// - Validator must be in Slashed state
-    /// - All slashing disputes must be resolved
-    pub fn hook_eject_validator(&self, validator_id: &str) -> StateTransitionResult<()> {
-        let engine = self
-            .invariant_engine
-            .lock()
-            .map_err(|_| StateTransitionError::InvariantViolation("Lock poisoned".to_string()))?;
-
-        let validator = engine.get_validator(validator_id).ok_or_else(|| {
-            StateTransitionError::ValidatorOperationFailed(format!(
-                "Validator {} does not exist",
-                validator_id
-            ))
-        })?;
-
-        // Can only eject if slashed
-        if validator.state != ValidatorState::Slashed {
-            return Err(StateTransitionError::ValidatorOperationFailed(format!(
-                "Cannot eject validator in state {:?}",
-                validator.state
-            )));
-        }
-
-        // Verify no slashed_amount is remaining (grace period passed)
-        if validator.slashed_amount == 0 {
-            return Err(StateTransitionError::ValidatorOperationFailed(
-                "Cannot eject validator without slashing history".to_string(),
-            ));
-        }
-
-        Ok(())
-    }
-
     // ==================== REWARD ISSUANCE HOOKS ====================
 
     /// Hook: Issue rewards (minting new tokens)
@@ -489,32 +409,12 @@ impl ProtectedState {
             .map_err(|_| StateTransitionError::InvariantViolation("Lock poisoned".to_string()))?;
         Ok(engine.get_current_supply())
     }
-
-    /// Query: Check if block is finalized
-    pub fn query_is_finalized(&self, height: u64, block_hash: &str) -> StateTransitionResult<bool> {
-        let engine = self
-            .invariant_engine
-            .lock()
-            .map_err(|_| StateTransitionError::InvariantViolation("Lock poisoned".to_string()))?;
-        Ok(engine.is_finalized(height, block_hash))
-    }
-
-    /// Query: Get validator record
-    pub fn query_validator(
-        &self,
-        validator_id: &str,
-    ) -> StateTransitionResult<Option<ValidatorRecord>> {
-        let engine = self
-            .invariant_engine
-            .lock()
-            .map_err(|_| StateTransitionError::InvariantViolation("Lock poisoned".to_string()))?;
-        Ok(engine.get_validator(validator_id))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol_invariants::ValidatorState;
     use crate::protocol_invariants::BLEEP_UNIT;
 
     #[test]

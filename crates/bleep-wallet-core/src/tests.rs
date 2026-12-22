@@ -4,10 +4,11 @@
 //! Full table: ORPHAN_DISPOSITIONS.md.
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod wallet_tests {
+    use crate::wallet_core::*;
+    use bip39::{Language, Mnemonic};
     use std::sync::Arc;
-    use tokio::sync::Mutex;
+    use std::sync::Mutex;
     use tokio::runtime::Runtime;
 
     #[test]
@@ -16,20 +17,33 @@ mod tests {
         let state_merkle = Arc::new(Mutex::new(StateMerkle::new()));
 
         let wallet = Wallet::new(p2p_node.clone(), state_merkle.clone()).unwrap();
-        
-        assert!(!wallet.address.is_empty(), "Wallet address should not be empty");
+
+        assert!(
+            !wallet.address.is_empty(),
+            "Wallet address should not be empty"
+        );
         assert_eq!(wallet.balance, 0.0, "Initial balance should be zero");
-        assert!(!wallet.public_key.is_empty(), "Public key should be generated");
-        assert!(!wallet.private_key.is_empty(), "Private key should be generated");
+        assert!(
+            !wallet.public_key.is_empty(),
+            "Public key should be generated"
+        );
+        assert!(
+            !wallet.private_key.is_empty(),
+            "Private key should be generated"
+        );
     }
 
     #[test]
     fn test_mnemonic_import() {
-        let mnemonic = Mnemonic::new(Mnemonic::generate_in(Language::English, 24).unwrap(), Language::English);
-        let mnemonic_phrase = mnemonic.phrase();
-        
-        let imported_wallet = Wallet::import_wallet(mnemonic_phrase);
-        assert!(imported_wallet.is_ok(), "Wallet should be successfully imported");
+        // Cleanup PR-5: bip39 has no Mnemonic::new re-wrap; use the generated mnemonic directly.
+        let mnemonic = Mnemonic::generate_in(Language::English, 24).unwrap();
+        let mnemonic_phrase = mnemonic.to_string();
+
+        let imported_wallet = Wallet::import_wallet(&mnemonic_phrase);
+        assert!(
+            imported_wallet.is_ok(),
+            "Wallet should be successfully imported"
+        );
     }
 
     #[test]
@@ -40,13 +54,22 @@ mod tests {
 
         let credentials = wallet.public_key.clone();
         let auth_result = wallet.authenticate(&credentials);
-        
-        assert!(auth_result.is_ok(), "Authentication should succeed with valid credentials");
-        assert!(wallet.authenticated, "Wallet should be authenticated after successful login");
+
+        assert!(
+            auth_result.is_ok(),
+            "Authentication should succeed with valid credentials"
+        );
+        assert!(
+            wallet.authenticated,
+            "Wallet should be authenticated after successful login"
+        );
 
         let invalid_credentials = vec![0, 1, 2, 3];
         let auth_fail = wallet.authenticate(&invalid_credentials);
-        assert!(auth_fail.is_err(), "Authentication should fail with incorrect credentials");
+        assert!(
+            auth_fail.is_err(),
+            "Authentication should fail with incorrect credentials"
+        );
     }
 
     #[test]
@@ -68,8 +91,14 @@ mod tests {
         };
 
         let signed_tx = wallet.sign_transaction(&tx);
-        assert!(signed_tx.is_ok(), "Transaction should be signed successfully");
-        assert!(!signed_tx.unwrap().is_empty(), "Signature should not be empty");
+        assert!(
+            signed_tx.is_ok(),
+            "Transaction should be signed successfully"
+        );
+        assert!(
+            !signed_tx.unwrap().is_empty(),
+            "Signature should not be empty"
+        );
     }
 
     #[test]
@@ -80,7 +109,10 @@ mod tests {
 
         let fee = wallet.optimize_gas_fee("Ethereum");
         assert!(fee.is_ok(), "AI-based gas fee prediction should succeed");
-        assert!(fee.unwrap() > 0.0, "Predicted fee should be greater than zero");
+        assert!(
+            fee.unwrap() > 0.0,
+            "Predicted fee should be greater than zero"
+        );
     }
 
     #[test]
@@ -102,14 +134,19 @@ mod tests {
         };
 
         wallet.store_transaction(tx.clone());
-        let stored_tx = state_merkle.lock().unwrap().get_state(&tx.from);
+        // Cleanup PR-5: bind the guard so the borrowed state outlives the statement.
+        let guard = state_merkle.lock().unwrap();
+        let stored_tx = guard.get_state(&tx.from);
 
-        assert!(stored_tx.is_some(), "Transaction should be stored in blockchain state");
+        assert!(
+            stored_tx.is_some(),
+            "Transaction should be stored in blockchain state"
+        );
     }
 
     #[test]
     fn test_p2p_broadcast_transaction() {
-        let mut rt = Runtime::new().unwrap();
+        let rt = Runtime::new().unwrap();
         rt.block_on(async {
             let p2p_node = Arc::new(P2PNode::new());
             let state_merkle = Arc::new(Mutex::new(StateMerkle::new()));
@@ -128,13 +165,16 @@ mod tests {
             };
 
             let response = wallet.broadcast_transaction(&tx).await;
-            assert!(response.is_ok(), "Transaction should be broadcasted successfully");
+            assert!(
+                response.is_ok(),
+                "Transaction should be broadcasted successfully"
+            );
         });
     }
 
     #[test]
     fn test_finalize_transaction() {
-        let mut rt = Runtime::new().unwrap();
+        let rt = Runtime::new().unwrap();
         rt.block_on(async {
             let p2p_node = Arc::new(P2PNode::new());
             let state_merkle = Arc::new(Mutex::new(StateMerkle::new()));
@@ -153,7 +193,10 @@ mod tests {
             };
 
             let finalize_result = wallet.finalize_transaction(&tx).await;
-            assert!(finalize_result.is_ok(), "Transaction finalization should succeed");
+            assert!(
+                finalize_result.is_ok(),
+                "Transaction finalization should succeed"
+            );
         });
     }
 
@@ -165,7 +208,10 @@ mod tests {
 
         let swap_result = wallet.swap_tokens("Ethereum", "Polygon", 50.0);
         assert!(swap_result.is_ok(), "Token swap should succeed");
-        assert!(!swap_result.unwrap().is_empty(), "Transaction ID should be generated");
+        assert!(
+            !swap_result.unwrap().is_empty(),
+            "Transaction ID should be generated"
+        );
     }
 
     #[test]
@@ -176,6 +222,9 @@ mod tests {
 
         let tx_id = "multi_sig_123";
         let approval_result = wallet.approve_multisig_transaction(tx_id);
-        assert!(approval_result.is_ok(), "Multi-sig transaction approval should succeed");
+        assert!(
+            approval_result.is_ok(),
+            "Multi-sig transaction approval should succeed"
+        );
     }
-          } 
+}

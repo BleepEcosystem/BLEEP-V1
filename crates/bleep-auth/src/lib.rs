@@ -343,18 +343,6 @@ impl AuthService {
 
     // ─── Validator binding ─────────────────────────────────────────────────
 
-    /// Issue a Kyber1024 binding challenge.
-    /// Returns (challenge_id, kyber_ciphertext) to forward to the operator.
-    pub async fn issue_binding_challenge(
-        &self,
-        validator_public_key: &[u8],
-    ) -> AuthResult<(String, Vec<u8>)> {
-        self.validator_bindings
-            .write()
-            .await
-            .issue_challenge(validator_public_key)
-    }
-
     /// Complete validator binding. Requires `Permission::BindValidator`.
     /// Elevates the operator's role set to include `Validator` on success.
     pub async fn bind_validator(

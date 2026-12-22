@@ -334,57 +334,6 @@ impl AIReputationTracker {
             current_epoch, decay_rate
         );
     }
-
-    /// Get aggregate advisory weight for all models
-    /// Used for consensus if multiple AI models provide input
-    pub fn aggregate_advisory_weight(&self) -> u8 {
-        if self.reputations.is_empty() {
-            return 50;
-        }
-
-        let total_weight: u64 = self
-            .reputations
-            .values()
-            .map(|r| r.advisory_weight() as u64)
-            .sum();
-
-        let average = (total_weight / self.reputations.len() as u64) as u8;
-        average.min(100)
-    }
-
-    /// Get all reputations (for auditing)
-    pub fn all_reputations(&self) -> Vec<&AIReputation> {
-        self.reputations.values().collect()
-    }
-
-    /// Generate audit report for a model
-    pub fn audit_report(&self, model_id: &str) -> Result<String, ReputationError> {
-        let rep = self.get_reputation(model_id)?;
-
-        let report = format!(
-            "=== AI Reputation Audit: {} ===\n\
-             Current Score: {}/10000\n\
-             Total Proposals: {}\n\
-             Accepted: {} ({:.1}%)\n\
-             Rejected: {}\n\
-             Issues: {}\n\
-             Rolled Back: {}\n\
-             Advisory Weight: {}/100\n\
-             Last Updated: Epoch {}\n",
-            rep.model_id,
-            rep.score,
-            rep.total_proposals,
-            rep.accepted_count,
-            rep.acceptance_rate(),
-            rep.rejected_count,
-            rep.issue_count,
-            rep.rollback_count,
-            rep.advisory_weight(),
-            rep.last_updated_epoch
-        );
-
-        Ok(report)
-    }
 }
 
 #[cfg(test)]

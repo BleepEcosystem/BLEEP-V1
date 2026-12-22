@@ -210,16 +210,7 @@ pub struct CanonicalBlockContext<'a> {
     pub transfers: &'a [CanonicalTransfer],
 }
 
-impl AccountState {
-    /// Default account state with 10 BLEEP initial balance for pre-testnet
-    pub fn pretestnet_default() -> Self {
-        Self {
-            balance: 1_000_000_000, // 10 BLEEP in microBLEEP
-            nonce: 0,
-            code_hash: None,
-        }
-    }
-}
+impl AccountState {}
 
 // ── In-memory write-back cache entry ─────────────────────────────────────────
 
@@ -446,12 +437,6 @@ impl StateManager {
 
     pub fn get_nonce(&self, address: &str) -> u64 {
         self.get_account(address).nonce
-    }
-
-    pub fn set_code_hash(&mut self, address: &str, hash: [u8; 32]) {
-        let e = self.cache_entry(address);
-        e.state.code_hash = Some(hash);
-        e.dirty = true;
     }
 
     // ── Block lifecycle ──────────────────────────────────────────────────────
@@ -1088,13 +1073,6 @@ impl StateManager {
         Ok(snapshot_path)
     }
 
-    /// Restores a verified snapshot for the configured chain ID.
-    pub fn restore_snapshot(path: &str) -> StateResult<Self> {
-        let chain_id = std::env::var("BLEEP_CHAIN_ID")
-            .unwrap_or_else(|_| bleep_crypto::DEFAULT_CHAIN_ID.to_string());
-        Self::restore_snapshot_for_chain(path, &chain_id)
-    }
-
     /// Restores a snapshot only when its checksum, height, trie, and chain ID
     /// match the snapshot metadata and configured chain.
     pub fn restore_snapshot_for_chain(path: &str, expected_chain_id: &str) -> StateResult<Self> {
@@ -1635,11 +1613,19 @@ fn account_key(address: &str) -> Vec<u8> {
 }
 
 fn pid_suffix() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
+    // Process-wide sequence: two StateManagers created in the same
+    // microsecond (parallel test threads) previously shared one temp path
+    // and deadlocked on RocksDB's LOCK ("lock hold by current process").
+    // subsec_micros fits in 20 bits (< 1_048_576), so the low20 bits are
+    // reserved for the counter and every instance gets a unique directory.
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let micros = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.subsec_micros() as u64)
-        .unwrap_or(0)
+        .unwrap_or(0);
+    (micros << 20) | (SEQ.fetch_add(1, Ordering::Relaxed) & 0xF_FFFF)
 }
 
 // ── Unit tests ────────────────────────────────────────────────────────────────

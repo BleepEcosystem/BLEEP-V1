@@ -21,14 +21,13 @@ use tracing::{info, warn};
 use bleep_connect_adapters::AdapterRegistry;
 use bleep_connect_commitment_chain::{CommitmentChain, Validator};
 use bleep_connect_crypto::ClassicalKeyPair;
-use bleep_connect_layer1_social::{Layer1Social, ProposalResult, RegisteredVoter};
+use bleep_connect_layer1_social::{Layer1Social, RegisteredVoter};
 use bleep_connect_layer2_fullnode::Layer2FullNode;
 use bleep_connect_layer3_zkproof::{Layer3ZKProof, ProofInput};
 use bleep_connect_layer4_instant::Layer4Instant;
 pub use bleep_connect_layer4_instant::{EscrowVerifier, VerifiedEscrow};
 use bleep_connect_types::{
-    BleepConnectError, BleepConnectResult, ChainId, ExecutorProfile, InstantIntent, ProposalType,
-    StateCommitment, TransferStatus, UniversalAddress, Vote,
+    BleepConnectError, BleepConnectResult, ChainId, ExecutorProfile, InstantIntent, TransferStatus,
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -301,15 +300,6 @@ impl BleepConnectOrchestrator {
         Ok(Some(relay.build_relay_tx(&intent)?))
     }
 
-    /// Check the Sepolia relay status of a completed intent.
-    pub fn sepolia_relay_status(
-        &self,
-        tx_hash: &str,
-    ) -> bleep_connect_types::BleepConnectResult<bleep_connect_adapters::RelayStatus> {
-        let relay = bleep_connect_adapters::SepoliaRelay::new()?;
-        relay.relay_status(tx_hash)
-    }
-
     /// Submit an execution proof from an executor.
     pub async fn submit_execution_proof(
         &self,
@@ -399,17 +389,6 @@ impl BleepConnectOrchestrator {
     // BLEEP CONSENSUS INTEGRATION
     // ─────────────────────────────────────────────────────────────────────────
 
-    /// Validate a BLEEP Connect commitment embedded in a BLEEP block header.
-    /// Call this from your consensus module's `validate_block` method.
-    ///
-    /// Returns `Ok(())` if the commitment is valid or if there is none to check.
-    pub fn validate_block_commitment(
-        &self,
-        commitment: &StateCommitment,
-    ) -> BleepConnectResult<()> {
-        self.commitment_chain.validate_commitment(commitment)
-    }
-
     /// Build the BLEEP Connect commitment to embed in the next BLEEP block header.
     /// Call this from your block producer before sealing the block.
     pub fn build_block_commitment(&self) -> BleepConnectResult<Option<BleepConnectCommitment>> {
@@ -460,32 +439,6 @@ impl BleepConnectOrchestrator {
     // ─────────────────────────────────────────────────────────────────────────
     // GOVERNANCE API
     // ─────────────────────────────────────────────────────────────────────────
-
-    pub async fn submit_governance_proposal(
-        &self,
-        proposer: UniversalAddress,
-        proposal_type: ProposalType,
-        title: String,
-        description: String,
-    ) -> BleepConnectResult<[u8; 32]> {
-        let id = self
-            .layer1
-            .submit_proposal(proposer, proposal_type, title, description, vec![])
-            .await?;
-        self.metrics.write().await.total_governance_proposals += 1;
-        Ok(id)
-    }
-
-    pub fn cast_governance_vote(&self, vote: Vote) -> BleepConnectResult<()> {
-        self.layer1.cast_vote(vote)
-    }
-
-    pub async fn finalize_governance_proposal(
-        &self,
-        proposal_id: [u8; 32],
-    ) -> BleepConnectResult<ProposalResult> {
-        self.layer1.finalize_proposal(proposal_id).await
-    }
 
     pub async fn register_voter(&self, voter: RegisteredVoter) {
         self.layer1.register_voter(voter).await;
@@ -538,18 +491,8 @@ impl BleepConnectBuilder {
         }
     }
 
-    /// Configure source-chain escrow verification. Without this, submissions fail closed.
-    pub fn with_escrow_verifier(mut self, verifier: Arc<dyn EscrowVerifier>) -> Self {
-        self.escrow_verifier = Some(verifier);
-        self
-    }
     pub fn data_directory(mut self, path: PathBuf) -> Self {
         self.config.data_directory = path;
-        self
-    }
-
-    pub fn with_layer2(mut self, enabled: bool) -> Self {
-        self.config.enable_layer2 = enabled;
         self
     }
 

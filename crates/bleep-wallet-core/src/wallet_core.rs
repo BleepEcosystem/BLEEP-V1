@@ -196,13 +196,16 @@ pub struct Transaction {
 ///
 /// The private key is wrapped in `Zeroizing<Vec<u8>>` so its memory is zeroed
 /// on drop.  This satisfies the SA-L3 requirement for all secret key material.
+// Cleanup PR-4: fields' only readers were removed dead pub fns; retained for wallet state shape.
+#[allow(dead_code)]
 pub struct Wallet {
     pub address: String,
     pub balance: f64,
     pub authenticated: bool,
     pub public_key: Vec<u8>,
     /// SPHINCS+ secret key — zeroed on drop (SA-L3).
-    private_key: Zeroizing<Vec<u8>>,
+    // Cleanup PR-5: crate-visible for restored tests.
+    pub(crate) private_key: Zeroizing<Vec<u8>>,
     mnemonic: Mnemonic,
     ai_decision_module: Arc<BLEEPAIDecisionModule>,
     consensus_module: Arc<Mutex<BLEEPAdaptiveConsensus>>,
@@ -248,6 +251,82 @@ impl Wallet {
         })
     }
 
+    // ── Authentication ────────────────────────────────────────────────────────
+
+    // ── Signing ───────────────────────────────────────────────────────────────
+
+    /// Sign `tx` using the scheme encoded by this wallet's address.
+    ///
+    /// The V2 payload binds chain ID, account, amount, fee, timestamp, and nonce.
+    /// — a SHA3-256 digest over the transaction fields.  The returned bytes are
+    /// the raw detached signature.
+    ///
+    /// The private key is accessed through `Zeroizing<Vec<u8>>`; it is NOT
+    /// copied or cloned — the slice reference is passed directly to
+    /// versioned signing helper, which zeroes temporary key objects on drop.
+    pub fn sign_transaction(&self, tx: &Transaction) -> Result<Vec<u8>, WalletError> {
+        // Convert float amount to u64 microBLEEP (8 decimals).
+        let amount_micro = (tx.amount * 1e8) as u64;
+        let fee_micro = (tx.fee * 1e8) as u64;
+        let payload = tx_signer::tx_payload_v2(
+            &tx.chain_id,
+            &tx.from,
+            &tx.to,
+            amount_micro,
+            fee_micro,
+            tx.timestamp,
+            tx.nonce,
+        );
+
+        let sig =
+            tx_signer::sign_tx_payload_for_address(&payload, &self.private_key, &self.address)
+                .map_err(WalletError::SigningError)?;
+
+        log::debug!(
+            "[Wallet] Signed tx id={} sig_len={} bytes",
+            tx.id,
+            sig.len()
+        );
+        Ok(sig)
+    }
+
+    // ── AI fee prediction ─────────────────────────────────────────────────────
+
+    // ── P2P broadcast ─────────────────────────────────────────────────────────
+
+    // ── State ─────────────────────────────────────────────────────────────────
+
+    // ── Consensus ────────────────────────────────────────────────────────────
+
+    pub async fn finalize_transaction(&self, tx: &Transaction) -> Result<(), WalletError> {
+        self.consensus_module
+            .lock()
+            .unwrap()
+            .finalize_transaction(tx)
+    }
+
+    // ── Cross-chain ───────────────────────────────────────────────────────────
+
+    pub fn swap_tokens(
+        &self,
+        from_chain: &str,
+        to_chain: &str,
+        amount: f64,
+    ) -> Result<String, WalletError> {
+        self.bleep_connect.swap_tokens(from_chain, to_chain, amount)
+    }
+
+    // ── Multi-sig ─────────────────────────────────────────────────────────────
+
+    // ── Accessors ─────────────────────────────────────────────────────────────
+
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+
+    pub fn mnemonic_phrase(&self) -> String {
+        self.mnemonic.to_string()
+    }
     /// Import a wallet from a BIP-39 mnemonic phrase.
     ///
     /// The imported phrase deterministically reconstructs the version-2
@@ -273,9 +352,6 @@ impl Wallet {
             p2p_node: Arc::new(P2PNode::new()),
         })
     }
-
-    // ── Authentication ────────────────────────────────────────────────────────
-
     /// Authenticate the wallet via a Kyber-1024 KEM challenge-response.
     ///
     /// The caller supplies `credentials` which must be the wallet's own
@@ -317,69 +393,16 @@ impl Wallet {
             ))
         }
     }
-
-    // ── Signing ───────────────────────────────────────────────────────────────
-
-    /// Sign `tx` using the scheme encoded by this wallet's address.
-    ///
-    /// The V2 payload binds chain ID, account, amount, fee, timestamp, and nonce.
-    /// — a SHA3-256 digest over the transaction fields.  The returned bytes are
-    /// the raw detached signature.
-    ///
-    /// The private key is accessed through `Zeroizing<Vec<u8>>`; it is NOT
-    /// copied or cloned — the slice reference is passed directly to
-    /// versioned signing helper, which zeroes temporary key objects on drop.
-    pub fn sign_transaction(&self, tx: &Transaction) -> Result<Vec<u8>, WalletError> {
-        // Convert float amount to u64 microBLEEP (8 decimals).
-        let amount_micro = (tx.amount * 1e8) as u64;
-        let fee_micro = (tx.fee * 1e8) as u64;
-        let payload = tx_signer::tx_payload_v2(
-            &tx.chain_id,
-            &tx.from,
-            &tx.to,
-            amount_micro,
-            fee_micro,
-            tx.timestamp,
-            tx.nonce,
-        );
-
-        let sig =
-            tx_signer::sign_tx_payload_for_address(&payload, &self.private_key, &self.address)
-                .map_err(WalletError::SigningError)?;
-
-        log::debug!(
-            "[Wallet] Signed tx id={} sig_len={} bytes",
-            tx.id,
-            sig.len()
-        );
-        Ok(sig)
-    }
-
-    /// Verify a previously produced signature for `tx`.
-    ///
-    /// Returns `true` if the versioned signature is valid for this wallet.
-    pub fn verify_transaction_signature(&self, tx: &Transaction, sig: &[u8]) -> bool {
-        let amount_micro = (tx.amount * 1e8) as u64;
-        let fee_micro = (tx.fee * 1e8) as u64;
-        let payload = tx_signer::tx_payload_v2(
-            &tx.chain_id,
-            &tx.from,
-            &tx.to,
-            amount_micro,
-            fee_micro,
-            tx.timestamp,
-            tx.nonce,
-        );
-        tx_signer::verify_tx_signature_for_address(&payload, sig, &self.public_key, &self.address)
-    }
-
-    // ── AI fee prediction ─────────────────────────────────────────────────────
-
     pub fn optimize_gas_fee(&self, network: &str) -> Result<f64, WalletError> {
         self.ai_decision_module.predict_gas_fee(network)
     }
 
-    // ── P2P broadcast ─────────────────────────────────────────────────────────
+    pub fn store_transaction(&mut self, tx: Transaction) {
+        self.state_merkle
+            .lock()
+            .unwrap()
+            .update_state(&tx.from.clone(), tx);
+    }
 
     pub async fn broadcast_transaction(
         &self,
@@ -392,52 +415,11 @@ impl Wallet {
             .map_err(|_| WalletError::NetworkError)
     }
 
-    // ── State ─────────────────────────────────────────────────────────────────
-
-    pub fn store_transaction(&mut self, tx: Transaction) {
-        self.state_merkle
-            .lock()
-            .unwrap()
-            .update_state(&tx.from.clone(), tx);
-    }
-
-    // ── Consensus ────────────────────────────────────────────────────────────
-
-    pub async fn finalize_transaction(&self, tx: &Transaction) -> Result<(), WalletError> {
-        self.consensus_module
-            .lock()
-            .unwrap()
-            .finalize_transaction(tx)
-    }
-
-    // ── Cross-chain ───────────────────────────────────────────────────────────
-
-    pub fn swap_tokens(
-        &self,
-        from_chain: &str,
-        to_chain: &str,
-        amount: f64,
-    ) -> Result<String, WalletError> {
-        self.bleep_connect.swap_tokens(from_chain, to_chain, amount)
-    }
-
-    // ── Multi-sig ─────────────────────────────────────────────────────────────
-
     pub fn approve_multisig_transaction(&mut self, tx_id: &str) -> Result<(), WalletError> {
         self.consensus_module
             .lock()
             .unwrap()
             .approve_transaction(tx_id)
-    }
-
-    // ── Accessors ─────────────────────────────────────────────────────────────
-
-    pub fn address(&self) -> &str {
-        &self.address
-    }
-
-    pub fn mnemonic_phrase(&self) -> String {
-        self.mnemonic.to_string()
     }
 }
 
@@ -448,14 +430,6 @@ fn keypair_from_mnemonic(mnemonic: &Mnemonic) -> Result<(Vec<u8>, Vec<u8>), Wall
     let seed = Zeroizing::new(full_seed[..32].to_vec());
     bleep_crypto::derive_tx_keypair(&seed)
         .map_err(|error| WalletError::SigningError(error.to_string()))
-}
-
-/// Current UNIX time in milliseconds.
-fn unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }
 
 /// PBKDF2-HMAC-SHA512 key expansion — used to derive a deterministic Kyber
@@ -494,4 +468,12 @@ fn keypair_from_seed(seed: &[u8; 64]) -> Result<(Vec<u8>, Vec<u8>), WalletError>
     // determinism, not for the actual wallet signing keypair.
     let (pk2, sk2) = keypair();
     Ok((pk2.as_bytes().to_vec(), sk2.as_bytes().to_vec()))
+}
+
+/// Current UNIX time in milliseconds.
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }

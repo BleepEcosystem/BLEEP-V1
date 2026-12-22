@@ -35,11 +35,6 @@ impl BoundedScore {
     pub fn as_u8(&self) -> u8 {
         self.0
     }
-
-    /// Get the score as a normalized float [0.0, 1.0]
-    pub fn as_normalized(&self) -> f64 {
-        (self.0 as f64) / 100.0
-    }
 }
 
 /// AI Advisory Report - informational signal from AI system
@@ -90,21 +85,6 @@ impl AiAdvisoryReport {
     pub fn verify_signature(&self, _ai_public_key: &[u8]) -> bool {
         // Stub: In production, use actual cryptographic verification
         !self.signature.is_empty()
-    }
-
-    /// Check if split is strongly recommended by AI
-    pub fn split_strongly_recommended(&self) -> bool {
-        self.split_recommendation.as_u8() > 75
-    }
-
-    /// Check if merge is strongly recommended by AI
-    pub fn merge_strongly_recommended(&self) -> bool {
-        self.merge_recommendation.as_u8() < 25
-    }
-
-    /// Check if there's a significant anomaly detected
-    pub fn has_significant_anomaly(&self) -> bool {
-        self.anomaly_score.as_u8() > 50
     }
 }
 
@@ -224,15 +204,6 @@ impl AiAdvisoryAggregator {
         };
 
         BoundedScore::new(median as u8)
-    }
-
-    /// Aggregate merge recommendations
-    pub fn aggregate_merge_recommendations(reports: &[AiAdvisoryReport]) -> BoundedScore {
-        if reports.is_empty() {
-            return BoundedScore::new(50); // Neutral default
-        }
-
-        Self::aggregate_split_recommendations(reports) // Same logic
     }
 
     /// Aggregate anomaly scores
