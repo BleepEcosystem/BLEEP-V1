@@ -42,7 +42,9 @@ exceptions = [
     { allow = ["ISC", "MIT", "OpenSSL"], crate = "webpki" },
     # bleep-vm is Business Source License 1.1 (converts to Apache-2.0 on
     # 2028-07-13); see crates/bleep-vm/LICENSE. Declared in its Cargo.toml.
-    { allow = ["BSL-1.1"], crate = "bleep-vm" },
+    # SPDX's identifier for Business Source License 1.1 is BUSL-1.1
+    # (spdx crate has no "BSL-1.1" term — it failed deny.toml deserialization).
+    { allow = ["BUSL-1.1"], crate = "bleep-vm" },
 ]
 
 # ------------------------------------------------------------------ #
