@@ -64,5 +64,12 @@ pub use shard_coordinator::{
 pub mod security_audit;
 pub use security_audit::{AuditFinding, AuditReport, AuditSummary, FindingStatus, Severity};
 
+// Cleanup PR-5: let deferred integration tests address the crate by name.
+extern crate self as bleep_consensus;
+
 // Place the tests module after public exports so test code can access re-exports
+#[cfg(test)]
+mod integration_tests;
+#[cfg(test)]
+mod phase1_integration_tests;
 pub mod tests;

@@ -308,10 +308,36 @@ impl ObservabilityEngine {
         self.current_metrics = new_metrics.clone();
         self.metrics_history.add_snapshot(&new_metrics);
     }
+    /// Get public dashboard data
+    pub fn get_public_dashboard(&self) -> PublicDashboard {
+        PublicDashboard {
+            total_events: self.event_log.len() as u64,
+            total_incidents: self.total_incidents,
+            total_recoveries: self.total_recoveries,
+            current_epoch: self.current_metrics.epoch,
+            block_height: self.current_metrics.block_height,
+            validators_online: self.current_metrics.validators_online,
+            validators_slashed: self.current_metrics.validators_slashed,
+            finalization_rate: self.current_metrics.finalization_rate,
+            network_latency_ms: self.current_metrics.network_latency_ms,
+            critical_events_count: self.critical_events.len() as u64,
+            recovery_count: self.current_metrics.recovery_count,
+            event_counts: self.event_counts.clone(),
+            latest_critical_event: self.critical_events.last().cloned(),
+        }
+    }
+    /// Get immutable event log (for verification)
+    pub fn get_event_log(&self) -> Vec<ObservableEvent> {
+        self.event_log.clone()
+    }
 
     /// Verify event log integrity
     pub fn verify_log_integrity(&self) -> bool {
         self.event_log.iter().all(|event| event.verify())
+    }
+    /// Get metrics history for charts
+    pub fn get_metrics_history(&self) -> MetricsTimeSeries {
+        self.metrics_history.clone()
     }
 }
 

@@ -9,3 +9,7 @@ governance_state.json
 crates/bleep-interop/contracts/out/
 crates/bleep-interop/contracts/broadcast/
 crates/bleep-interop/contracts/cache/
+
+# Cleanup PR-5: runtime test residue (proptest regressions, persisted shard state)
+crates/bleep-state/proptest-regressions/
+crates/bleep-state/state/

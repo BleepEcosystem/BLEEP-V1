@@ -8,10 +8,10 @@
 
 #[cfg(test)]
 mod phase5_quick_tests {
-    use crate::protocol_version::{ProtocolVersion, ProtocolVersionManager};
     use crate::migration_rules::ParameterValue;
-    use crate::upgrade_engine::UpgradeEngine;
+    use crate::protocol_version::{ProtocolVersion, ProtocolVersionManager};
     use crate::rollback_mechanism::RollbackMechanism;
+    use crate::upgrade_engine::UpgradeEngine;
 
     #[test]
     fn test_phase5_protocol_version_creation() {
@@ -23,28 +23,19 @@ mod phase5_quick_tests {
 
     #[test]
     fn test_phase5_version_manager_creation() {
-        let _manager = ProtocolVersionManager::new(
-            ProtocolVersion::new(1, 0, 0),
-            0,
-        );
+        let _manager = ProtocolVersionManager::new(ProtocolVersion::new(1, 0, 0), 0);
         // If this compiles, Phase 5 modules are working
     }
 
     #[test]
     fn test_phase5_upgrade_engine_creation() {
-        let _engine = UpgradeEngine::new(
-            ProtocolVersion::new(1, 0, 0),
-            0,
-        );
+        let _engine = UpgradeEngine::new(ProtocolVersion::new(1, 0, 0), 0);
         // If this compiles, UpgradeEngine is working
     }
 
     #[test]
     fn test_phase5_rollback_mechanism_creation() {
-        let _mechanism = RollbackMechanism::new(
-            ProtocolVersion::new(1, 0, 0),
-            0,
-        );
+        let _mechanism = RollbackMechanism::new(ProtocolVersion::new(1, 0, 0), 0);
         // If this compiles, RollbackMechanism is working
     }
 

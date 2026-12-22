@@ -206,6 +206,60 @@ impl ConsensusOrchestrator {
 
         false
     }
+    /// Verify that a block is valid for the given epoch.
+    ///
+    /// SAFETY: Blocks with incorrect consensus mode are rejected unconditionally.
+    /// This is the critical fork-safety mechanism.
+    pub fn verify_block_consensus(
+        &self,
+        block: &Block,
+        epoch_state: &EpochState,
+        blockchain_state: &BlockchainState,
+    ) -> Result<(), ConsensusError> {
+        // SAFETY: Reject if epoch ID does not match
+        if block.epoch_id != epoch_state.epoch_id {
+            return Err(ConsensusError::EpochMismatch {
+                expected: epoch_state.epoch_id,
+                got: block.epoch_id,
+                height: block.index,
+            });
+        }
+
+        // SAFETY: Reject if consensus mode does not match epoch's locked mode
+        let expected_mode = match epoch_state.consensus_mode {
+            ConsensusMode::PosNormal => bleep_core::block::ConsensusMode::PosNormal,
+            ConsensusMode::PbftFastFinality => bleep_core::block::ConsensusMode::PbftFastFinality,
+            ConsensusMode::EmergencyPow => bleep_core::block::ConsensusMode::EmergencyPow,
+        };
+
+        if block.consensus_mode != expected_mode {
+            return Err(ConsensusError::ConsensusModeMismatch {
+                expected: epoch_state.consensus_mode.as_str().to_string(),
+                got: format!("{:?}", block.consensus_mode),
+                epoch: epoch_state.epoch_id,
+            });
+        }
+
+        // SAFETY: Reject if protocol version does not match
+        if block.protocol_version != self.config.protocol_version {
+            return Err(ConsensusError::ProtocolVersionMismatch {
+                expected: self.config.protocol_version,
+                got: block.protocol_version,
+            });
+        }
+
+        // Delegate to the consensus engine for mode-specific verification
+        let engine = self
+            .get_engine(&epoch_state.consensus_mode)
+            .ok_or_else(|| {
+                ConsensusError::Other(format!(
+                    "No engine available for mode {:?}",
+                    epoch_state.consensus_mode
+                ))
+            })?;
+
+        engine.verify_block(block, epoch_state, blockchain_state)
+    }
 
     /// Propose a block for the current state.
     ///

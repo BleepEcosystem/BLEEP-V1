@@ -46,6 +46,10 @@ mod phase2_integration_tests;
 mod phase2_safety_invariants;
 #[cfg(test)]
 mod phase4_integration_tests;
+#[cfg(test)]
+mod proptest_sprint8;
+#[cfg(test)]
+mod tests;
 
 pub use advanced_fault_detector::AdvancedFaultDetector;
 pub use rollback_engine::RollbackEngine;
