@@ -373,6 +373,14 @@ impl UpgradeEngine {
     pub fn get_pending_upgrades(&self) -> &[UpgradeProposal] {
         &self.pending_upgrades
     }
+    /// Set parameter value
+    pub fn set_parameter(&mut self, name: String, value: ParameterValue) {
+        self.current_parameters.insert(name, value);
+    }
+    /// Get parameter value
+    pub fn get_parameter(&self, name: &str) -> Option<&ParameterValue> {
+        self.current_parameters.get(name)
+    }
 }
 
 impl Default for UpgradeEngine {

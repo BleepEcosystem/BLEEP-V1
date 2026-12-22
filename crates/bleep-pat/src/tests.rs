@@ -1,11 +1,11 @@
 //! DEFERRED TO PR-5 — Cleanup PR-2 (orphan reconciliation).
 //! This file contains test code that is not wired into any module tree.
-//! PR-5 (test restoration) decides integration; it does not compile today.
+//! PR-5 EVALUATED — not wired: cross-crate integration tests (SelfAmendingGovernance, BLEEPWallet, BLEEPInteroperabilityModule) with zero bleep-* dependencies declared; the governance target is additionally blocked as documented in governance/src/tests.rs.
 //! Full table: ORPHAN_DISPOSITIONS.md.
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::*;
     use std::sync::{Arc, Mutex};
 
     struct MockQuantumSecure;
@@ -32,7 +32,13 @@ mod tests {
         let governance = Arc::new(SelfAmendingGovernance::new());
         let ai_model_path = "models/sample_model.onnx";
 
-        let mut wallet = BLEEPWallet::new(quantum_secure, zkp_module, interoperability, governance, ai_model_path);
+        let mut wallet = BLEEPWallet::new(
+            quantum_secure,
+            zkp_module,
+            interoperability,
+            governance,
+            ai_model_path,
+        );
         wallet.add_balance("BLEEP", 1000);
 
         let recipient_wallet = Mutex::new(BLEEPWallet::new(
@@ -47,8 +53,16 @@ mod tests {
         let result = wallet.transfer("BLEEP", 200, &recipient_wallet, proof);
 
         assert!(result.is_ok(), "Token transfer should succeed");
-        assert_eq!(wallet.get_balance("BLEEP"), 800, "Sender balance should decrease");
-        assert_eq!(recipient_wallet.lock().unwrap().get_balance("BLEEP"), 200, "Recipient balance should increase");
+        assert_eq!(
+            wallet.get_balance("BLEEP"),
+            800,
+            "Sender balance should decrease"
+        );
+        assert_eq!(
+            recipient_wallet.lock().unwrap().get_balance("BLEEP"),
+            200,
+            "Recipient balance should increase"
+        );
     }
 
     #[test]
@@ -66,7 +80,10 @@ mod tests {
             "models/sample_model.onnx",
         ));
 
-        let result = wallet.lock().unwrap().cross_chain_transfer("BLEEP", 500, 42);
+        let result = wallet
+            .lock()
+            .unwrap()
+            .cross_chain_transfer("BLEEP", 500, 42);
 
         assert!(result.is_ok(), "Cross-chain transfer should succeed");
     }
@@ -78,10 +95,19 @@ mod tests {
         let governance = Arc::new(SelfAmendingGovernance::new());
         let ai_model_path = "models/sample_model.onnx";
 
-        let mut wallet = BLEEPWallet::new(quantum_secure, zkp_module, Arc::new(BLEEPInteroperabilityModule::new()), governance.clone(), ai_model_path);
+        let mut wallet = BLEEPWallet::new(
+            quantum_secure,
+            zkp_module,
+            Arc::new(BLEEPInteroperabilityModule::new()),
+            governance.clone(),
+            ai_model_path,
+        );
         let owner = wallet.owner.clone();
 
-        let result = governance.lock().unwrap().update_burn_rate(owner.clone(), 50);
+        let result = governance
+            .lock()
+            .unwrap()
+            .update_burn_rate(owner.clone(), 50);
 
         assert!(result.is_ok(), "Burn rate update should succeed");
     }
@@ -98,7 +124,10 @@ mod tests {
         assert!(result.is_ok(), "Metadata should be set successfully");
 
         let decrypted_value = contract.get_metadata(key.clone()).unwrap();
-        assert_eq!(decrypted_value, value, "Decrypted metadata should match the original value");
+        assert_eq!(
+            decrypted_value, value,
+            "Decrypted metadata should match the original value"
+        );
     }
 
     #[test]
@@ -119,7 +148,13 @@ mod tests {
         let zkp_module = MockZKPModule::mock();
         let ai_model_path = "models/sample_model.onnx";
 
-        let mut wallet = BLEEPWallet::new(quantum_secure, zkp_module, Arc::new(BLEEPInteroperabilityModule::new()), Arc::new(SelfAmendingGovernance::new()), ai_model_path);
+        let mut wallet = BLEEPWallet::new(
+            quantum_secure,
+            zkp_module,
+            Arc::new(BLEEPInteroperabilityModule::new()),
+            Arc::new(SelfAmendingGovernance::new()),
+            ai_model_path,
+        );
         wallet.add_balance("BLEEP", 500);
         wallet.add_balance("PAT", 200);
 
@@ -131,7 +166,13 @@ mod tests {
     fn test_wallet_encryption() {
         let quantum_secure = MockQuantumSecure::mock();
         let zkp_module = MockZKPModule::mock();
-        let wallet = BLEEPWallet::new(quantum_secure, zkp_module, Arc::new(BLEEPInteroperabilityModule::new()), Arc::new(SelfAmendingGovernance::new()), "models/sample_model.onnx");
+        let wallet = BLEEPWallet::new(
+            quantum_secure,
+            zkp_module,
+            Arc::new(BLEEPInteroperabilityModule::new()),
+            Arc::new(SelfAmendingGovernance::new()),
+            "models/sample_model.onnx",
+        );
 
         let encrypted_data = wallet.encrypt_data();
         assert!(encrypted_data.is_ok(), "Wallet encryption should succeed");

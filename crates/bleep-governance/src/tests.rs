@@ -1,11 +1,11 @@
 //! DEFERRED TO PR-5 — Cleanup PR-2 (orphan reconciliation).
 //! This file contains test code that is not wired into any module tree.
-//! PR-5 (test restoration) decides integration; it does not compile today.
+//! PR-5 EVALUATED — not wired: targets SelfAmendingGovernance from self_amending.rs, which is archived, corrupted (doubled paste), and depends on the removed tch (LibTorch) crate; governance_engine (the live replacement) lacks the tested register_user API.
 //! Full table: ORPHAN_DISPOSITIONS.md.
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::*;
     use std::sync::Arc;
     use tokio::runtime::Runtime;
     use tokio::sync::RwLock;
@@ -27,7 +27,10 @@ mod tests {
                 .await;
 
             assert!(user_id.is_ok(), "User registration should succeed");
-            assert!(governance.users.contains_key(&user_id.unwrap()), "User should be stored in governance module");
+            assert!(
+                governance.users.contains_key(&user_id.unwrap()),
+                "User should be stored in governance module"
+            );
         });
     }
 
@@ -55,7 +58,10 @@ mod tests {
                 .await;
 
             assert!(proposal_id.is_ok(), "Proposal submission should succeed");
-            assert!(governance.proposals.contains_key(&proposal_id.unwrap()), "Proposal should be stored");
+            assert!(
+                governance.proposals.contains_key(&proposal_id.unwrap()),
+                "Proposal should be stored"
+            );
         });
     }
 
@@ -77,7 +83,8 @@ mod tests {
 
             assert!(category.is_ok(), "AI-based categorization should succeed");
             assert!(
-                ["Governance", "Development", "Update", "Miscellaneous"].contains(&category.unwrap().as_str()),
+                ["Governance", "Development", "Update", "Miscellaneous"]
+                    .contains(&category.unwrap().as_str()),
                 "Category should be correctly assigned"
             );
         });
@@ -103,7 +110,11 @@ mod tests {
             };
 
             let proposal_id = governance
-                .submit_proposal(user.clone(), "Upgrade Security", "Integrate quantum-safe encryption")
+                .submit_proposal(
+                    user.clone(),
+                    "Upgrade Security",
+                    "Integrate quantum-safe encryption",
+                )
                 .await
                 .unwrap();
 
@@ -135,11 +146,18 @@ mod tests {
             };
 
             let proposal_id = governance
-                .submit_proposal(user.clone(), "Integrate AI Governance", "Use AI for automated voting analysis")
+                .submit_proposal(
+                    user.clone(),
+                    "Integrate AI Governance",
+                    "Use AI for automated voting analysis",
+                )
                 .await
                 .unwrap();
 
-            governance.vote(proposal_id, user.clone(), 100, true).await.unwrap();
+            governance
+                .vote(proposal_id, user.clone(), 100, true)
+                .await
+                .unwrap();
 
             let execute_result = governance.execute_proposal(proposal_id).await;
             assert!(execute_result.is_ok(), "Proposal execution should succeed");
@@ -161,8 +179,10 @@ mod tests {
             )
             .unwrap();
 
-            let log_result = governance.log_to_blockchain("Proposal successfully executed").await;
+            let log_result = governance
+                .log_to_blockchain("Proposal successfully executed")
+                .await;
             assert!(log_result.is_ok(), "Blockchain logging should succeed");
         });
     }
-              } 
+}

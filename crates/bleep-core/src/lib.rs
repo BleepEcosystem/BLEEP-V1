@@ -54,6 +54,12 @@ pub use transaction_pool::*;
 
 // === Internal Unit Tests ===
 #[cfg(test)]
+mod phase5_quick_verification;
+#[cfg(test)]
+mod phase5_upgrade_tests;
+#[cfg(test)]
+mod phase6_adversarial_tests;
+#[cfg(test)]
 mod tests;
 
 pub use mempool_bridge::run_mempool_bridge;

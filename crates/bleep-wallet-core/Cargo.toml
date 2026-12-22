@@ -30,7 +30,7 @@ sha2         = "0.10"
 sha3         = "0.10"
 
 # HD Wallet / mnemonic
-bip39        = "2.0.1"
+bip39        = { version = "2.0.1", features = ["rand"] }  # Cleanup PR-5: Mnemonic::generate_in for restored tests
 
 # Blockchain utilities (classical; ethers brought in for address handling)
 
@@ -49,11 +49,9 @@ pbkdf2       = { version = "0.12", features = ["hmac"] }
 
 [features]
 default = []
-# Cleanup PR-3: dropped "tokio/full" — no compiled code uses tokio here
-# (src/tests.rs is a PR-5-deferred orphan); PR-5 re-adds tokio when
-# that test file is restored.
 std     = ["serde/std"]
 ml      = []
 
 [dev-dependencies]
 tempfile = "3"
+tokio    = { version = "1.37", features = ["full"] }  # Cleanup PR-5: restored src/tests.rs
