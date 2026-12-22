@@ -4,7 +4,7 @@
 //! Full table: ORPHAN_DISPOSITIONS.md.
 
 #[cfg(test)]
-mod tests {
+mod shard_manager_tests {
     use crate::consensus::BLEEPAdaptiveConsensus;
     use crate::p2p::P2PNode;
     use crate::shard_manager::BLEEPShardingModule;

@@ -346,7 +346,7 @@ mod phase6_adversarial_testnet_tests {
 
         let history = testnet.get_state_history();
         assert!(history.contains_key(&0)); // Before state
-        assert!(history.len() > 0);
+        assert!(!history.is_empty());
     }
 
     // ═══════════════════════════════════════════════════════════════════════════════

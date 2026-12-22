@@ -91,7 +91,7 @@
 //! **Implementation**:
 //! - `EmergencyPoWState` tracks `activated_at_epoch`
 //! - `ConsensusOrchestrator::select_mode()` checks:
-//!   ```
+//!   ```rust,ignore
 //!   if pow_duration >= max_pow_epochs {
 //!       exit_pow()
 //!   }
@@ -145,7 +145,7 @@
 //! **Implementation**:
 //! - `emergency_participation_threshold = 0.66` (66%)
 //! - `ConsensusOrchestrator::is_emergency_condition()` checks:
-//!   ```
+//!   ```rust,ignore
 //!   if metrics.validator_participation < 0.66 {
 //!       return true; // emergency
 //!   }
@@ -172,7 +172,7 @@
 //!
 //! **Implementation**:
 //! - `Block::compute_hash()` includes:
-//!   ```
+//!   ```rust,ignore
 //!   epoch_id, consensus_mode, protocol_version
 //!   ```
 //! - Hash = SHA3-256(index || timestamp || prev_hash || merkle_root || epoch_id || mode || version)
@@ -243,7 +243,7 @@
 //! **Implementation**:
 //! - Validator produces two conflicting blocks → slashing event
 //! - `ConsensusOrchestrator::is_emergency_condition()` checks:
-//!   ```
+//!   ```rust,ignore
 //!   if metrics.slashing_event_count >= emergency_slashing_threshold {
 //!       return true; // emergency
 //!   }

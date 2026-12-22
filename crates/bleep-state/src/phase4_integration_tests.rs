@@ -15,7 +15,7 @@
 
 #[cfg(test)]
 #[allow(clippy::module_inception)]
-mod phase4_integration_tests {
+mod phase4_tests {
     use crate::phase4_recovery_orchestrator::{RecoveryOrchestrator, RecoveryStage};
     use crate::phase4_safety_invariants::{InvariantViolation, SafetyInvariantChecker};
     use crate::shard_checkpoint::{

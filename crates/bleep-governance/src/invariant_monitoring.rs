@@ -118,7 +118,7 @@ impl InvariantThreshold {
         triggers_rollback: bool,
         severity: InvariantSeverity,
     ) -> Result<Self, InvariantError> {
-        if threshold < 0.0 || threshold > 100.0 {
+        if !(0.0..=100.0).contains(&threshold) {
             return Err(InvariantError::InvalidThreshold(format!(
                 "Threshold must be [0, 100], got {}",
                 threshold

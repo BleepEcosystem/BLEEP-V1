@@ -11,7 +11,7 @@
 
 #[cfg(test)]
 #[allow(clippy::module_inception)]
-mod phase4_governance_tests {
+mod governance_phase4_tests {
     use crate::constitution::*;
     use crate::forkless_upgrades::*;
     use crate::governance_binding::*;

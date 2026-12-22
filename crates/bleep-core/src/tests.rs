@@ -1,6 +1,6 @@
 #[cfg(test)]
 #[allow(clippy::module_inception)]
-mod tests {
+mod core_tests {
     use crate::block::{Block, Transaction};
     use crate::blockchain::{Blockchain, BlockchainState};
     use crate::transaction_pool::TransactionPool;

@@ -4,7 +4,7 @@
 //! Full table: ORPHAN_DISPOSITIONS.md.
 
 #[cfg(test)]
-mod tests {
+mod wallet_tests {
     use crate::wallet_core::*;
     use bip39::{Language, Mnemonic};
     use std::sync::Arc;

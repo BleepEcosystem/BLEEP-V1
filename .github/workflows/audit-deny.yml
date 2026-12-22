@@ -1,0 +1,38 @@
+name: Cargo Deny
+
+on:
+  push:
+    branches: ["main", "dev", "release/*"]
+  pull_request:
+    branches: ["main", "dev"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-deny:
+    name: Cargo Deny
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --version 0.20.2 --locked
+
+      - name: Check dependency policy
+        run: |
+          set +e
+          cargo deny check all > deny-output.txt 2>&1
+          rc=$?
+          cat deny-output.txt
+          if [ "$rc" -ne 0 ]; then
+            # Surface findings as annotations so failures are readable without
+            # fetching job logs (log storage is not always retrievable).
+            grep -aE '^(error|warning)' deny-output.txt \
+              | sed 's/\x1b\[[0-9;]*m//g' | head -40 \
+              | while IFS= read -r l; do echo "::error title=cargo-deny::$l"; done
+            echo "::error title=cargo-deny output tail::$(tail -n 40 deny-output.txt | sed 's/\x1b\[[0-9;]*m//g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+            echo "::error title=cargo-deny failed::cargo deny check all exited with code $rc"
+          fi
+          exit "$rc"

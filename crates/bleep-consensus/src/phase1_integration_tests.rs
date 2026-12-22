@@ -8,7 +8,7 @@
 // Tests Byzantine scenarios, slashing, finality proofs, etc.
 
 #[cfg(test)]
-mod phase1_integration_tests {
+mod phase1_tests {
     use bleep_consensus::{
         EpochConfig, EpochState, FinalityHeader, FinalityManager, FinalizyCertificate,
         SlashingEngine, SlashingEvidence, ValidatorIdentity, ValidatorRegistry, ValidatorState,
