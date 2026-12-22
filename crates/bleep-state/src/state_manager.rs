@@ -1613,11 +1613,19 @@ fn account_key(address: &str) -> Vec<u8> {
 }
 
 fn pid_suffix() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
+    // Process-wide sequence: two StateManagers created in the same
+    // microsecond (parallel test threads) previously shared one temp path
+    // and deadlocked on RocksDB's LOCK ("lock hold by current process").
+    // subsec_micros fits in 20 bits (< 1_048_576), so the low20 bits are
+    // reserved for the counter and every instance gets a unique directory.
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let micros = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.subsec_micros() as u64)
-        .unwrap_or(0)
+        .unwrap_or(0);
+    (micros << 20) | (SEQ.fetch_add(1, Ordering::Relaxed) & 0xF_FFFF)
 }
 
 // ── Unit tests ────────────────────────────────────────────────────────────────
