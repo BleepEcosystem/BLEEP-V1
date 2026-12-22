@@ -1,6 +1,6 @@
 #[cfg(test)]
 #[allow(clippy::module_inception)]
-mod tests {
+mod consensus_tests {
     use crate::legacy_adaptive_logic::{AdaptiveModeRecommender, Validator};
     use crate::ConsensusMode;
     use std::collections::HashMap;

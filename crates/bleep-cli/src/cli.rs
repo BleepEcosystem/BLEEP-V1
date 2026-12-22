@@ -534,7 +534,7 @@ async fn run(cmd: Commands) -> Result<()> {
 
                     // 3. Authoritative epoch from the node's health endpoint.
                     let health_resp = http_client
-                        .get(&format!("{}/rpc/health", rpc))
+                        .get(format!("{}/rpc/health", rpc))
                         .send()
                         .await
                         .map_err(|e| anyhow!("Failed to query node health: {}", e))?;

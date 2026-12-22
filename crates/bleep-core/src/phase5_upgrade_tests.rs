@@ -14,7 +14,7 @@
 // 5. Byzantine Resilience & Safety (5 tests)
 
 #[cfg(test)]
-mod phase5_upgrade_tests {
+mod upgrade_tests {
     use crate::migration_rules::{
         MigrationPlan, MigrationRule, MigrationTransform, ParameterType, ParameterValue,
         StateCheckpoint,
@@ -530,7 +530,7 @@ mod phase5_upgrade_tests {
 
         let history = engine.get_execution_history();
         assert_eq!(history.len(), 1);
-        assert_eq!(history[0].successful, true);
+        assert!(history[0].successful);
     }
 
     #[test]

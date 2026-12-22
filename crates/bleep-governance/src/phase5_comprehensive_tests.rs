@@ -14,7 +14,7 @@
 
 #[cfg(test)]
 #[allow(clippy::module_inception)]
-mod phase5_comprehensive_tests {
+mod comprehensive_tests {
     use crate::{
         ai_reputation::{AIReputationTracker, ProposalOutcome},
         apip::{AIModelMetadata, APIPBuilder, RiskLevel, RuleChange},

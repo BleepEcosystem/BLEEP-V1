@@ -6,7 +6,7 @@
 //! that referenced module paths and APIs that never existed in this crate.
 
 #[cfg(test)]
-mod tests {
+mod unit_tests {
     use crate::message_protocol::MessageProtocol;
     use crate::multi_hop_routing::{MultiHopRouting, RelayOutcome, MAX_HOPS};
     use crate::onion_routing::OnionRouter;

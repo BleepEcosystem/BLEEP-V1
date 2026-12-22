@@ -541,7 +541,7 @@ fn live_telemetry(st: &RpcState) -> Option<OnChainTelemetry> {
                     id: format!("validator-{index}"),
                     proposals: 0,
                     missed: 0,
-                    stake: u128::from(validator.stake),
+                    stake: validator.stake,
                     is_active: true,
                 })
                 .collect()
@@ -1986,7 +1986,7 @@ fn transaction_routes(
                 // propagation is unavailable on this (route-less) node.
                 let inner = {
                     let mut nonce = [0u8; 16];
-                    nonce.copy_from_slice(&tx_id.as_bytes()[..16.min(tx_id.as_bytes().len())]);
+                    nonce.copy_from_slice(&tx_id.as_bytes()[..16.min(tx_id.len())]);
                     let mut message = bleep_p2p::types::SecureMessage {
                         version: 1,
                         sender_id: p2p_node.node_id.clone(),
