@@ -26,17 +26,8 @@ ignore = [
     "RUSTSEC-2026-0553", # actix-http chunk-extension truncation; fixed >=3.21.3
     "RUSTSEC-2026-0554", # actix-http keep-alive timeout bypass; fixed >=3.21.2
     "RUSTSEC-2026-0258", # h2 empty DATA frames; 0.3 line EOL, needs hyper major bump
-    "RUSTSEC-2026-0523", # quinn-proto stream limit; fixed >=0.11.19
-    "RUSTSEC-2026-0524", # quinn-proto retry token; fixed >=0.11.19
-    "RUSTSEC-2026-0538", # quinn-udp receive spin; fixed >=0.5.16
-    "RUSTSEC-2026-0544", # libz-sys heap overflow (rocksdb build dep); fixed >=1.1.33
-    "RUSTSEC-2026-0592", # url blob: origin stack overflow; fixed >=2.5.9
-    "RUSTSEC-2026-0649", # serde_json RawValue validation; fixed >=1.0.157
-    "RUSTSEC-2026-0650", # serde_json Value stack overflow; fixed >=1.0.157
-    "RUSTSEC-2026-0659", # serde_json bool map-key message; fixed >=1.0.156
     "RUSTSEC-2026-0387", # crypto-bigint timing; fixed >=0.7.6 (major via revm)
     "RUSTSEC-2026-0620", # curve25519-dalek AVX-512; fixed >=5.1.0 (major)
-    "RUSTSEC-2026-0594", # cookie fork nonce reuse; fixed >=0.18.3 (major)
 
     # Vulnerabilities — no fixed release exists upstream
     "RUSTSEC-2026-0585", # pqcrypto-mlkem ML-KEM FIPS-203 checks; PQClean archived
@@ -60,7 +51,6 @@ ignore = [
     "RUSTSEC-2026-0173", # proc-macro-error2 unmaintained; vendored + pinned (workspace patch)
     "RUSTSEC-2026-0543", # chrono unmaintained; direct dependency, no successor
     "RUSTSEC-2026-0186", # memmap2 unsound; fixed >=0.9.11 (major, via wasmer)
-    "RUSTSEC-2026-0486", # rustix unsound xattr; fixed >=1.1.6 (semver-compatible)
 ]
 
 [yanked]
