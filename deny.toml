@@ -87,7 +87,8 @@ ignore = [
     { id = "RUSTSEC-2026-0552", reason = "actix-http chunked-trailer smuggling; fixed in >=3.21.1. Same actix upgrade as RUSTSEC-2026-0446, tracked." },
     { id = "RUSTSEC-2026-0553", reason = "actix-http chunk-extension body truncation; fixed in >=3.21.3. Same actix upgrade as RUSTSEC-2026-0446, tracked." },
     { id = "RUSTSEC-2026-0554", reason = "actix-http keep-alive header-timeout bypass; fixed in >=3.21.2. Same actix upgrade as RUSTSEC-2026-0446, tracked." },
-    { id = "RUSTSEC-2026-0258", reason = "h2 unbounded empty DATA frames; fixed only in >=0.4.16, the 0.3 line is EOL — upgrading requires a hyper/actix/reqwest major bump. Tracked." },
+        { id = "RUSTSEC-2026-0594", reason = "cookie fork() nonce reuse; locked cookie 0.16.2 is still affected (unaffected only <0.11.3 and >=0.12,<0.14; fixed >=0.18.3). Major bump via actix-web 0.16 -> 0.18, tracked with the actix upgrade." },
+{ id = "RUSTSEC-2026-0258", reason = "h2 unbounded empty DATA frames; fixed only in >=0.4.16, the 0.3 line is EOL — upgrading requires a hyper/actix/reqwest major bump. Tracked." },
     { id = "RUSTSEC-2026-0387", reason = "crypto-bigint timing variability; fixed in >=0.7.6, but 0.5 -> 0.7 is a major bump via k256/revm (EVM path only). Tracked." },
     { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 scalar-multiplication bug; fixed in >=5.1.0 (major bump via ed25519-dalek/schnorrkel). Tracked." },
 
