@@ -1,0 +1,93 @@
+name: Verify BLEEP Connect implementation
+
+# Scoped verification for the full-protocol implementation branch:
+# builds + tests exactly the crates the implementation touches, plus
+# the executor binary and the BleepFulfill contract. The repo-wide
+# gate remains ci.yml.
+on:
+  push:
+    branches: ["arena/87fdf968-bleep-v1"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_BUILD_JOBS: 4
+  RUST_BACKTRACE: 1
+  RUST_MIN_STACK: 67108864
+
+jobs:
+  rust:
+    name: cargo check + test (connect crates)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies (rocksdb/bindgen)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            cmake libclang-dev clang librocksdb-dev libsnappy-dev libzstd-dev
+
+      - name: Install Rust toolchain (pinned by rust-toolchain.toml)
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --no-modify-path --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: cargo check (touched crates, all targets)
+        run: |
+          cargo check \
+            -p bleep-connect-types \
+            -p bleep-connect-adapters \
+            -p bleep-connect-layer3-zkproof \
+            -p bleep-connect-layer4-instant \
+            -p bleep-connect-executor \
+            -p bleep-connect-core \
+            -p bleep-connect-commitment-chain \
+            -p bleep-connect-layer2-fullnode \
+            -p bleep-interop \
+            -p bleep-rpc \
+            --all-targets
+
+      - name: cargo check (executor binary)
+        run: cargo check -p bleep-root --bin executor
+
+      - name: cargo test (touched crates)
+        run: |
+          cargo test \
+            -p bleep-connect-types \
+            -p bleep-connect-adapters \
+            -p bleep-connect-layer3-zkproof \
+            -p bleep-connect-layer4-instant \
+            -p bleep-connect-executor \
+            -p bleep-connect-core \
+            -p bleep-connect-commitment-chain \
+            -p bleep-connect-layer2-fullnode \
+            -p bleep-interop
+
+      - name: Upload updated Cargo.lock
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cargo-lock
+          path: Cargo.lock
+          if-no-files-found: ignore
+
+  contracts:
+    name: forge build (BleepFulfill)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - name: forge build
+        working-directory: crates/bleep-interop/contracts
+        run: forge build
