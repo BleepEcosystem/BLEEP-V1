@@ -4,6 +4,10 @@ name: Verify BLEEP Connect implementation
 # builds + tests exactly the crates the implementation touches, plus
 # the executor binary and the BleepFulfill contract. The repo-wide
 # gate remains ci.yml.
+#
+# Diagnostics are emitted as check annotations (compiler JSON errors,
+# raw cargo stderr error lines/tails, and test failures) so they can
+# be read back via the check-runs API without log downloads.
 on:
   push:
     branches: ["arena/87fdf968-bleep-v1"]
@@ -72,7 +76,16 @@ jobs:
               if count >= 45:
                   break
           PYEOF
-          set -o pipefail
+          cat > /tmp/ann_err.sh <<'SHEOF'
+          # usage: ann_err.sh <stderr-file> <tail-lines>
+          f=$1; n=${2:-25}
+          grep -aE "^error(\[|:)" "$f" | head -20 | while IFS= read -r l; do
+            printf '::error title=cargo-stderr::%s\n' "$(printf '%s' "$l" | sed 's/%/%25/g; s/\r//g')"
+          done
+          tail -n "$n" "$f" | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0} END {print ""}' \
+            | sed 's/^/::error title=stderr-tail::/'
+          SHEOF
+          set +e
           cargo check \
             -p bleep-connect-types \
             -p bleep-connect-adapters \
@@ -84,13 +97,26 @@ jobs:
             -p bleep-connect-layer2-fullnode \
             -p bleep-interop \
             -p bleep-rpc \
-            --all-targets --message-format=json 2>&1 | python3 /tmp/annotate.py
+            --all-targets --message-format=json > /tmp/check.json 2> /tmp/check.err
+          ec=$?
+          python3 /tmp/annotate.py < /tmp/check.json
+          echo "cargo check exit=$ec; stderr lines: $(wc -l < /tmp/check.err)"
+          bash /tmp/ann_err.sh /tmp/check.err 25
+          exit $ec
 
       - name: cargo check (executor binary)
-        run: cargo check -p bleep-root --bin executor
+        run: |
+          set +e
+          cargo check -p bleep-root --bin executor --message-format=json > /tmp/exec.json 2> /tmp/exec.err
+          ec=$?
+          python3 /tmp/annotate.py < /tmp/exec.json
+          echo "cargo check (executor) exit=$ec; stderr lines: $(wc -l < /tmp/exec.err)"
+          bash /tmp/ann_err.sh /tmp/exec.err 25
+          exit $ec
 
       - name: cargo test (touched crates)
         run: |
+          set +e
           cargo test \
             -p bleep-connect-types \
             -p bleep-connect-adapters \
@@ -100,7 +126,19 @@ jobs:
             -p bleep-connect-core \
             -p bleep-connect-commitment-chain \
             -p bleep-connect-layer2-fullnode \
-            -p bleep-interop
+            -p bleep-interop 2>&1 | tee /tmp/test.out
+          ec=${PIPESTATUS[0]}
+          echo "cargo test exit=$ec"
+          grep -aE "^test .* FAILED$" /tmp/test.out | head -40 | while IFS= read -r l; do
+            printf '::error title=test-failure::%s\n' "$(printf '%s' "$l" | sed 's/%/%25/g; s/\r//g')"
+          done
+          grep -aE "^error(\[|:)" /tmp/test.out | head -10 | while IFS= read -r l; do
+            printf '::error title=cargo-stderr::%s\n' "$(printf '%s' "$l" | sed 's/%/%25/g; s/\r//g')"
+          done
+          sed -n '/^failures:$/,/^test result/p' /tmp/test.out | head -80 \
+            | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0} END {print ""}' \
+            | sed 's/^/::error title=test-failures-detail::/'
+          exit $ec
 
       - name: Upload updated Cargo.lock
         if: always()
