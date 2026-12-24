@@ -134,18 +134,14 @@ jobs:
             -p bleep-interop 2>&1 | tee /tmp/test.out
           ec=${PIPESTATUS[0]}
           echo "cargo test exit=$ec"
-          grep -aE "^test .* FAILED$" /tmp/test.out | head -40 | while IFS= read -r l; do
-            printf '::error title=test-failure::%s\n' "$(printf '%s' "$l" | sed 's/%/%25/g; s/\r//g')"
-          done
-          grep -aE "^error(\[|:)" /tmp/test.out | head -10 | while IFS= read -r l; do
-            printf '::error title=cargo-stderr::%s\n' "$(printf '%s' "$l" | sed 's/%/%25/g; s/\r//g')"
-          done
-          grep -aA2 "panicked at" /tmp/test.out | head -120 | cut -c1-300 | while IFS= read -r l; do
-            printf '::error title=test-panic::%s\n' "$(printf '%s' "$l" | sed 's/%/%25/g; s/\r//g')"
-          done
-          grep -aE "^test result|^failures:" /tmp/test.out | head -20 | while IFS= read -r l; do
-            printf '::error title=test-summary::%s\n' "$(printf '%s' "$l" | sed 's/%/%25/g; s/\r//g')"
-          done
+          # GitHub allows only ~10 error annotations per step, so pack each
+          # category into ONE multi-line annotation (newlines encoded as %0A).
+          enc() { sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0} END {}'; }
+          emit() { printf '::error title=%s::%s\n' "$1" "$(head -c 15000 | enc)"; }
+          grep -aE "^test .* FAILED$" /tmp/test.out | head -60 | emit test-failures
+          grep -aE "^error(\[|:)" /tmp/test.out | head -30 | emit cargo-errors
+          grep -aA3 "panicked at" /tmp/test.out | cut -c1-300 | head -200 | emit test-panics
+          grep -aE "^test result|^failures:|^---- " /tmp/test.out | head -60 | emit test-summary
           exit $ec
 
       - name: Upload updated Cargo.lock
