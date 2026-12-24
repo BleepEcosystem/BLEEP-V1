@@ -136,6 +136,21 @@ impl VerificationEngine {
             .map(|v| v.security_assumptions())
     }
 
+    /// Fail-closed error for a chain with no registered verifier. The
+    /// refusal is recorded as a security event so unsupported-chain
+    /// attempts are visible to monitoring, not silently dropped.
+    fn no_verifier(&self, chain: ChainId, now: u64, context: &str) -> BleepConnectError {
+        self.monitor.record(
+            SecurityEventKind::VerificationFailure,
+            now,
+            format!("{context} on {chain:?}: no verifier registered"),
+            None,
+        );
+        BleepConnectError::ProofVerificationFailed(format!(
+            "no verifier registered for chain {chain:?}"
+        ))
+    }
+
     fn map_err(
         &self,
         chain: ChainId,
@@ -164,11 +179,7 @@ impl VerificationEngine {
         proof: &TxInclusionProof,
         now: u64,
     ) -> BleepConnectResult<()> {
-        let verifier = self.verifier(chain).ok_or_else(|| {
-            BleepConnectError::ProofVerificationFailed(format!(
-                "no verifier registered for chain {chain:?}"
-            ))
-        })?;
+        let verifier = self.verifier(chain).ok_or_else(|| self.no_verifier(chain, now, "tx inclusion"))?;
         verifier
             .verify_tx_inclusion(proof)
             .map_err(|e| self.map_err(chain, now, "tx inclusion", e))
@@ -180,11 +191,7 @@ impl VerificationEngine {
         headers: &[ChainHeader],
         now: u64,
     ) -> BleepConnectResult<()> {
-        let verifier = self.verifier(chain).ok_or_else(|| {
-            BleepConnectError::ProofVerificationFailed(format!(
-                "no verifier registered for chain {chain:?}"
-            ))
-        })?;
+        let verifier = self.verifier(chain).ok_or_else(|| self.no_verifier(chain, now, "header chain"))?;
         verifier
             .verify_header_chain(headers)
             .map_err(|e| self.map_err(chain, now, "header chain", e))
@@ -197,11 +204,7 @@ impl VerificationEngine {
         head_number: u64,
         now: u64,
     ) -> BleepConnectResult<()> {
-        let verifier = self.verifier(chain).ok_or_else(|| {
-            BleepConnectError::ProofVerificationFailed(format!(
-                "no verifier registered for chain {chain:?}"
-            ))
-        })?;
+        let verifier = self.verifier(chain).ok_or_else(|| self.no_verifier(chain, now, "finality"))?;
         verifier
             .verify_finality(block_number, head_number)
             .map_err(|e| self.map_err(chain, now, "finality", e))

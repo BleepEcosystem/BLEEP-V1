@@ -639,6 +639,9 @@ mod tests {
         // Real activity appears.
         messages.submit(msg(1), now).unwrap();
         assets.record_lock("BLEEP", "i1", 100, now).unwrap();
+        // A lock alone is in-transit escrow; solvency (escrow == outstanding
+        // supply) holds only once the destination mint is recorded.
+        assets.record_mint("BLEEP", "i1", 100, now).unwrap();
         relayers
             .register("r1", "op", bleep_connect_types::UniversalAddress::new(ChainId::BLEEP, "bleep1r".into()), crate::relayers::DEFAULT_MIN_RELAYER_BOND, now)
             .unwrap();

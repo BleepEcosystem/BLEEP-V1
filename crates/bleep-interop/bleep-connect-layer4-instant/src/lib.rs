@@ -703,11 +703,19 @@ impl Layer4Instant {
                 proof.dest_amount_delivered, intent.min_dest_amount
             )));
         }
-        let start = self
-            .execution_starts
-            .get(&intent_id)
-            .map(|e| *e.value())
-            .unwrap_or(0);
+        // No open execution window means the intent is not in
+        // ExecutionStarted (already settled, failed, or never auctioned).
+        // Reject without touching bonds or status: treating a missing start
+        // as time 0 previously made every replay look like a timeout and
+        // could slash an executor and overwrite a Settled record.
+        let Some(start) = self.execution_starts.get(&intent_id).map(|e| *e.value()) else {
+            let current = self.intent_pool.get_status(&intent_id);
+            let name = current.as_ref().map(transfer_status_name).unwrap_or("unknown");
+            return Err(BleepConnectError::InvalidStateTransition {
+                from: name.to_string(),
+                to: "execution_completed".to_string(),
+            });
+        };
         if now() > start + EXECUTION_TIMEOUT.as_secs() {
             // Slash the executor
             self.executor_registry

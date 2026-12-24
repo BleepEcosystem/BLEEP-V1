@@ -1321,12 +1321,15 @@ mod tests {
             conditions: vec![],
             auth: None,
         };
-        let sig = kp.sign(&msg.signing_bytes());
+        // canonical_bytes commits to the auth header, so attach it (empty
+        // signature) before signing; the signature is excluded from the preimage.
         msg.auth = Some(MessageAuth {
             signer: sender,
             algorithm: SignatureAlgorithm::SphincsPlusShake256f,
-            signature: sig,
+            signature: vec![],
         });
+        let sig = kp.sign(&msg.signing_bytes());
+        msg.auth.as_mut().unwrap().signature = sig;
 
         let id = orc.submit_message(msg).await.unwrap();
         let record = orc.messages.get(&id).unwrap();
