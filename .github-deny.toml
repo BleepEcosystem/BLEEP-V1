@@ -40,6 +40,11 @@ confidence-threshold = 0.8
 exceptions = [
     { allow = ["OpenSSL"], crate = "ring" },
     { allow = ["ISC", "MIT", "OpenSSL"], crate = "webpki" },
+    # bleep-vm is Business Source License 1.1 (converts to Apache-2.0 on
+    # 2028-07-13); see crates/bleep-vm/LICENSE. Declared in its Cargo.toml.
+    # SPDX's identifier for Business Source License 1.1 is BUSL-1.1
+    # (spdx crate has no "BSL-1.1" term — it failed deny.toml deserialization).
+    { allow = ["BUSL-1.1"], crate = "bleep-vm" },
 ]
 
 # ------------------------------------------------------------------ #
@@ -75,25 +80,10 @@ yanked = "deny"
 # Triaged findings — same advisory IDs as .cargo/audit.toml (with reasons).
 ignore = [
     # ── Vulnerabilities: fixes exist but need a lockfile regeneration ────────
-    { id = "RUSTSEC-2026-0446", reason = "actix-http request smuggling; fixed in >=3.20.2. bleep-ai pins actix-web 4.15 (actix-http 3.13.6); semver-compatible upgrade tracked, needs crates.io access to rebuild Cargo.lock." },
-    { id = "RUSTSEC-2026-0447", reason = "actix-web compressed-body memory exhaustion; fixed in >=4.18.2. Same actix upgrade as RUSTSEC-2026-0446, tracked." },
-    { id = "RUSTSEC-2026-0448", reason = "actix-http unbounded decompression; fixed in >=3.20.1. Same actix upgrade as RUSTSEC-2026-0446, tracked." },
-    { id = "RUSTSEC-2026-0455", reason = "actix-http Brotli window bypass; fixed in >=3.20.3. Same actix upgrade as RUSTSEC-2026-0446, tracked." },
-    { id = "RUSTSEC-2026-0552", reason = "actix-http chunked-trailer smuggling; fixed in >=3.21.1. Same actix upgrade as RUSTSEC-2026-0446, tracked." },
-    { id = "RUSTSEC-2026-0553", reason = "actix-http chunk-extension body truncation; fixed in >=3.21.3. Same actix upgrade as RUSTSEC-2026-0446, tracked." },
-    { id = "RUSTSEC-2026-0554", reason = "actix-http keep-alive header-timeout bypass; fixed in >=3.21.2. Same actix upgrade as RUSTSEC-2026-0446, tracked." },
-    { id = "RUSTSEC-2026-0258", reason = "h2 unbounded empty DATA frames; fixed only in >=0.4.16, the 0.3 line is EOL — upgrading requires a hyper/actix/reqwest major bump. Tracked." },
-    { id = "RUSTSEC-2026-0523", reason = "quinn-proto stream-limit bypass; fixed in >=0.11.19 (semver-compatible). Needs lockfile regeneration with crates.io access, tracked." },
-    { id = "RUSTSEC-2026-0524", reason = "quinn-proto retry-token panic; fixed in >=0.11.19 (semver-compatible). Same quinn upgrade, tracked." },
-    { id = "RUSTSEC-2026-0538", reason = "quinn-udp receive-loop spin; fixed in >=0.5.16 (semver-compatible). Same quinn upgrade, tracked." },
-    { id = "RUSTSEC-2026-0544", reason = "libz-sys heap overflow (build-dependency of librocksdb-sys); fixed in >=1.1.33 (semver-compatible). Needs lockfile regeneration, tracked." },
-    { id = "RUSTSEC-2026-0592", reason = "url Url::origin() stack overflow on nested blob: URLs; fixed in >=2.5.9 (semver-compatible). Needs lockfile regeneration, tracked." },
-    { id = "RUSTSEC-2026-0649", reason = "serde_json RawValue map validation skip; fixed in >=1.0.157 (semver-compatible). Needs lockfile regeneration, tracked." },
-    { id = "RUSTSEC-2026-0650", reason = "serde_json untrusted-Value stack overflow; fixed in >=1.0.157 (semver-compatible). Same serde_json upgrade, tracked." },
-    { id = "RUSTSEC-2026-0659", reason = "serde_json bool-in-map-key error message; fixed in >=1.0.156 (semver-compatible). Same serde_json upgrade, tracked." },
+    { id = "RUSTSEC-2026-0594", reason = "cookie fork() nonce reuse; locked cookie 0.16.2 is affected (unaffected only <0.11.3 and >=0.12,<0.14; fixed >=0.18.3). actix-web still requires cookie ^0.16 through the latest release (4.24.2), so no actix upgrade clears it; needs upstream actix adoption of cookie 0.18. Tracked." },
+{ id = "RUSTSEC-2026-0258", reason = "h2 unbounded empty DATA frames; fixed only in >=0.4.16, the 0.3 line is EOL — upgrading requires a hyper/actix/reqwest major bump. Tracked." },
     { id = "RUSTSEC-2026-0387", reason = "crypto-bigint timing variability; fixed in >=0.7.6, but 0.5 -> 0.7 is a major bump via k256/revm (EVM path only). Tracked." },
     { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 scalar-multiplication bug; fixed in >=5.1.0 (major bump via ed25519-dalek/schnorrkel). Tracked." },
-    { id = "RUSTSEC-2026-0594", reason = "cookie fork() nonce reuse; fixed in >=0.18.3 (major bump via actix-web 0.16 -> 0.18). Tracked with the actix upgrade." },
 
     # ── Vulnerabilities: no fixed release exists upstream ────────────────────
     { id = "RUSTSEC-2026-0585", reason = "pqcrypto-mlkem ML-KEM FIPS-203 input checks: no fix published, upstream PQClean is archived (see RUSTSEC-2026-0161). Accepted for pretestnet; replacing the pqcrypto stack is a tracked follow-up." },
@@ -117,7 +107,6 @@ ignore = [
     { id = "RUSTSEC-2026-0173", reason = "proc-macro-error2 unmaintained; vendored and pinned at vendor/proc-macro-error2 (workspace [patch]). Replacement tracked." },
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; direct dependency across workspace with no drop-in replacement yet. Replacement tracked." },
     { id = "RUSTSEC-2026-0186", reason = "memmap2 unsound pointer offset; fixed in >=0.9.11 (transitive via wasmer/tract, 0.6 -> 0.9 major bump). Tracked." },
-    { id = "RUSTSEC-2026-0486", reason = "rustix unsound xattr zero-length buffer; fixed in >=1.1.6 (semver-compatible, transitive via tempfile/which). Needs lockfile regeneration, tracked." },
 
     # ── Yanked crates pinned by Cargo.lock ───────────────────────────────────
     { crate = "pin-project-lite@0.2.17", reason = "Version yanked upstream; pinned by Cargo.lock and builds reproducibly with --locked. `cargo update -p pin-project-lite` tracked with the next lockfile regeneration." },

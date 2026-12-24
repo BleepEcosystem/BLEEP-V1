@@ -62,7 +62,7 @@ deny = [
     # Classical EC cryptography — must not appear in PQ boundary crates
     { name = "p256", reason = "Classical EC — violates PQ boundary" },
     { name = "k256", wrappers = ["revm-precompile"], reason = "secp256k1 — not post-quantum secure; allowed only as an EVM precompile dependency (revm), never in PQ boundary crates" },
-    { name = "secp256k1", wrappers = ["revm-precompile"], reason = "Classical EC — not post-quantum secure; allowed only as an EVM precompile dependency (revm), never in PQ boundary crates" },
+    { name = "secp256k1", wrappers = ["revm-precompile", "bleep-connect-adapters"], reason = "Classical EC — not post-quantum secure; allowed only on the EVM execution path (revm precompile; bleep-connect-adapters signs destination-chain EVM transactions for Bleep Connect §8), never in PQ boundary crates" },
     # Insecure hash functions
     { name = "md5", reason = "MD5 is cryptographically broken" },
     { name = "sha1", wrappers = ["actix-http", "headers"], reason = "SHA-1 is cryptographically broken; tolerated only where the HTTP standards mandate it (RFC 6455 WebSocket accept key, chunked-encoding trailers)" },
