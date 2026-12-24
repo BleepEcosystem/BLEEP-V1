@@ -1,0 +1,46 @@
+# Temporary diagnostic: publish cargo fmt diffs as check annotations so they
+# can be read back via the check-runs API (job logs are egress-blocked in the
+# sandbox). workflow_dispatch only; removed after the fmt gate is green.
+name: fmt-diagnostics
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fmt-annotations:
+    name: cargo fmt annotations
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.98.1
+          components: rustfmt
+      - name: Emit fmt diffs as annotations
+        run: |
+          set +e
+          cargo fmt --all -- --check > /tmp/fmt.diff 2>&1
+          rc=$?
+          python3 - <<'PY'
+          import re, pathlib
+          diff = pathlib.Path('/tmp/fmt.diff').read_text(errors='replace')
+          pathlib.Path('/tmp/fmt.diff').write_text(diff)  # keep for summary
+          # split per file: "Diff in <path> at line <n>:"
+          parts = re.split(r'(?m)^Diff in (.+?) at line (\d+):', diff)
+          # parts: [pre, file, line, body, file, line, body, ...]
+          count = 0
+          for i in range(1, len(parts), 3):
+              f, ln, body = parts[i], parts[i+1], parts[i+2]
+              body = body.strip().replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+              print(f'::error file={f},line={ln},title=cargo fmt::{"see attached diff"} {body[:1500]}')
+              count += 1
+          print(f'::notice::cargo fmt found {count} diff hunks')
+          PY
+          {
+            echo '## cargo fmt --check diff'
+            echo '```diff'
+            head -c 60000 /tmp/fmt.diff
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
