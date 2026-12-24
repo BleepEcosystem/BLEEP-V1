@@ -146,6 +146,32 @@ impl EvmChainConfig {
 }
 
 /// A (subset of) Ethereum block header fields needed for verification.
+/// Serde helper for fixed 256-byte arrays (serde's builtin array impls
+/// stop at 32 elements; the EVM logs bloom is 256 bytes).
+mod bloom_serde {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S>(v: &[u8; 256], serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serde::Serialize::serialize(&v[..], serializer)
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<[u8; 256], D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let v = Vec::<u8>::deserialize(deserializer)?;
+        if v.len() != 256 {
+            return Err(serde::de::Error::custom("logs_bloom must be 256 bytes"));
+        }
+        let mut out = [0u8; 256];
+        out.copy_from_slice(&v);
+        Ok(out)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EvmBlockHeader {
     pub parent_hash: [u8; 32],
@@ -154,6 +180,7 @@ pub struct EvmBlockHeader {
     pub state_root: [u8; 32],
     pub transactions_root: [u8; 32],
     pub receipts_root: [u8; 32],
+    #[serde(with = "bloom_serde")]
     pub logs_bloom: [u8; 256],
     pub difficulty: u128,
     pub number: u64,

@@ -44,7 +44,7 @@ pub fn sign_digest(
     let secp = Secp256k1::new();
     let sk = SecretKey::from_slice(private_key)
         .map_err(|_| TxSignError::InvalidPrivateKey)?;
-    let msg = Message::from_digest_slice(digest).map_err(|_| TxSignError::InvalidDigest)?;
+    let msg = Message::from_slice(digest).map_err(|_| TxSignError::InvalidDigest)?;
     let sig: RecoverableSignature = secp.sign_ecdsa_recoverable(&msg, &sk);
     let (recid, compact) = sig.serialize_compact();
     let mut r = [0u8; 32];
@@ -69,6 +69,39 @@ pub fn address_from_private_key(
     let mut addr = [0u8; 20];
     addr.copy_from_slice(&hash[12..]);
     Ok(addr)
+}
+
+/// Verify a 65-byte Ethereum-style signature (`r||s||v`, `v` ∈ {0,1} or
+/// {27,28}) over `digest` for `address_hex` by public-key recovery.
+/// Returns `false` for every malformed input (fail closed).
+pub fn verify_secp256k1_signature(address_hex: &str, digest: &[u8; 32], signature: &[u8]) -> bool {
+    if signature.len() != 65 {
+        return false;
+    }
+    let secp = Secp256k1::new();
+    let Ok(msg) = Message::from_slice(digest) else {
+        return false;
+    };
+    let recid_raw = signature[64];
+    let recid_val: i32 = if recid_raw >= 27 {
+        (recid_raw - 27) as i32
+    } else {
+        recid_raw as i32
+    };
+    let Ok(recid) = RecoveryId::from_i32(recid_val) else {
+        return false;
+    };
+    let Ok(sig) = RecoverableSignature::from_compact(recid, &signature[..64]) else {
+        return false;
+    };
+    let Ok(pk) = secp.recover_ecdsa(&msg, &sig) else {
+        return false;
+    };
+    let uncompressed = pk.serialize_uncompressed();
+    let hash = keccak256(&uncompressed[1..]);
+    let derived = hex::encode(&hash[12..]);
+    let claimed = address_hex.trim().trim_start_matches("0x").to_lowercase();
+    derived == claimed
 }
 
 fn addr_item(to: &Option<[u8; 20]>) -> RlpItem {
