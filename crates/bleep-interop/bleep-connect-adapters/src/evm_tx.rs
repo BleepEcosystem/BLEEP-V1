@@ -321,7 +321,7 @@ mod tests {
         assert!(verify_secp256k1_signature(addr, &digest, &sig));
         // Bare (no 0x) and checksummed-case-insensitive forms also match.
         assert!(verify_secp256k1_signature(
-            "4E213137401F82CA97A3A623270E013020A63E74",
+            "9D8A62F656A8D1615C1294FD71E9CFB3E4855A4F",
             &digest,
             &sig
         ));

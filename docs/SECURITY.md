@@ -106,3 +106,8 @@ and persisted across restarts.
 5. Cross-process deployments must share the nullifier/settlement
    backend; the in-memory defaults are single-process.
 6. Independent security audit outstanding (required before production).
+7. BLEEP block Merkle inclusion (`verify_bleep_tx_inclusion`) checks
+   path depth against `tx_count` but does not bind `tx_count` to the
+   root. Callers must source `tx_count` from a committed header field;
+   a prover-supplied count can alias duplicate-padded leaves (5 vs 6
+   leaves share depth 3). Tracked as a required follow-up.

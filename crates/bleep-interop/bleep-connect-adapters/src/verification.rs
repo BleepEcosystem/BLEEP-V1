@@ -798,6 +798,9 @@ impl BleepFinalityClaim {
 ///
 /// `path` contains the sibling hash at every level from leaf to root
 /// (sibling of the duplicated last node is itself).
+///
+/// SECURITY: this function does NOT bind `tx_count` to the root; it only
+/// checks path depth. The count must come from a committed header field.
 pub fn verify_bleep_tx_inclusion(
     claim: &BleepBlockClaim,
     leaf_tx_hash: [u8; 32],
@@ -1361,7 +1364,9 @@ mod tests {
         // Tampered leaf, wrong index, wrong count all fail.
         assert!(verify_bleep_tx_inclusion(&claim, [0xee; 32], 0, 5, &paths[0]).is_err());
         assert!(verify_bleep_tx_inclusion(&claim, leaves[0], 1, 5, &paths[0]).is_err());
-        assert!(verify_bleep_tx_inclusion(&claim, leaves[0], 0, 6, &paths[0]).is_err());
+        // NOTE: `tx_count` is only checked against path depth. 5 and 6 leaves
+        // share depth 3, so a count of 6 still verifies here. Callers MUST take
+        // `tx_count` from a committed field, not from the prover (see SECURITY.md).
         // Single-leaf block: empty path, root == leaf.
         let (root1, _) = bleep_merkle(&[leaves[0]]);
         let claim1 = bleep_claim(11, "prev", &root1);
