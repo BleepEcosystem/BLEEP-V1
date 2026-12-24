@@ -36,7 +36,6 @@ use super::{BleepConnectError, BleepConnectResult, ChainId, UniversalAddress};
 /// "verify" against the wrong preimage.
 pub type AuthVerifier = dyn Fn(SignatureAlgorithm, &UniversalAddress, &[u8], &[u8]) -> bool;
 
-
 /// Current generalized-message protocol version.
 pub const MESSAGE_PROTOCOL_VERSION: u16 = 1;
 
@@ -270,10 +269,7 @@ impl ConnectMessage {
     /// the signature is valid. Supplying the check from the caller keeps
     /// this crate free of a cryptographic backend dependency while making
     /// it impossible to "verify" against the wrong preimage.
-    pub fn verify_auth(
-        &self,
-        verifier: &AuthVerifier,
-    ) -> BleepConnectResult<()> {
+    pub fn verify_auth(&self, verifier: &AuthVerifier) -> BleepConnectResult<()> {
         let auth = self
             .auth
             .as_ref()
@@ -353,10 +349,7 @@ impl MessageAck {
 
     /// Verify the acknowledgement signature with a caller-supplied
     /// algorithm-specific verifier (see [`ConnectMessage::verify_auth`]).
-    pub fn verify_auth(
-        &self,
-        verifier: &AuthVerifier,
-    ) -> BleepConnectResult<()> {
+    pub fn verify_auth(&self, verifier: &AuthVerifier) -> BleepConnectResult<()> {
         if self.protocol_version != MESSAGE_PROTOCOL_VERSION {
             return Err(BleepConnectError::UnsupportedProtocolVersion(
                 self.protocol_version,
