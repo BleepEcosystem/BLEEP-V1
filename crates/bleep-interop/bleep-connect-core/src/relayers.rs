@@ -553,8 +553,7 @@ mod tests {
     use bleep_connect_types::ChainId;
 
     fn registry() -> RelayerRegistry {
-        let r = RelayerRegistry::new(Arc::new(InMemoryConnectStore::new()));
-        r
+        RelayerRegistry::new(Arc::new(InMemoryConnectStore::new()))
     }
 
     fn addr() -> UniversalAddress {
