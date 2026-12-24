@@ -48,6 +48,15 @@ jobs:
               f = (sp or {}).get('file_name', '?')
               ln = (sp or {}).get('line_start', 1)
               txt = (m.get('message') or '')[:900]
+              code = ((m.get('code') or {}).get('code')) or ''
+              sugg = ''
+              for sp2 in spans:
+                  if sp2.get('suggested_replacement') is not None:
+                      sugg = sp2.get('suggested_replacement') or ''
+                      break
+              txt = f'[{code}] {txt}'
+              if sugg:
+                  txt += f'  SUGGESTION: {sugg[:400]!r}'
               files.setdefault(f, []).append((ln, txt))
           for f, items in files.items():
               body = '\n'.join(f'line {ln}: {t}' for ln, t in items)[:5500]

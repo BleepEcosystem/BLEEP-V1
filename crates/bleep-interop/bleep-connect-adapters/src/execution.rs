@@ -638,51 +638,6 @@ mod tests {
         format!("{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{result}}}")
     }
 
-    /// Read one HTTP request (headers + Content-Length body) from the
-    /// mock client stream. Mirrors the helper pattern used by the
-    /// SepoliaRelay status test in this crate.
-    fn read_http_request(stream: &mut std::net::TcpStream) -> String {
-        let mut request_bytes = Vec::new();
-        let mut buf = [0u8; 4096];
-        let content_length = loop {
-            let n = stream.read(&mut buf).unwrap_or(0);
-            if n == 0 {
-                break 0;
-            }
-            request_bytes.extend_from_slice(&buf[..n]);
-            let Some(header_end) = request_bytes
-                .windows(4)
-                .position(|window| window == b"\r\n\r\n")
-            else {
-                continue;
-            };
-            let headers = String::from_utf8_lossy(&request_bytes[..header_end]);
-            break headers
-                .lines()
-                .find_map(|line| {
-                    let (name, value) = line.split_once(':')?;
-                    name.eq_ignore_ascii_case("content-length")
-                        .then(|| value.trim().parse::<usize>().ok())
-                        .flatten()
-                })
-                .unwrap_or(0);
-        };
-        if let Some(header_end) = request_bytes
-            .windows(4)
-            .position(|window| window == b"\r\n\r\n")
-            .map(|p| p + 4)
-        {
-            while request_bytes.len() < header_end + content_length {
-                let n = stream.read(&mut buf).unwrap_or(0);
-                if n == 0 {
-                    break;
-                }
-                request_bytes.extend_from_slice(&buf[..n]);
-            }
-        }
-        String::from_utf8_lossy(&request_bytes).to_string()
-    }
-
     fn extract_raw_tx(request: &str) -> Option<String> {
         // Find the params array string: "params":["0x..."]
         let idx = request.find("\"params\":[\"")?;
