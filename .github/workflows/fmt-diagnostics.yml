@@ -28,19 +28,23 @@ jobs:
           import re, pathlib
           diff = pathlib.Path('/tmp/fmt.diff').read_text(errors='replace')
           pathlib.Path('/tmp/fmt.diff').write_text(diff)  # keep for summary
-          # split per file: "Diff in <path> at line <n>:"
+          # group hunks per file (GitHub caps annotations at 50/job)
           parts = re.split(r'(?m)^Diff in (.+?) at line (\d+):', diff)
-          count = 0
+          per_file = {}
+          order = []
           for i in range(1, len(parts), 3):
               f, ln, body = parts[i], parts[i+1], parts[i+2]
-              body = body.strip().replace('%', '%25').replace('\r', '').replace('\n', '%0A')
-              print(f'::error file={f},line={ln},title=cargo fmt::see diff {body[:1500]}')
-              count += 1
-          if count == 0:
-              raw = diff.strip().replace('%', '%25').replace('\r', '').replace('\n', '%0A')
-              print(f'::error file=Cargo.toml,line=1,title=cargo fmt raw (rc)::{raw[:2500] or "<EMPTY OUTPUT>"}')
-          print(f'::notice::cargo fmt found {count} diff hunks; output bytes={len(diff)}')
-          PY
+              f = f.replace('/home/runner/work/BLEEP-v1/BLEEP-v1/', '')
+              if f not in per_file:
+                  per_file[f] = []
+                  order.append(f)
+              per_file[f].append(f'--- line {ln} ---\n' + body.strip())
+          for f in order:
+              msg = '\n\n'.join(per_file[f])[:6000]
+              msg = msg.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+              first_line = re.search(r'--- line (\d+)', '\n\n'.join(per_file[f])).group(1)
+              print(f'::error file={f},line={first_line},title=cargo fmt::{msg}')
+          print(f'::notice::cargo fmt: {len(order)} files need formatting; output bytes={len(diff)}')
           {
             echo '## cargo fmt --check diff'
             echo '```diff'
