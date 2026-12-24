@@ -273,7 +273,7 @@ mod tests {
         let now = 1_700_000_000;
         let h0 = header(100, [0u8; 32]);
         let h1 = header(101, h0.hash());
-        let headers = vec![ChainHeader::Evm(h0), ChainHeader::Evm(h1)];
+        let headers = vec![ChainHeader::Evm(Box::new(h0)), ChainHeader::Evm(Box::new(h1))];
         assert!(engine
             .verify_header_chain(ChainId::Ethereum, &headers, now)
             .is_ok());

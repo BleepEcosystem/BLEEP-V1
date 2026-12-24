@@ -35,7 +35,7 @@ use bleep_connect_crypto::ClassicalKeyPair;
 use bleep_connect_types::ChainId;
 
 use crate::mpt::verify_mpt_proof;
-use crate::rlp::{decode, decode_exact, keccak256, RlpItem};
+use crate::rlp::{decode_exact, keccak256, RlpItem};
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  ERRORS
@@ -356,7 +356,7 @@ pub fn decode_receipt(receipt_rlp: &[u8]) -> VerificationResult<EvmReceipt> {
     } else {
         receipt_rlp
     };
-    let item = decode_exact(body).map_err(|e| VerificationError::Malformed(e))?;
+    let item = decode_exact(body).map_err(VerificationError::Malformed)?;
     let fields = item
         .as_list()
         .ok_or_else(|| VerificationError::Malformed("receipt is not a list".into()))?;
@@ -827,7 +827,7 @@ pub fn verify_bleep_tx_inclusion(
     let mut current = leaf_tx_hash;
     let mut index = leaf_index;
     for sibling in path {
-        let digest: [u8; 32] = if index % 2 == 0 {
+        let digest: [u8; 32] = if index.is_multiple_of(2) {
             let mut h = Sha3_256::new();
             h.update(current);
             h.update(sibling);
@@ -857,7 +857,7 @@ pub fn verify_bleep_tx_inclusion(
 /// A header on either supported source family.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChainHeader {
-    Evm(EvmBlockHeader),
+    Evm(Box<EvmBlockHeader>),
     Bleep(Box<BleepBlockClaim>),
 }
 
@@ -932,7 +932,7 @@ impl SourceChainVerifier for EvmSourceVerifier {
         let mut evm_headers = Vec::with_capacity(headers.len());
         for h in headers {
             match h {
-                ChainHeader::Evm(header) => evm_headers.push(header.clone()),
+                ChainHeader::Evm(header) => evm_headers.push(header.as_ref().clone()),
                 ChainHeader::Bleep(_) => {
                     return Err(VerificationError::Malformed(
                         "BLEEP header passed to EVM verifier".into(),
