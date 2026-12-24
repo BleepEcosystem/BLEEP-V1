@@ -1,18 +1,54 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.21;
 
-/// @title BleepSepoliaFulfill
-/// @notice Native Sepolia relay contract for BLEEP Connect executor deliveries.
-/// @dev This contract enforces chain ID, replay protection, expiry, and safe ETH transfer.
+/// @title BleepFulfill (v2)
+/// @notice Native Sepolia fulfilment rail for BLEEP Connect executor deliveries.
+/// @dev SECURITY MODEL (read before deploying):
+///
+/// This contract is a *payment rail*, not a verifier. It does not and
+/// cannot know whether an intentId corresponds to a real, escrowed
+/// cross-chain intent — that judgement is made off-chain by the BLEEP
+/// Connect verification framework (header chains, MPT inclusion
+/// proofs, BLEEP finality certificates) and the Layer-4 settlement
+/// gates. What this contract guarantees:
+///
+///  1. Only *registered executor* EOAs/multisigs can fulfil
+///     (multi-party, individually revocable — v1's single-owner key
+///     has been replaced; see `setExecutor`).
+///  2. Each intentId can be fulfilled at most once (replay nullifier).
+///  3. The delivered amount is paid by the fulfilling executor itself
+///     (`msg.value` forwarded atomically) — the contract never holds
+///     executor funds, so a compromised executor key can only spend
+///     that executor's own ETH on fulfilments, never steal other
+///     executors' deposits (there are none custodied here).
+///  4. An on-chain per-executor fulfilment counter and the
+///     `IntentFulfilled` event provide public accountability evidence
+///     that the off-chain verification framework cross-checks against
+///     receipts (see `bleep-connect-adapters::verification`).
+///
+/// ABI compatibility: `fulfillIntent(bytes32,address,uint256,uint256)`
+/// and the `IntentFulfilled` event signature are unchanged from v1 so
+/// the existing adapter calldata encoding and receipt verifier keep
+/// working against either version.
 contract BleepFulfill {
     /// Chain ID for Sepolia.
     uint256 public constant SEPOLIA_CHAIN_ID = 11155111;
 
-    /// The deployer can perform emergency recovery if necessary.
+    /// The deployer administers the executor registry. The owner key
+    /// alone can NO LONGER fulfil intents unless it is also a
+    /// registered executor (it is registered at construction for
+    /// back-compat with v1 operational practice, and can be revoked
+    /// like any other executor).
     address public immutable owner;
 
-    /// Prevent duplicate intent fulfillment.
+    /// Prevent duplicate intent fulfillment (replay nullifiers).
     mapping(bytes32 => bool) public fulfilled;
+
+    /// Registered executors allowed to fulfil intents.
+    mapping(address => bool) public executors;
+
+    /// Per-executor fulfilment count (public accountability metric).
+    mapping(address => uint256) public executorFulfilledCount;
 
     event IntentFulfilled(
         bytes32 indexed intentId,
@@ -22,10 +58,17 @@ contract BleepFulfill {
         uint256 timestamp
     );
 
+    event ExecutorRegistered(address indexed executor);
+    event ExecutorRevoked(address indexed executor);
     event EmergencyWithdraw(address indexed owner, uint256 amount);
 
     modifier onlyOwner() {
         require(msg.sender == owner, "BleepFulfill: caller is not the owner");
+        _;
+    }
+
+    modifier onlyExecutor() {
+        require(executors[msg.sender], "BleepFulfill: caller is not a registered executor");
         _;
     }
 
@@ -36,19 +79,39 @@ contract BleepFulfill {
 
     constructor() onlySepolia {
         owner = msg.sender;
+        executors[msg.sender] = true;
+        emit ExecutorRegistered(msg.sender);
     }
 
-    /// @notice Fulfill an intent by transferring received ETH to the recipient.
+    /// @notice Register or revoke an executor.
+    /// @param executor Executor address to register/revoke.
+    /// @param active Whether the executor may fulfil intents.
+    function setExecutor(address executor, bool active) external onlyOwner onlySepolia {
+        require(executor != address(0), "BleepFulfill: invalid executor");
+        if (active) {
+            if (!executors[executor]) {
+                executors[executor] = true;
+                emit ExecutorRegistered(executor);
+            }
+        } else {
+            if (executors[executor]) {
+                executors[executor] = false;
+                emit ExecutorRevoked(executor);
+            }
+        }
+    }
+
+    /// @notice Fulfill an intent by transferring the caller's ETH to the recipient.
     /// @param intentId Unique identifier of the cross-chain transfer intent.
     /// @param recipient Destination address on Sepolia.
     /// @param minAmount Minimum amount that must be delivered to the recipient.
-    /// @param deadline Unix timestamp after which the relay is invalid.
+    /// @param deadline Unix timestamp after which the fulfilment is invalid (0 = none).
     function fulfillIntent(
         bytes32 intentId,
         address recipient,
         uint256 minAmount,
         uint256 deadline
-    ) external payable onlyOwner onlySepolia {
+    ) external payable onlyExecutor onlySepolia {
         require(recipient != address(0), "BleepFulfill: invalid recipient");
         require(!fulfilled[intentId], "BleepFulfill: intent already filled");
         require(msg.value >= minAmount, "BleepFulfill: amount below minimum");
@@ -56,13 +119,16 @@ contract BleepFulfill {
         require(deadline == 0 || block.timestamp <= deadline, "BleepFulfill: deadline passed");
 
         fulfilled[intentId] = true;
+        executorFulfilledCount[msg.sender] += 1;
         emit IntentFulfilled(intentId, recipient, msg.value, deadline, block.timestamp);
 
         (bool success, ) = recipient.call{value: msg.value}("");
         require(success, "BleepFulfill: transfer failed");
     }
 
-    /// @notice Recover any accidentally sent ETH held in the contract.
+    /// @notice Recover ETH force-sent to the contract (e.g. via selfdestruct).
+    /// Normal operation never leaves a balance: fulfilments forward
+    /// `msg.value` atomically and direct deposits revert.
     function emergencyWithdraw() external onlyOwner onlySepolia {
         uint256 balance = address(this).balance;
         require(balance > 0, "BleepFulfill: no balance to withdraw");

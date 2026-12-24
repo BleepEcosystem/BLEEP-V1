@@ -11,7 +11,10 @@ use dashmap::DashMap;
 use tokio::sync::RwLock;
 use tracing::{debug, info};
 
-use bleep_connect_adapters::AdapterRegistry;
+use bleep_connect_adapters::{
+    get_sepolia_fulfill_address, AdapterRegistry, DestinationExecutor, ExecutionError,
+    ExecutionOutcome, ExecutionRequest,
+};
 use bleep_connect_crypto::{sha256, ClassicalKeyPair};
 use bleep_connect_layer4_instant::{ExecutionProof, ExecutorBid, Layer4Instant};
 use bleep_connect_types::{
@@ -181,6 +184,9 @@ pub struct ExecutorNode {
     risk: Arc<RiskEngine>,
     strategy: ExecutionStrategy,
     adapters: Arc<AdapterRegistry>,
+    /// Real destination-chain execution backend (§8). When `None`,
+    /// `execute`/`execute_remote` fail closed before touching capital.
+    destination_executor: Option<Arc<dyn DestinationExecutor>>,
 }
 
 impl ExecutorNode {
@@ -213,7 +219,44 @@ impl ExecutorNode {
             risk: Arc::new(RiskEngine::new(risk_tolerance, 20)),
             strategy,
             adapters: Arc::new(AdapterRegistry::new()),
+            destination_executor: None,
         }
+    }
+
+    /// Attach a real destination executor (e.g. `EvmDestinationExecutor`
+    /// for Sepolia). Builder style for construction sites.
+    pub fn with_destination_executor(
+        mut self,
+        executor: Arc<dyn DestinationExecutor>,
+    ) -> Self {
+        self.destination_executor = Some(executor);
+        self
+    }
+
+    /// Attach (or replace) the destination executor on a live node.
+    pub fn set_destination_executor(&mut self, executor: Arc<dyn DestinationExecutor>) {
+        self.destination_executor = Some(executor);
+    }
+
+    pub fn has_destination_executor(&self) -> bool {
+        self.destination_executor.is_some()
+    }
+
+    /// This executor's SPHINCS+ public key bytes (for Layer-4
+    /// settlement signature registration).
+    pub fn public_key_bytes(&self) -> Vec<u8> {
+        self.signing_key.public_key_bytes()
+    }
+
+    /// Register this executor's profile and signing key with a
+    /// Layer-4 instance, enabling settlement-time proof signature
+    /// verification for this executor.
+    pub fn register_with_layer4(&self, layer4: &Layer4Instant) {
+        layer4.register_executor(self.profile.clone());
+        layer4.register_executor_key(
+            &self.profile.address,
+            self.signing_key.public_key_bytes(),
+        );
     }
 
     pub async fn deposit_capital(&self, chain: ChainId, amount: u128) {
@@ -231,15 +274,39 @@ impl ExecutorNode {
         intent: &InstantIntent,
         layer4: &Arc<Layer4Instant>,
     ) -> BleepConnectResult<bool> {
+        match self.build_bid(intent).await? {
+            Some(bid) => {
+                let intent_id = bid.intent_id;
+                let bid_bps = bid.bid_reward_bps;
+                layer4.place_bid(bid)?;
+                info!(
+                    "Placed bid on {} at {} bps",
+                    hex::encode(intent_id),
+                    bid_bps
+                );
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    /// Pure bid construction (risk/capital/adapter checks + signed
+    /// bid) with no pool interaction — for remote executor binaries
+    /// that POST bids to the node's auction (`POST /rpc/connect/bid`),
+    /// where the authoritative pool and gates live.
+    pub async fn build_bid(
+        &self,
+        intent: &InstantIntent,
+    ) -> BleepConnectResult<Option<ExecutorBid>> {
         let total = self.capital.total().await;
         if !self.risk.should_bid(intent, total) {
-            return Ok(false);
+            return Ok(None);
         }
 
         // Verify we have the adapter for the destination chain
         if self.adapters.get(intent.dest_chain).is_none() {
             debug!("No adapter for {:?}", intent.dest_chain);
-            return Ok(false);
+            return Ok(None);
         }
 
         let bid_bps = self.strategy.compute_bid_bps(intent);
@@ -252,7 +319,7 @@ impl ExecutorNode {
         bid_data.extend_from_slice(&ts.to_be_bytes());
         let sig = self.signing_key.sign(&sha256(&bid_data));
 
-        let bid = ExecutorBid {
+        Ok(Some(ExecutorBid {
             intent_id,
             executor_address: self.profile.address.clone(),
             executor_tier: self.profile.tier,
@@ -260,24 +327,74 @@ impl ExecutorNode {
             estimated_time_ms: 300,
             placed_at: ts,
             signature: sig,
-        };
-
-        layer4.place_bid(bid)?;
-        info!(
-            "Placed bid on {} at {} bps",
-            hex::encode(intent_id),
-            bid_bps
-        );
-        Ok(true)
+        }))
     }
 
     /// Execute a won intent on the destination chain and submit proof.
+    ///
+    /// §8/§19 compliance: execution goes through the configured
+    /// [`DestinationExecutor`] — a real signed, broadcast, receipt-
+    /// monitored transaction whose hash is verified against the signed
+    /// bytes by the executor itself. The previous implementation hashed
+    /// the calldata locally and reported it as a transaction hash; that
+    /// fabricated evidence has been removed. With no executor configured
+    /// this method fails closed **before** reserving capital.
     pub async fn execute(
         &self,
         intent: &InstantIntent,
         layer4: &Arc<Layer4Instant>,
-    ) -> BleepConnectResult<()> {
+    ) -> BleepConnectResult<ExecutionProof> {
+        let proof = self.perform_execution(intent).await?;
+        let intent_id = proof.intent_id;
+        let submitted = layer4.submit_execution_proof(proof.clone()).await;
+        // Release the reservation either way so a rejected proof
+        // cannot leak capital.
+        self.capital
+            .release(intent.dest_chain, intent.min_dest_amount)
+            .await;
+        self.risk.release(&intent_id);
+        submitted?;
+        Ok(proof)
+    }
+
+    /// Execute a won intent and return the signed proof WITHOUT
+    /// submitting it to a local in-process pool — for standalone
+    /// executor binaries that POST the proof to the node's settlement
+    /// endpoint (`POST /rpc/connect/execution-proof`), where the
+    /// authoritative settlement gates run.
+    pub async fn execute_remote(
+        &self,
+        intent: &InstantIntent,
+    ) -> BleepConnectResult<ExecutionProof> {
+        let proof = self.perform_execution(intent).await?;
+        self.capital
+            .release(intent.dest_chain, intent.min_dest_amount)
+            .await;
+        self.risk.release(&proof.intent_id);
+        Ok(proof)
+    }
+
+    /// Reserve capital, broadcast on the destination chain through the
+    /// configured [`DestinationExecutor`], and build the signed
+    /// [`ExecutionProof`]. On failure the capital reservation is
+    /// released and the error returned; on success the caller owns
+    /// releasing the reservation after (local or remote) submission.
+    async fn perform_execution(
+        &self,
+        intent: &InstantIntent,
+    ) -> BleepConnectResult<ExecutionProof> {
         let intent_id = intent.calculate_id();
+
+        // Fail closed before touching capital when no real execution
+        // backend is configured.
+        let destination_executor = self.destination_executor.clone().ok_or_else(|| {
+            BleepConnectError::InternalError(
+                "No DestinationExecutor configured; refusing to simulate execution. \
+                 Attach one via with_destination_executor (e.g. EvmDestinationExecutor)."
+                    .into(),
+            )
+        })?;
+
         let start_ms = now_ms();
 
         // Reserve capital
@@ -286,60 +403,114 @@ impl ExecutorNode {
             .await?;
         self.risk.commit(intent_id, intent.min_dest_amount);
 
-        // Encode the transfer using the destination chain adapter
-        let adapter = self
-            .adapters
-            .get(intent.dest_chain)
-            .ok_or_else(|| BleepConnectError::InternalError("No adapter".into()))?;
-        let calldata = adapter.encode_transfer(intent)?;
+        // Encode + broadcast on the destination chain. Any failure
+        // releases the reservation so capital is never leaked.
+        let result: BleepConnectResult<(String, u128)> = async {
+            let adapter = self
+                .adapters
+                .get(intent.dest_chain)
+                .ok_or_else(|| BleepConnectError::InternalError("No adapter".into()))?;
+            let calldata = adapter.encode_transfer(intent)?;
+            if !adapter.verify_execution(intent, &calldata)? {
+                return Err(BleepConnectError::InternalError(
+                    "calldata encoding self-check failed".into(),
+                ));
+            }
+            let to = destination_contract_for(intent)?;
+            let request = ExecutionRequest {
+                intent_id,
+                to,
+                calldata,
+                value: intent.min_dest_amount,
+                min_amount: intent.min_dest_amount,
+                deadline: intent.expires_at,
+            };
+            let outcome = tokio::task::spawn_blocking(move || {
+                destination_executor.execute(&request)
+            })
+            .await
+            .map_err(|e| BleepConnectError::InternalError(format!("executor task panicked: {e}")))?
+            .map_err(|e| BleepConnectError::NetworkError(format!("destination execution failed: {e}")))?;
+            if outcome.delivered_amount < intent.min_dest_amount {
+                return Err(BleepConnectError::InternalError(format!(
+                    "delivered {} below minimum {}",
+                    outcome.delivered_amount, intent.min_dest_amount
+                )));
+            }
+            Ok((outcome.tx_hash, outcome.delivered_amount))
+        }
+        .await;
 
-        // Simulate destination chain execution
-        // In production: sign and broadcast the transaction to the dest chain's RPC
-        let dest_tx_hash = format!("0x{}", hex::encode(sha256(&calldata)));
+        let (dest_tx_hash, delivered_amount) = match result {
+            Ok(v) => v,
+            Err(e) => {
+                self.capital
+                    .release(intent.dest_chain, intent.min_dest_amount)
+                    .await;
+                self.risk.release(&intent_id);
+                return Err(e);
+            }
+        };
         let execution_time_ms = now_ms() - start_ms;
 
-        // Verify the execution we just performed
-        let verified = adapter.verify_execution(intent, &calldata)?;
-        if !verified {
-            self.capital
-                .release(intent.dest_chain, intent.min_dest_amount)
-                .await;
-            self.risk.release(&intent_id);
-            return Err(BleepConnectError::InternalError(
-                "Execution verification failed".into(),
-            ));
-        }
-
-        // Build execution proof
+        // Signed exactly as ExecutionProof::verify_signature expects:
+        // sign(sha256(intent_id || dest_tx_hash || delivered_be)).
+        // (The previous code omitted the amount, so its signatures could
+        // never have verified — a latent bug fixed here.)
         let ts = now();
         let mut proof_data = intent_id.to_vec();
         proof_data.extend_from_slice(dest_tx_hash.as_bytes());
+        proof_data.extend_from_slice(&delivered_amount.to_be_bytes());
         let sig = self.signing_key.sign(&sha256(&proof_data));
 
         let proof = ExecutionProof {
             intent_id,
             executor: self.profile.address.clone(),
             dest_tx_hash: dest_tx_hash.clone(),
-            dest_amount_delivered: intent.min_dest_amount,
+            dest_amount_delivered: delivered_amount,
             completed_at: ts,
             execution_time_ms,
             executor_signature: sig,
         };
 
-        // Submit proof to Layer 4
-        layer4.submit_execution_proof(proof).await?;
-
-        self.capital
-            .release(intent.dest_chain, intent.min_dest_amount)
-            .await;
-        self.risk.release(&intent_id);
         info!(
             "Executed intent {} in {}ms; dest_tx={}",
             hex::encode(intent_id),
             execution_time_ms,
             dest_tx_hash
         );
-        Ok(())
+        Ok(proof)
+    }
+}
+
+/// Resolve the destination contract for direct execution. Currently the
+/// EVM executor path targets the deployed BleepFulfill contract on
+/// Ethereum/Sepolia (address from `SEPOLIA_BLEEP_FULFILL_ADDR`); other
+/// chains are served by generalized messaging until a native executor
+/// is registered for them — failing loudly beats guessing a target.
+fn destination_contract_for(intent: &InstantIntent) -> BleepConnectResult<[u8; 20]> {
+    match intent.dest_chain {
+        ChainId::Ethereum => {
+            let addr = get_sepolia_fulfill_address()?;
+            let cleaned = addr.trim().strip_prefix("0x").unwrap_or(addr.trim());
+            let bytes = hex::decode(cleaned).map_err(|_| {
+                BleepConnectError::InvalidAddress(format!(
+                    "invalid destination contract address: {addr}"
+                ))
+            })?;
+            if bytes.len() != 20 {
+                return Err(BleepConnectError::InvalidAddress(format!(
+                    "destination contract address must be 20 bytes: {addr}"
+                )));
+            }
+            let mut out = [0u8; 20];
+            out.copy_from_slice(&bytes);
+            Ok(out)
+        }
+        other => Err(BleepConnectError::InternalError(format!(
+            "direct destination execution for {other:?} is not configured; \
+             register a DestinationExecutor for this chain or use generalized messaging"
+        ))),
     }
 }
 
@@ -452,6 +623,79 @@ mod tests {
         layer4.submit_intent(intent.clone()).await.unwrap();
         let bid_placed = exec.evaluate_and_bid(&intent, &layer4).await.unwrap();
         assert!(bid_placed);
+    }
+
+    /// Test-only stub standing in for a real `DestinationExecutor`.
+    /// NEVER wired into production binaries (see `src/bin/executor.rs`,
+    /// which constructs a real `EvmDestinationExecutor`).
+    struct StubDestinationExecutor {
+        deliver: u128,
+    }
+
+    impl DestinationExecutor for StubDestinationExecutor {
+        fn chain_id(&self) -> ChainId {
+            ChainId::Ethereum
+        }
+        fn execute(
+            &self,
+            _request: &ExecutionRequest,
+        ) -> Result<ExecutionOutcome, ExecutionError> {
+            Ok(ExecutionOutcome {
+                tx_hash: format!("0x{}", "ab".repeat(32)),
+                block_number: 1,
+                confirmations: 12,
+                delivered_amount: self.deliver,
+                receipt: None,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn test_execute_without_destination_executor_fails_closed() {
+        let (exec, _layer4) = make_executor().await;
+        let intent = make_intent();
+        let cap_before = exec.total_capital().await;
+        let err = exec.execute_remote(&intent).await.unwrap_err();
+        assert!(
+            err.to_string().contains("No DestinationExecutor"),
+            "unexpected error: {err}"
+        );
+        // Fails before reserving capital (§8): balance untouched, and
+        // no fabricated dest_tx hash is produced.
+        assert_eq!(exec.total_capital().await, cap_before);
+    }
+
+    #[tokio::test]
+    async fn test_execute_remote_with_executor_returns_signed_proof() {
+        std::env::set_var(
+            "SEPOLIA_BLEEP_FULFILL_ADDR",
+            "0x1111111111111111111111111111111111111111",
+        );
+        let (exec, _layer4) = make_executor().await;
+        let exec = exec.with_destination_executor(Arc::new(StubDestinationExecutor {
+            deliver: 1_000_000_000,
+        }));
+        let intent = make_intent();
+        let proof = exec.execute_remote(&intent).await.unwrap();
+        assert_eq!(proof.intent_id, intent.calculate_id());
+        assert!(proof.dest_tx_hash.starts_with("0xabab"));
+        assert!(proof.dest_amount_delivered >= intent.min_dest_amount);
+        assert!(!proof.executor_signature.is_empty());
+        // Signature matches the Layer-4 settlement transcript.
+        assert!(proof.verify_signature(&exec.public_key_bytes()));
+    }
+
+    #[tokio::test]
+    async fn test_execute_remote_releases_capital_on_underdelivery() {
+        std::env::set_var(
+            "SEPOLIA_BLEEP_FULFILL_ADDR",
+            "0x1111111111111111111111111111111111111111",
+        );
+        let (exec, _layer4) = make_executor().await;
+        let exec = exec.with_destination_executor(Arc::new(StubDestinationExecutor { deliver: 1 }));
+        let cap_before = exec.total_capital().await;
+        assert!(exec.execute_remote(&make_intent()).await.is_err());
+        assert_eq!(exec.total_capital().await, cap_before);
     }
 
     #[tokio::test]

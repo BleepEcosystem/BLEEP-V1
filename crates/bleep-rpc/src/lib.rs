@@ -1401,6 +1401,27 @@ pub fn rpc_routes_with_state(
         .or(connect_submit_intent(Arc::clone(&state_inner)))
         .or(connect_intent_status(Arc::clone(&state_inner)))
         .or(connect_relay_tx(Arc::clone(&state_inner)))
+        .or(blescan_dashboard(Arc::clone(&state_inner)))
+        .or(blescan_messages(Arc::clone(&state_inner)))
+        .or(blescan_message_detail(Arc::clone(&state_inner)))
+        .or(blescan_intents(Arc::clone(&state_inner)))
+        .or(blescan_relayers(Arc::clone(&state_inner)))
+        .or(blescan_reconciliation(Arc::clone(&state_inner)))
+        .or(blescan_security_events(Arc::clone(&state_inner)))
+        .or(connect_submit_message(Arc::clone(&state_inner)))
+        .or(connect_message_queue(Arc::clone(&state_inner)))
+        .or(connect_message_claim(Arc::clone(&state_inner)))
+        .or(connect_message_ack(Arc::clone(&state_inner)))
+        .or(connect_relayer_register(Arc::clone(&state_inner)))
+        .or(connect_relayer_heartbeat(Arc::clone(&state_inner)))
+        .or(connect_executor_register(Arc::clone(&state_inner)))
+        .or(connect_submit_bid(Arc::clone(&state_inner)))
+        .or(connect_execution_proof(Arc::clone(&state_inner)))
+        .or(connect_governance_proposals(Arc::clone(&state_inner)))
+        .or(connect_governance_audit(Arc::clone(&state_inner)))
+        .or(connect_governance_propose(Arc::clone(&state_inner)))
+        .or(connect_governance_vote(Arc::clone(&state_inner)))
+        .or(connect_governance_execute(Arc::clone(&state_inner)))
         .or(pat_create(Arc::clone(&state_inner)))
         .or(pat_mint(Arc::clone(&state_inner)))
         .or(pat_burn(Arc::clone(&state_inner)))
@@ -3756,6 +3777,1239 @@ fn connect_relay_tx(
                 ),
             }
         })
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+// FULL PROTOCOL (v2) — BleepScan explorer (§13), generalized messaging (§3),
+// relayer registry (§6) and timelocked governance (§12) routes.
+//
+// All read views derive from live orchestrator state (persisted engines).
+// When the orchestrator is not attached these routes return 503 honestly
+// rather than empty-but-plausible data.
+// ═══════════════════════════════════════════════════════════════════════════
+
+fn connect_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn connect_ok<T: Serialize>(value: &T) -> Box<dyn warp::Reply + Send> {
+    Box::new(warp::reply::json(value))
+}
+
+fn connect_err(
+    msg: impl Into<String>,
+    status: warp::http::StatusCode,
+) -> Box<dyn warp::Reply + Send> {
+    Box::new(warp::reply::with_status(
+        warp::reply::json(&ErrResp { error: msg.into() }),
+        status,
+    ))
+}
+
+fn connect_missing_orchestrator() -> Box<dyn warp::Reply + Send> {
+    connect_err(
+        "BleepConnect orchestrator not initialised on this node",
+        warp::http::StatusCode::SERVICE_UNAVAILABLE,
+    )
+}
+
+fn connect_engine_err(e: bleep_interop::types::BleepConnectError) -> Box<dyn warp::Reply + Send> {
+    use bleep_interop::types::BleepConnectError as E;
+    let status = match &e {
+        E::ReplayDetected(_) => warp::http::StatusCode::CONFLICT,
+        E::MessageExpired(_) | E::InvalidStateTransition { .. } => {
+            warp::http::StatusCode::BAD_REQUEST
+        }
+        _ => warp::http::StatusCode::BAD_REQUEST,
+    };
+    connect_err(format!("{e}"), status)
+}
+
+fn parse_connect_id(id_hex: &str) -> Result<[u8; 32], Box<dyn warp::Reply + Send>> {
+    let bytes = hex::decode(id_hex.trim().trim_start_matches("0x")).map_err(|_| {
+        connect_err(
+            format!("Invalid id '{id_hex}': expected 64 hex chars (32 bytes)"),
+            warp::http::StatusCode::BAD_REQUEST,
+        )
+    })?;
+    if bytes.len() != 32 {
+        return Err(connect_err(
+            format!("Invalid id '{id_hex}': expected 64 hex chars (32 bytes)"),
+            warp::http::StatusCode::BAD_REQUEST,
+        ));
+    }
+    let mut id = [0u8; 32];
+    id.copy_from_slice(&bytes);
+    Ok(id)
+}
+
+fn parse_connect_chain(
+    name: &str,
+) -> Result<bleep_interop::types::ChainId, Box<dyn warp::Reply + Send>> {
+    bleep_interop::types::ChainId::from_name(name).ok_or_else(|| {
+        connect_err(
+            format!("Unknown chain '{name}'"),
+            warp::http::StatusCode::BAD_REQUEST,
+        )
+    })
+}
+
+fn parse_signature_algorithm(
+    name: &str,
+) -> Result<bleep_interop::types::SignatureAlgorithm, Box<dyn warp::Reply + Send>> {
+    use bleep_interop::types::SignatureAlgorithm as A;
+    match name {
+        "sphincs+" | "sphincs_plus" | "sphincsplusshake256f" => {
+            Ok(A::SphincsPlusShake256f)
+        }
+        "secp256k1" => Ok(A::Secp256k1),
+        "ed25519" => Ok(A::Ed25519),
+        other => Err(connect_err(
+            format!("Unsupported signature_algorithm '{other}'"),
+            warp::http::StatusCode::BAD_REQUEST,
+        )),
+    }
+}
+
+fn parse_message_status(
+    name: &str,
+) -> Option<bleep_interop::types::MessageStatus> {
+    use bleep_interop::types::MessageStatus as M;
+    Some(match name.to_ascii_lowercase().as_str() {
+        "created" => M::Created,
+        "authenticated" => M::Authenticated,
+        "verified" => M::Verified,
+        "queued" => M::Queued,
+        "executing" => M::Executing,
+        "executed" => M::Executed,
+        "acknowledged" => M::Acknowledged,
+        "failed" => M::Failed,
+        "expired" => M::Expired,
+        "cancelled" => M::Cancelled,
+        _ => return None,
+    })
+}
+
+// ── GET /rpc/blescan/dashboard ────────────────────────────────────────────────
+fn blescan_dashboard(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "blescan" / "dashboard")
+        .and(warp::get())
+        .and(with_arc_state(state))
+        .and_then(|st: Arc<RpcState>| async move {
+            Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                Some(orc) => {
+                    let scan = orc.blescan().await;
+                    connect_ok(&scan.dashboard(connect_now()))
+                }
+                None => connect_missing_orchestrator(),
+            })
+        })
+}
+
+#[derive(Deserialize, Default)]
+struct BlescanMessagesQuery {
+    after: Option<String>,
+    limit: Option<usize>,
+    status: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct BlescanPageQuery {
+    after: Option<String>,
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize, Default)]
+struct SecurityEventsQuery {
+    since: Option<u64>,
+    limit: Option<usize>,
+}
+
+// ── GET /rpc/blescan/messages?after=&limit=&status= ──────────────────────────
+fn blescan_messages(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "blescan" / "messages")
+        .and(warp::get())
+        .and(warp::query::<BlescanMessagesQuery>())
+        .and(with_arc_state(state))
+        .and_then(
+            |query: BlescanMessagesQuery, st: Arc<RpcState>| async move {
+                Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                    Some(orc) => {
+                        let status_filter = match &query.status {
+                            Some(name) => match parse_message_status(name) {
+                                Some(s) => Some(s),
+                                None => {
+                                    return Ok(connect_err(
+                                        format!("Unknown message status '{name}'"),
+                                        warp::http::StatusCode::BAD_REQUEST,
+                                    ))
+                                }
+                            },
+                            None => None,
+                        };
+                        let scan = orc.blescan().await;
+                        match scan.list_messages(
+                            query.after.as_deref(),
+                            query.limit.unwrap_or(50),
+                            status_filter,
+                        ) {
+                            Ok(page) => connect_ok(&page),
+                            Err(e) => connect_engine_err(e),
+                        }
+                    }
+                    None => connect_missing_orchestrator(),
+                })
+            },
+        )
+}
+
+// ── GET /rpc/blescan/messages/<id> ────────────────────────────────────────────
+fn blescan_message_detail(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "blescan" / "messages" / String)
+        .and(warp::get())
+        .and(with_arc_state(state))
+        .and_then(|id_hex: String, st: Arc<RpcState>| async move {
+            Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                Some(orc) => match parse_connect_id(&id_hex) {
+                    Ok(_) => {
+                        let scan = orc.blescan().await;
+                        match scan.get_message(&id_hex) {
+                            Ok(view) => connect_ok(&view),
+                            Err(_) => connect_err(
+                                format!("Message {id_hex} not found"),
+                                warp::http::StatusCode::NOT_FOUND,
+                            ),
+                        }
+                    }
+                    Err(reply) => reply,
+                },
+                None => connect_missing_orchestrator(),
+            })
+        })
+}
+
+// ── GET /rpc/blescan/intents?after=&limit= ────────────────────────────────────
+fn blescan_intents(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "blescan" / "intents")
+        .and(warp::get())
+        .and(warp::query::<BlescanPageQuery>())
+        .and(with_arc_state(state))
+        .and_then(|query: BlescanPageQuery, st: Arc<RpcState>| async move {
+            Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                Some(orc) => {
+                    let scan = orc.blescan().await;
+                    connect_ok(&scan.list_intents(query.after.as_deref(), query.limit.unwrap_or(50)))
+                }
+                None => connect_missing_orchestrator(),
+            })
+        })
+}
+
+// ── GET /rpc/blescan/relayers ─────────────────────────────────────────────────
+fn blescan_relayers(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "blescan" / "relayers")
+        .and(warp::get())
+        .and(with_arc_state(state))
+        .and_then(|st: Arc<RpcState>| async move {
+            Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                Some(orc) => {
+                    let scan = orc.blescan().await;
+                    connect_ok(&scan.list_relayers(connect_now()))
+                }
+                None => connect_missing_orchestrator(),
+            })
+        })
+}
+
+// ── GET /rpc/blescan/reconciliation ───────────────────────────────────────────
+fn blescan_reconciliation(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "blescan" / "reconciliation")
+        .and(warp::get())
+        .and(with_arc_state(state))
+        .and_then(|st: Arc<RpcState>| async move {
+            Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                Some(orc) => {
+                    let scan = orc.blescan().await;
+                    connect_ok(&scan.reconciliation_reports(connect_now()))
+                }
+                None => connect_missing_orchestrator(),
+            })
+        })
+}
+
+// ── GET /rpc/blescan/security-events?since=&limit= ────────────────────────────
+fn blescan_security_events(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "blescan" / "security-events")
+        .and(warp::get())
+        .and(warp::query::<SecurityEventsQuery>())
+        .and(with_arc_state(state))
+        .and_then(|query: SecurityEventsQuery, st: Arc<RpcState>| async move {
+            Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                Some(orc) => {
+                    let scan = orc.blescan().await;
+                    connect_ok(
+                        &scan.security_events(query.since.unwrap_or(0), query.limit.unwrap_or(50)),
+                    )
+                }
+                None => connect_missing_orchestrator(),
+            })
+        })
+}
+
+// ── POST /rpc/connect/message ─────────────────────────────────────────────────
+#[derive(Deserialize)]
+struct ConditionReq {
+    kind: String,
+    /// min_amount: decimal string
+    amount: Option<String>,
+    /// payload_hash: 64-hex
+    hash_hex: Option<String>,
+    /// not_before / not_after: unix ts
+    timestamp: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct SubmitMessageReq {
+    source_chain: String,
+    dest_chain: String,
+    source_app: String,
+    dest_app: String,
+    source_tx_ref: String,
+    sender_address: String,
+    recipient_chain: String,
+    recipient_address: String,
+    payload_hex: String,
+    nonce: u64,
+    expires_at: u64,
+    conditions: Option<Vec<ConditionReq>>,
+    signature_algorithm: String,
+    signature_hex: String,
+}
+
+fn build_conditions(
+    reqs: Option<Vec<ConditionReq>>,
+) -> Result<Vec<bleep_interop::types::ExecutionCondition>, Box<dyn warp::Reply + Send>> {
+    use bleep_interop::types::ExecutionCondition as C;
+    let mut out = Vec::new();
+    for c in reqs.unwrap_or_default() {
+        let cond = match c.kind.as_str() {
+            "min_amount" => {
+                let amount_str = c.amount.ok_or_else(|| {
+                    connect_err("min_amount condition requires 'amount'", warp::http::StatusCode::BAD_REQUEST)
+                })?;
+                let amount: u128 = amount_str.parse().map_err(|_| {
+                    connect_err("condition amount is not a valid u128", warp::http::StatusCode::BAD_REQUEST)
+                })?;
+                C::MinAmount { amount }
+            }
+            "payload_hash" => {
+                let hash_hex = c.hash_hex.ok_or_else(|| {
+                    connect_err("payload_hash condition requires 'hash_hex'", warp::http::StatusCode::BAD_REQUEST)
+                })?;
+                let bytes = hex::decode(&hash_hex).map_err(|_| {
+                    connect_err("payload_hash hash_hex is not valid hex", warp::http::StatusCode::BAD_REQUEST)
+                })?;
+                if bytes.len() != 32 {
+                    return Err(connect_err("payload_hash must be 32 bytes", warp::http::StatusCode::BAD_REQUEST));
+                }
+                let mut hash = [0u8; 32];
+                hash.copy_from_slice(&bytes);
+                C::PayloadHash { hash }
+            }
+            "not_before" => C::NotBefore {
+                timestamp: c.timestamp.ok_or_else(|| {
+                    connect_err("not_before requires 'timestamp'", warp::http::StatusCode::BAD_REQUEST)
+                })?,
+            },
+            "not_after" => C::NotAfter {
+                timestamp: c.timestamp.ok_or_else(|| {
+                    connect_err("not_after requires 'timestamp'", warp::http::StatusCode::BAD_REQUEST)
+                })?,
+            },
+            other => {
+                return Err(connect_err(
+                    format!("Unknown execution condition kind '{other}'"),
+                    warp::http::StatusCode::BAD_REQUEST,
+                ))
+            }
+        };
+        out.push(cond);
+    }
+    Ok(out)
+}
+
+fn connect_submit_message(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "connect" / "message")
+        .and(warp::post())
+        .and(limited_json_body::<SubmitMessageReq>())
+        .and(auth_filter_with_permission(
+            Arc::clone(&state),
+            Some(Permission::SubmitTransaction),
+        ))
+        .and(with_arc_state(state))
+        .and_then(
+            |req: SubmitMessageReq,
+             _claims: SessionClaims,
+             st: Arc<RpcState>|
+             async move {
+                use bleep_interop::types::{
+                    ConnectMessage, ExecutionCondition, MessageAuth, UniversalAddress,
+                    MESSAGE_PROTOCOL_VERSION,
+                };
+                Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                    Some(orc) => {
+                        let build: Result<ConnectMessage, Box<dyn warp::Reply + Send>> =
+                            (move || {
+                                let source_chain = parse_connect_chain(&req.source_chain)?;
+                                let dest_chain = parse_connect_chain(&req.dest_chain)?;
+                                let recipient_chain =
+                                    parse_connect_chain(&req.recipient_chain)?;
+                                let payload = hex::decode(
+                                    req.payload_hex.trim().trim_start_matches("0x"),
+                                )
+                                .map_err(|_| {
+                                    connect_err(
+                                        "payload_hex is not valid hex",
+                                        warp::http::StatusCode::BAD_REQUEST,
+                                    )
+                                })?;
+                                let signature = hex::decode(
+                                    req.signature_hex.trim().trim_start_matches("0x"),
+                                )
+                                .map_err(|_| {
+                                    connect_err(
+                                        "signature_hex is not valid hex",
+                                        warp::http::StatusCode::BAD_REQUEST,
+                                    )
+                                })?;
+                                let algorithm =
+                                    parse_signature_algorithm(&req.signature_algorithm)?;
+                                let conditions: Vec<ExecutionCondition> =
+                                    build_conditions(req.conditions)?;
+                                let sender = UniversalAddress::new(
+                                    source_chain,
+                                    req.sender_address.clone(),
+                                );
+                                Ok(ConnectMessage {
+                                    protocol_version: MESSAGE_PROTOCOL_VERSION,
+                                    source_app: req.source_app.clone(),
+                                    dest_app: req.dest_app.clone(),
+                                    source_chain,
+                                    dest_chain,
+                                    source_tx_ref: req.source_tx_ref.clone(),
+                                    sender: sender.clone(),
+                                    recipient: UniversalAddress::new(
+                                        recipient_chain,
+                                        req.recipient_address.clone(),
+                                    ),
+                                    payload,
+                                    nonce: req.nonce,
+                                    expires_at: req.expires_at,
+                                    conditions,
+                                    auth: Some(MessageAuth {
+                                        signer: sender,
+                                        algorithm,
+                                        signature,
+                                    }),
+                                })
+                            })();
+                        match build {
+                            Ok(message) => match orc.submit_message(message).await {
+                                Ok(id) => connect_ok(&serde_json::json!({
+                                    "message_id": hex::encode(id),
+                                    "status": "authenticated",
+                                })),
+                                Err(e) => connect_engine_err(e),
+                            },
+                            Err(reply) => reply,
+                        }
+                    }
+                    None => connect_missing_orchestrator(),
+                })
+            },
+        )
+}
+
+// ── POST /rpc/connect/message/<id>/queue ──────────────────────────────────────
+fn connect_message_queue(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "connect" / "message" / String / "queue")
+        .and(warp::post())
+        .and(auth_filter_with_permission(
+            Arc::clone(&state),
+            Some(Permission::SubmitTransaction),
+        ))
+        .and(with_arc_state(state))
+        .and_then(
+            |id_hex: String, _claims: SessionClaims, st: Arc<RpcState>| async move {
+                Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                    Some(orc) => match parse_connect_id(&id_hex) {
+                        Ok(id) => match orc.messages.queue(&id, connect_now()) {
+                            Ok(()) => connect_ok(&serde_json::json!({
+                                "message_id": id_hex, "status": "queued",
+                            })),
+                            Err(e) => connect_engine_err(e),
+                        },
+                        Err(reply) => reply,
+                    },
+                    None => connect_missing_orchestrator(),
+                })
+            },
+        )
+}
+
+#[derive(Deserialize)]
+struct ClaimMessageReq {
+    relayer_id: String,
+}
+
+// ── POST /rpc/connect/message/<id>/claim ──────────────────────────────────────
+/// Claim a queued message for execution. Single-winner in both the
+/// relayer registry (durable) and the message engine; the registry
+/// claim is released if the engine claim fails.
+fn connect_message_claim(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "connect" / "message" / String / "claim")
+        .and(warp::post())
+        .and(limited_json_body::<ClaimMessageReq>())
+        .and(auth_filter_with_permission(
+            Arc::clone(&state),
+            Some(Permission::SubmitTransaction),
+        ))
+        .and(with_arc_state(state))
+        .and_then(
+            |id_hex: String,
+             req: ClaimMessageReq,
+             _claims: SessionClaims,
+             st: Arc<RpcState>|
+             async move {
+                Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                    Some(orc) => match parse_connect_id(&id_hex) {
+                        Ok(id) => {
+                            let now = connect_now();
+                            match orc.relayers.claim_message(id, &req.relayer_id, now) {
+                                Ok(()) => match orc.messages.claim(&id, &req.relayer_id, now) {
+                                    Ok(()) => {
+                                        connect_ok(&serde_json::json!({
+                                            "message_id": id_hex,
+                                            "relayer_id": req.relayer_id,
+                                            "status": "executing",
+                                        }))
+                                    }
+                                    Err(e) => {
+                                        let _ = orc.relayers.release_claim(&id);
+                                        connect_engine_err(e)
+                                    }
+                                },
+                                Err(e) => connect_engine_err(e),
+                            }
+                        }
+                        Err(reply) => reply,
+                    },
+                    None => connect_missing_orchestrator(),
+                })
+            },
+        )
+}
+
+#[derive(Deserialize)]
+struct AckMessageReq {
+    dest_tx_ref: String,
+    acknowledged_at: u64,
+    signer_chain: String,
+    signer_address: String,
+    signature_algorithm: String,
+    signature_hex: String,
+}
+
+// ── POST /rpc/connect/message/<id>/ack ────────────────────────────────────────
+fn connect_message_ack(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "connect" / "message" / String / "ack")
+        .and(warp::post())
+        .and(limited_json_body::<AckMessageReq>())
+        .and(auth_filter_with_permission(
+            Arc::clone(&state),
+            Some(Permission::SubmitTransaction),
+        ))
+        .and(with_arc_state(state))
+        .and_then(
+            |id_hex: String,
+             req: AckMessageReq,
+             _claims: SessionClaims,
+             st: Arc<RpcState>|
+             async move {
+                use bleep_interop::types::{
+                    MessageAck, MessageAuth, UniversalAddress, MESSAGE_PROTOCOL_VERSION,
+                };
+                Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                    Some(orc) => match parse_connect_id(&id_hex) {
+                        Ok(id) => {
+                            let build: Result<MessageAck, Box<dyn warp::Reply + Send>> = (|| {
+                                let signer_chain = parse_connect_chain(&req.signer_chain)?;
+                                let signature = hex::decode(
+                                    req.signature_hex.trim().trim_start_matches("0x"),
+                                )
+                                .map_err(|_| {
+                                    connect_err(
+                                        "signature_hex is not valid hex",
+                                        warp::http::StatusCode::BAD_REQUEST,
+                                    )
+                                })?;
+                                Ok(MessageAck {
+                                    protocol_version: MESSAGE_PROTOCOL_VERSION,
+                                    message_id: id,
+                                    dest_tx_ref: req.dest_tx_ref.clone(),
+                                    acknowledged_at: req.acknowledged_at,
+                                    auth: MessageAuth {
+                                        signer: UniversalAddress::new(
+                                            signer_chain,
+                                            req.signer_address.clone(),
+                                        ),
+                                        algorithm: parse_signature_algorithm(
+                                            &req.signature_algorithm,
+                                        )?,
+                                        signature,
+                                    },
+                                })
+                            })();
+                            match build {
+                                Ok(ack) => match orc.acknowledge_message(&id, ack).await {
+                                    Ok(()) => {
+                                        // Record the claiming relayer's success
+                                        // outcome (§6 reputation) only now that
+                                        // delivery is acknowledged on-chain.
+                                        if let Some(rec) = orc.messages.get(&id) {
+                                            if let Some(relayer) = &rec.claimed_by {
+                                                let _ = orc.relayers.record_outcome(relayer, true);
+                                            }
+                                        }
+                                        connect_ok(&serde_json::json!({
+                                            "message_id": id_hex, "status": "acknowledged",
+                                        }))
+                                    }
+                                    Err(e) => connect_engine_err(e),
+                                },
+                                Err(reply) => reply,
+                            }
+                        }
+                        Err(reply) => reply,
+                    },
+                    None => connect_missing_orchestrator(),
+                })
+            },
+        )
+}
+
+#[derive(Deserialize)]
+struct RegisterRelayerReq {
+    relayer_id: String,
+    operator: String,
+    chain: String,
+    address: String,
+    /// decimal string (u128 base units)
+    bond_amount: String,
+}
+
+// ── POST /rpc/connect/relayer/register ────────────────────────────────────────
+fn connect_relayer_register(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "connect" / "relayer" / "register")
+        .and(warp::post())
+        .and(limited_json_body::<RegisterRelayerReq>())
+        .and(auth_filter_with_permission(
+            Arc::clone(&state),
+            Some(Permission::SubmitTransaction),
+        ))
+        .and(with_arc_state(state))
+        .and_then(
+            |req: RegisterRelayerReq,
+             _claims: SessionClaims,
+             st: Arc<RpcState>|
+             async move {
+                use bleep_interop::types::UniversalAddress;
+                Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                    Some(orc) => {
+                        let parsed: Result<_, Box<dyn warp::Reply + Send>> = (|| {
+                            let chain = parse_connect_chain(&req.chain)?;
+                            let bond_amount: u128 = req.bond_amount.parse().map_err(|_| {
+                                connect_err(
+                                    "bond_amount is not a valid u128 decimal string",
+                                    warp::http::StatusCode::BAD_REQUEST,
+                                )
+                            })?;
+                            Ok((chain, bond_amount))
+                        })();
+                        match parsed {
+                            Ok((chain, bond_amount)) => {
+                                let address =
+                                    UniversalAddress::new(chain, req.address.clone());
+                                match orc.relayers.register(
+                                    &req.relayer_id,
+                                    &req.operator,
+                                    address,
+                                    bond_amount,
+                                    connect_now(),
+                                ) {
+                                    Ok(profile) => connect_ok(&profile),
+                                    Err(e) => connect_engine_err(e),
+                                }
+                            }
+                            Err(reply) => reply,
+                        }
+                    }
+                    None => connect_missing_orchestrator(),
+                })
+            },
+        )
+}
+
+#[derive(Deserialize)]
+struct RelayerIdReq {
+    relayer_id: String,
+}
+
+// ── POST /rpc/connect/relayer/heartbeat ───────────────────────────────────────
+fn connect_relayer_heartbeat(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "connect" / "relayer" / "heartbeat")
+        .and(warp::post())
+        .and(limited_json_body::<RelayerIdReq>())
+        .and(auth_filter_with_permission(
+            Arc::clone(&state),
+            Some(Permission::SubmitTransaction),
+        ))
+        .and(with_arc_state(state))
+        .and_then(
+            |req: RelayerIdReq, _claims: SessionClaims, st: Arc<RpcState>| async move {
+                Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                    Some(orc) => match orc.relayers.heartbeat(&req.relayer_id, connect_now()) {
+                        Ok(()) => connect_ok(&serde_json::json!({
+                            "relayer_id": req.relayer_id, "status": "active",
+                        })),
+                        Err(e) => connect_engine_err(e),
+                    },
+                    None => connect_missing_orchestrator(),
+                })
+            },
+        )
+}
+
+
+#[derive(Deserialize)]
+struct RegisterExecutorReq {
+    chain: String,
+    address: String,
+    tier: String,
+    /// decimal string (u128)
+    total_staked: String,
+    /// decimal string (u128)
+    available_liquidity: String,
+}
+
+fn parse_executor_tier(
+    name: &str,
+) -> Result<bleep_interop::types::ExecutorTier, Box<dyn warp::Reply + Send>> {
+    use bleep_interop::types::ExecutorTier as T;
+    match name.to_ascii_lowercase().as_str() {
+        "bootstrap" => Ok(T::Bootstrap),
+        "standard" => Ok(T::Standard),
+        "premium" => Ok(T::Premium),
+        "institutional" => Ok(T::Institutional),
+        other => Err(connect_err(
+            format!("Unknown executor tier '{other}'"),
+            warp::http::StatusCode::BAD_REQUEST,
+        )),
+    }
+}
+
+fn parse_u128_field(value: &str, field: &str) -> Result<u128, Box<dyn warp::Reply + Send>> {
+    value.parse().map_err(|_| {
+        connect_err(
+            format!("{field} is not a valid u128 decimal string"),
+            warp::http::StatusCode::BAD_REQUEST,
+        )
+    })
+}
+
+// ── POST /rpc/connect/executor/register ───────────────────────────────────────
+fn connect_executor_register(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "connect" / "executor" / "register")
+        .and(warp::post())
+        .and(limited_json_body::<RegisterExecutorReq>())
+        .and(auth_filter_with_permission(
+            Arc::clone(&state),
+            Some(Permission::SubmitTransaction),
+        ))
+        .and(with_arc_state(state))
+        .and_then(
+            |req: RegisterExecutorReq,
+             _claims: SessionClaims,
+             st: Arc<RpcState>|
+             async move {
+                use bleep_interop::types::{ExecutorProfile, UniversalAddress};
+                Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                    Some(orc) => {
+                        let parsed: Result<ExecutorProfile, Box<dyn warp::Reply + Send>> = (|| {
+                            let chain = parse_connect_chain(&req.chain)?;
+                            Ok(ExecutorProfile {
+                                address: UniversalAddress::new(chain, req.address.clone()),
+                                tier: parse_executor_tier(&req.tier)?,
+                                reputation_score: 1.0,
+                                total_executions: 0,
+                                successful_executions: 0,
+                                failed_executions: 0,
+                                total_volume: 0,
+                                average_execution_time_ms: 0,
+                                uptime_percentage: 100.0,
+                                total_staked: parse_u128_field(&req.total_staked, "total_staked")?,
+                                available_liquidity: parse_u128_field(
+                                    &req.available_liquidity,
+                                    "available_liquidity",
+                                )?,
+                                registered_at: connect_now(),
+                                last_execution_at: 0,
+                            })
+                        })();
+                        match parsed {
+                            Ok(profile) => {
+                                let address = profile.address.address.clone();
+                                orc.register_executor(profile);
+                                // Layer-4 strict signature mode: register the
+                                // executor's SPHINCS+ key (identity = its
+                                // address string) so execution proofs are
+                                // signature-checked at settlement.
+                                orc.layer4.register_executor_key(
+                                    &bleep_interop::types::UniversalAddress::new(
+                                        parse_connect_chain(&req.chain).unwrap_or(
+                                            bleep_interop::types::ChainId::BLEEP,
+                                        ),
+                                        req.address.clone(),
+                                    ),
+                                    hex::decode(req.address.trim().trim_start_matches("0x"))
+                                        .unwrap_or_default(),
+                                );
+                                connect_ok(&serde_json::json!({
+                                    "executor_address": address,
+                                    "status": "registered",
+                                }))
+                            }
+                            Err(reply) => reply,
+                        }
+                    }
+                    None => connect_missing_orchestrator(),
+                })
+            },
+        )
+}
+
+#[derive(Deserialize)]
+struct SubmitBidReq {
+    intent_id: String,
+    executor_chain: String,
+    executor_address: String,
+    executor_tier: String,
+    bid_reward_bps: u16,
+    estimated_time_ms: u64,
+    placed_at: u64,
+    signature_hex: String,
+}
+
+// ── POST /rpc/connect/bid ─────────────────────────────────────────────────────
+fn connect_submit_bid(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "connect" / "bid")
+        .and(warp::post())
+        .and(limited_json_body::<SubmitBidReq>())
+        .and(auth_filter_with_permission(
+            Arc::clone(&state),
+            Some(Permission::SubmitTransaction),
+        ))
+        .and(with_arc_state(state))
+        .and_then(
+            |req: SubmitBidReq, _claims: SessionClaims, st: Arc<RpcState>| async move {
+                use bleep_interop::layer4::ExecutorBid;
+                use bleep_interop::types::UniversalAddress;
+                Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                    Some(orc) => match parse_connect_id(&req.intent_id) {
+                        Ok(intent_id) => {
+                            let parsed: Result<ExecutorBid, Box<dyn warp::Reply + Send>> = (|| {
+                                let chain = parse_connect_chain(&req.executor_chain)?;
+                                let signature = hex::decode(
+                                    req.signature_hex.trim().trim_start_matches("0x"),
+                                )
+                                .map_err(|_| {
+                                    connect_err(
+                                        "signature_hex is not valid hex",
+                                        warp::http::StatusCode::BAD_REQUEST,
+                                    )
+                                })?;
+                                Ok(ExecutorBid {
+                                    intent_id,
+                                    executor_address: UniversalAddress::new(
+                                        chain,
+                                        req.executor_address.clone(),
+                                    ),
+                                    executor_tier: parse_executor_tier(&req.executor_tier)?,
+                                    bid_reward_bps: req.bid_reward_bps,
+                                    estimated_time_ms: req.estimated_time_ms,
+                                    placed_at: req.placed_at,
+                                    signature,
+                                })
+                            })();
+                            match parsed {
+                                Ok(bid) => match orc.layer4.place_bid(bid) {
+                                    Ok(()) => connect_ok(&serde_json::json!({
+                                        "intent_id": req.intent_id, "status": "bid_placed",
+                                    })),
+                                    Err(e) => connect_engine_err(e),
+                                },
+                                Err(reply) => reply,
+                            }
+                        }
+                        Err(reply) => reply,
+                    },
+                    None => connect_missing_orchestrator(),
+                })
+            },
+        )
+}
+
+#[derive(Deserialize)]
+struct SubmitProofReq {
+    intent_id: String,
+    executor_chain: String,
+    executor_address: String,
+    dest_tx_hash: String,
+    /// decimal string (u128)
+    dest_amount_delivered: String,
+    completed_at: u64,
+    execution_time_ms: u64,
+    executor_signature_hex: String,
+}
+
+// ── POST /rpc/connect/execution-proof ─────────────────────────────────────────
+/// Remote executor settlement submission. The orchestrator runs the
+/// full Layer-4 gate chain (signature where required, amount/timeout,
+/// atomic single-winner claim, settlement nullifier) — this route adds
+/// only a winner-identity guard so a non-winner cannot settle.
+fn connect_execution_proof(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "connect" / "execution-proof")
+        .and(warp::post())
+        .and(limited_json_body::<SubmitProofReq>())
+        .and(auth_filter_with_permission(
+            Arc::clone(&state),
+            Some(Permission::SubmitTransaction),
+        ))
+        .and(with_arc_state(state))
+        .and_then(
+            |req: SubmitProofReq, _claims: SessionClaims, st: Arc<RpcState>| async move {
+                use bleep_interop::layer4::ExecutionProof;
+                use bleep_interop::types::{ChainId as TypesChainId, TransferStatus, UniversalAddress};
+                Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                    Some(orc) => match parse_connect_id(&req.intent_id) {
+                        Ok(intent_id) => {
+                            let parsed: Result<ExecutionProof, Box<dyn warp::Reply + Send>> = (|| {
+                                let chain = parse_connect_chain(&req.executor_chain)?;
+                                let _ = TypesChainId::BLEEP; // keep import anchored
+                                let signature = hex::decode(
+                                    req.executor_signature_hex
+                                        .trim()
+                                        .trim_start_matches("0x"),
+                                )
+                                .map_err(|_| {
+                                    connect_err(
+                                        "executor_signature_hex is not valid hex",
+                                        warp::http::StatusCode::BAD_REQUEST,
+                                    )
+                                })?;
+                                Ok(ExecutionProof {
+                                    intent_id,
+                                    executor: UniversalAddress::new(
+                                        chain,
+                                        req.executor_address.clone(),
+                                    ),
+                                    dest_tx_hash: req.dest_tx_hash.clone(),
+                                    dest_amount_delivered: parse_u128_field(
+                                        &req.dest_amount_delivered,
+                                        "dest_amount_delivered",
+                                    )?,
+                                    completed_at: req.completed_at,
+                                    execution_time_ms: req.execution_time_ms,
+                                    executor_signature: signature,
+                                })
+                            })();
+                            match parsed {
+                                Ok(proof) => {
+                                    // Winner guard: if the auction has been
+                                    // awarded, only the winner may settle.
+                                    if let Some(TransferStatus::ExecutionStarted { executor, .. }) =
+                                        orc.get_transfer_status(intent_id)
+                                    {
+                                        if executor != proof.executor {
+                                            return Ok(connect_err(
+                                                "execution proof submitter is not the auction winner",
+                                                warp::http::StatusCode::CONFLICT,
+                                            ));
+                                        }
+                                    }
+                                    match orc.submit_execution_proof(proof).await {
+                                        Ok(()) => connect_ok(&serde_json::json!({
+                                            "intent_id": req.intent_id, "status": "settled",
+                                        })),
+                                        Err(e) => connect_engine_err(e),
+                                    }
+                                }
+                                Err(reply) => reply,
+                            }
+                        }
+                        Err(reply) => reply,
+                    },
+                    None => connect_missing_orchestrator(),
+                })
+            },
+        )
+}
+
+// ── GET /rpc/connect/governance/proposals ─────────────────────────────────────
+fn connect_governance_proposals(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "connect" / "governance" / "proposals")
+        .and(warp::get())
+        .and(with_arc_state(state))
+        .and_then(|st: Arc<RpcState>| async move {
+            Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                Some(orc) => connect_ok(&orc.governance.list()),
+                None => connect_missing_orchestrator(),
+            })
+        })
+}
+
+// ── GET /rpc/connect/governance/audit ─────────────────────────────────────────
+fn connect_governance_audit(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "connect" / "governance" / "audit")
+        .and(warp::get())
+        .and(with_arc_state(state))
+        .and_then(|st: Arc<RpcState>| async move {
+            Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                Some(orc) => connect_ok(&orc.governance.audit_log()),
+                None => connect_missing_orchestrator(),
+            })
+        })
+}
+
+#[derive(Deserialize)]
+struct GovernanceActionReq {
+    kind: String,
+    reason: Option<String>,
+    fee_bps: Option<u32>,
+    chain: Option<String>,
+    confirmations: Option<u32>,
+    fingerprint_hex: Option<String>,
+    asset_id: Option<String>,
+    /// set_min_relayer_bond: decimal string
+    amount: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ProposeReq {
+    title: String,
+    description: String,
+    proposer: String,
+    action: GovernanceActionReq,
+}
+
+fn build_governance_action(
+    req: GovernanceActionReq,
+) -> Result<bleep_interop::core::GovernanceAction, Box<dyn warp::Reply + Send>> {
+    use bleep_interop::core::GovernanceAction as A;
+    let bad = |m: &str| connect_err(m.to_string(), warp::http::StatusCode::BAD_REQUEST);
+    Ok(match req.kind.as_str() {
+        "pause_protocol" => A::PauseProtocol {
+            reason: req.reason.ok_or_else(|| bad("pause_protocol requires 'reason'"))?,
+        },
+        "resume_protocol" => A::ResumeProtocol,
+        "set_protocol_fee_bps" => A::SetProtocolFeeBps {
+            fee_bps: req.fee_bps.ok_or_else(|| bad("set_protocol_fee_bps requires 'fee_bps'"))?,
+        },
+        "set_chain_finality" => {
+            let chain_name = req.chain.ok_or_else(|| bad("set_chain_finality requires 'chain'"))?;
+            let chain = parse_connect_chain(&chain_name)?;
+            A::SetChainFinality {
+                chain,
+                confirmations: req
+                    .confirmations
+                    .ok_or_else(|| bad("set_chain_finality requires 'confirmations'"))?,
+            }
+        }
+        "register_verifier" => {
+            let chain_name = req.chain.ok_or_else(|| bad("register_verifier requires 'chain'"))?;
+            let chain = parse_connect_chain(&chain_name)?;
+            let fp_hex = req
+                .fingerprint_hex
+                .ok_or_else(|| bad("register_verifier requires 'fingerprint_hex'"))?;
+            let bytes = hex::decode(fp_hex.trim().trim_start_matches("0x"))
+                .map_err(|_| bad("fingerprint_hex is not valid hex"))?;
+            if bytes.len() != 32 {
+                return Err(bad("fingerprint_hex must be 32 bytes"));
+            }
+            let mut fingerprint = [0u8; 32];
+            fingerprint.copy_from_slice(&bytes);
+            A::RegisterVerifier { chain, fingerprint }
+        }
+        "register_asset" => A::RegisterAsset {
+            asset_id: req.asset_id.ok_or_else(|| bad("register_asset requires 'asset_id'"))?,
+        },
+        "set_min_relayer_bond" => {
+            let amount_str = req.amount.ok_or_else(|| bad("set_min_relayer_bond requires 'amount'"))?;
+            let amount: u128 = amount_str
+                .parse()
+                .map_err(|_| bad("amount is not a valid u128 decimal string"))?;
+            A::SetMinRelayerBond { amount }
+        }
+        other => return Err(bad(&format!("Unknown governance action kind '{other}'"))),
+    })
+}
+
+// ── POST /rpc/connect/governance/propose ──────────────────────────────────────
+fn connect_governance_propose(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "connect" / "governance" / "propose")
+        .and(warp::post())
+        .and(limited_json_body::<ProposeReq>())
+        .and(auth_filter_with_permission(
+            Arc::clone(&state),
+            Some(Permission::AdministerSystem),
+        ))
+        .and(with_arc_state(state))
+        .and_then(
+            |req: ProposeReq, _claims: SessionClaims, st: Arc<RpcState>| async move {
+                Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                    Some(orc) => match build_governance_action(req.action) {
+                        Ok(action) => {
+                            match orc.governance_propose(&req.title, &req.description, action, &req.proposer) {
+                                Ok(id) => connect_ok(&serde_json::json!({
+                                    "proposal_id": hex::encode(id),
+                                })),
+                                Err(e) => connect_engine_err(e),
+                            }
+                        }
+                        Err(reply) => reply,
+                    },
+                    None => connect_missing_orchestrator(),
+                })
+            },
+        )
+}
+
+#[derive(Deserialize)]
+struct VoteReq {
+    voter: String,
+    support: bool,
+}
+
+// ── POST /rpc/connect/governance/proposals/<id>/vote ──────────────────────────
+fn connect_governance_vote(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "connect" / "governance" / "proposals" / String / "vote")
+        .and(warp::post())
+        .and(limited_json_body::<VoteReq>())
+        .and(auth_filter_with_permission(
+            Arc::clone(&state),
+            Some(Permission::VoteOnGovernance),
+        ))
+        .and(with_arc_state(state))
+        .and_then(
+            |id_hex: String, req: VoteReq, _claims: SessionClaims, st: Arc<RpcState>| async move {
+                Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                    Some(orc) => match parse_connect_id(&id_hex) {
+                        Ok(id) => match orc.governance_vote(&id, &req.voter, req.support) {
+                            Ok(()) => connect_ok(&serde_json::json!({
+                                "proposal_id": id_hex, "voter": req.voter, "support": req.support,
+                            })),
+                            Err(e) => connect_engine_err(e),
+                        },
+                        Err(reply) => reply,
+                    },
+                    None => connect_missing_orchestrator(),
+                })
+            },
+        )
+}
+
+#[derive(Deserialize)]
+struct ExecuteProposalReq {
+    executor: String,
+}
+
+// ── POST /rpc/connect/governance/proposals/<id>/execute ───────────────────────
+fn connect_governance_execute(
+    state: Arc<RpcState>,
+) -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Clone {
+    warp::path!("rpc" / "connect" / "governance" / "proposals" / String / "execute")
+        .and(warp::post())
+        .and(limited_json_body::<ExecuteProposalReq>())
+        .and(auth_filter_with_permission(
+            Arc::clone(&state),
+            Some(Permission::AdministerSystem),
+        ))
+        .and(with_arc_state(state))
+        .and_then(
+            |id_hex: String,
+             req: ExecuteProposalReq,
+             _claims: SessionClaims,
+             st: Arc<RpcState>|
+             async move {
+                Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
+                    Some(orc) => match parse_connect_id(&id_hex) {
+                        Ok(id) => match orc.governance_execute(&id, &req.executor) {
+                            Ok(action) => connect_ok(&serde_json::json!({
+                                "proposal_id": id_hex,
+                                "executed_action": serde_json::to_value(&action).unwrap_or(serde_json::Value::Null),
+                            })),
+                            Err(e) => connect_engine_err(e),
+                        },
+                        Err(reply) => reply,
+                    },
+                    None => connect_missing_orchestrator(),
+                })
+            },
+        )
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

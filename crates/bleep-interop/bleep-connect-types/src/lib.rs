@@ -10,6 +10,26 @@ use sha2::{Digest, Sha256};
 use std::fmt;
 use thiserror::Error;
 
+// ── Full-protocol modules (§3 messages, §4 intents, §7 assets, §9 state) ──
+pub mod asset;
+pub mod intent;
+pub mod message;
+pub mod state;
+
+pub use asset::{
+    convert_amount, AssetRegistry, AssetRepresentation, BackingModel, CanonicalAsset,
+    FeeBreakdown, FeeSchedule,
+};
+pub use intent::{CrossChainIntent, IntentKind, INTENT_DOMAIN};
+pub use message::{
+    ConnectMessage, ExecutionCondition, MessageAck, MessageAuth, SignatureAlgorithm,
+    MAX_MESSAGE_PAYLOAD_BYTES, MESSAGE_ACK_DOMAIN, MESSAGE_DOMAIN, MESSAGE_PROTOCOL_VERSION,
+};
+pub use state::{
+    can_message_transition, message_transition, refund_authorized, transfer_status_name,
+    transfer_transition, MessageStatus, StateCheckpoint,
+};
+
 // ═══════════════════════════════════════════════════════════════════════════
 //  CHAIN IDENTIFIERS
 // ═══════════════════════════════════════════════════════════════════════════
@@ -722,6 +742,24 @@ pub enum BleepConnectError {
 
     #[error("Internal error: {0}")]
     InternalError(String),
+
+    #[error("Invalid state transition: {from} -> {to}")]
+    InvalidStateTransition { from: String, to: String },
+
+    #[error("Amount overflow")]
+    AmountOverflow,
+
+    #[error("Unsupported protocol version: {0}")]
+    UnsupportedProtocolVersion(u16),
+
+    #[error("Unsupported signature algorithm: {0}")]
+    UnsupportedSignatureAlgorithm(u8),
+
+    #[error("Message expired at {0}")]
+    MessageExpired(u64),
+
+    #[error("Replay detected: {0}")]
+    ReplayDetected(String),
 }
 
 pub type BleepConnectResult<T> = Result<T, BleepConnectError>;

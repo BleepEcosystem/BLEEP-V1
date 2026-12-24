@@ -20,6 +20,29 @@ use tracing::debug;
 use bleep_connect_crypto::sha256;
 use bleep_connect_types::{BleepConnectError, BleepConnectResult, ChainId, InstantIntent};
 
+pub mod evm_tx;
+pub mod execution;
+pub mod mpt;
+pub mod rlp;
+pub mod verification;
+
+pub use evm_tx::{
+    address_from_private_key, sign_digest, verify_secp256k1_signature, LegacyTx, TxSignError,
+    Type2Tx,
+};
+pub use execution::{
+    DestinationExecutor, EvmDestinationExecutor, EvmExecutorConfig, ExecutionError,
+    ExecutionOutcome, ExecutionRequest, PrivateKeySigner, SecureSigner,
+};
+pub use verification::{
+    is_finalized, require_finalized, verify_bleep_tx_inclusion, verify_fulfill_event,
+    verify_header_chain, verify_receipt_inclusion, verify_tx_inclusion, BleepBlockClaim,
+    BleepCommitteeMember, BleepCommitteeSnapshot, BleepFinalityClaim, BleepFinalitySignature,
+    BleepSourceVerifier, ChainHeader, EvmBlockHeader, EvmChainConfig, EvmLog, EvmReceipt,
+    EvmSourceVerifier, FailClosedVerifier, SourceChainVerifier, TxInclusionProof,
+    VerificationError,
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // CHAIN ADAPTER TRAIT
 // ─────────────────────────────────────────────────────────────────────────────
@@ -29,7 +52,14 @@ pub trait ChainAdapter: Send + Sync {
     /// Encode a cross-chain transfer intent into chain-specific calldata/instruction bytes.
     fn encode_transfer(&self, intent: &InstantIntent) -> BleepConnectResult<Vec<u8>>;
 
-    /// Verify that a transfer was executed correctly on the destination chain.
+    /// Self-check that `execution_proof` calldata decodes to this intent
+    /// (right intent id, recipient, minimum, deadline).
+    ///
+    /// NOTE: this is a *local calldata consistency check only*. It does
+    /// NOT prove destination-chain execution happened — that requires
+    /// the verification framework (`verification.rs`: receipt/event
+    /// verification against finalized headers). Callers must not treat
+    /// a `true` result as execution evidence.
     /// `execution_proof` is the bytes returned by `encode_transfer` plus execution evidence.
     fn verify_execution(
         &self,
@@ -603,6 +633,10 @@ impl SepoliaRelay {
     ///
     /// The calldata follows the `fulfillIntent(bytes32, address, uint256, uint256)`
     /// ABI encoding produced by `EthereumAdapter::encode_transfer`.
+    /// NOTE: the `gas`/fee fields here are static defaults for dry-run
+    /// inspection only — production broadcast must use live gas
+    /// estimation and fee levels via `EvmDestinationExecutor` (§8),
+    /// which also verifies the returned transaction hash.
     pub fn build_relay_tx(&self, intent: &InstantIntent) -> BleepConnectResult<SepoliaRelayTx> {
         let calldata = self.inner.encode_transfer(intent)?;
         let data_hex = format!("0x{}", hex::encode(&calldata));
