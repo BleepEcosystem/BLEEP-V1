@@ -82,6 +82,11 @@ jobs:
           grep -aE "^error(\[|:)" "$f" | head -20 | while IFS= read -r l; do
             printf '::error title=cargo-stderr::%s\n' "$(printf '%s' "$l" | sed 's/%/%25/g; s/\r//g')"
           done
+          grep -aiE "error:|CMake Error|killed|Out of memory|virtual memory|No such file|undefined reference|collect2|cannot find|fatal error" "$f" \
+            | grep -av "^[[:space:]]*cargo:" | head -30 | while IFS= read -r l; do
+            printf '::error title=build-error-line::%s\n' "$(printf '%s' "$l" | sed 's/%/%25/g; s/\r//g')"
+          done
+          echo "stderr total lines: $(wc -l < "$f")"
           tail -n "$n" "$f" | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0} END {print ""}' \
             | sed 's/^/::error title=stderr-tail::/'
           SHEOF
