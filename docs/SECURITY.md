@@ -94,9 +94,13 @@ and persisted across restarts.
 
 ## 9. Known limitations (honest list)
 
-1. Not yet compiled/tested in the original development sandbox for
-   parts written without a Rust toolchain; CI must run the test
-   suite before any release claim.
+1. Verified in GitHub Actions (`.github/workflows/verify-connect.yml`,
+   pinned toolchain 1.98.1): `cargo check` of the touched crates,
+   the executor binary, and `cargo test` for bleep-connect-types,
+   -adapters, -layer3-zkproof, -layer4-instant, -executor, -core,
+   -commitment-chain, -layer2-fullnode and bleep-interop all pass.
+   The local sandbox cannot install Rust, so CI is the compiler of
+   record. Workspace-wide tests outside these crates are not run.
 2. BleepFulfill v2 requires compilation and Sepolia testnet
    verification with Foundry before deployment.
 3. Non-EVM source verification (Solana/Bitcoin/Cosmos/…) is
