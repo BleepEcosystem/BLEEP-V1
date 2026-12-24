@@ -112,7 +112,7 @@ jobs:
       - name: cargo check (executor binary)
         run: |
           set +e
-          cargo check -p bleep-root --bin executor --message-format=json > /tmp/exec.json 2> /tmp/exec.err
+          cargo check -p bleep-root --bin bleep-executor --message-format=json > /tmp/exec.json 2> /tmp/exec.err
           ec=$?
           python3 /tmp/annotate.py < /tmp/exec.json
           echo "cargo check (executor) exit=$ec; stderr lines: $(wc -l < /tmp/exec.err)"
