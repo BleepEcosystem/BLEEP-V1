@@ -180,13 +180,10 @@ impl ConnectStore for RocksDbConnectStore {
         base.extend_from_slice(prefix);
         let mut opts = rocksdb::ReadOptions::default();
         opts.set_prefix_same_as_start(true);
-        let iter = self
-            .db
-            .iterator_opt(
-                rocksdb::IteratorMode::From(&base, rocksdb::Direction::Forward),
-                &opts,
-            )
-            .map_err(|e| db_err("rocksdb iterator", e))?;
+        let iter = self.db.iterator_opt(
+            rocksdb::IteratorMode::From(&base, rocksdb::Direction::Forward),
+            opts,
+        );
         let mut out = Vec::new();
         for item in iter {
             let (k, v) = item.map_err(|e| db_err("rocksdb scan", e))?;

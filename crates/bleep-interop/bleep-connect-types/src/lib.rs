@@ -83,6 +83,15 @@ impl ChainId {
             ChainId::Custom(id) => Box::leak(format!("custom-{}", id).into_boxed_str()),
         }
     }
+}
+
+impl std::fmt::Display for ChainId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.canonical_name())
+    }
+}
+
+impl ChainId {
 
     pub fn from_name(name: &str) -> Option<Self> {
         match name.to_lowercase().as_str() {
@@ -760,6 +769,9 @@ pub enum BleepConnectError {
 
     #[error("Replay detected: {0}")]
     ReplayDetected(String),
+
+    #[error("Unknown asset: {0}")]
+    UnknownAsset(String),
 }
 
 pub type BleepConnectResult<T> = Result<T, BleepConnectError>;

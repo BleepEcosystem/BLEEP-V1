@@ -133,7 +133,7 @@ impl VerificationEngine {
 
     pub fn security_assumptions(&self, chain: ChainId) -> Option<&'static str> {
         self.verifier(chain)
-            .map(|v| v.security_assumptions().to_static_str())
+            .map(|v| v.security_assumptions())
     }
 
     fn map_err(

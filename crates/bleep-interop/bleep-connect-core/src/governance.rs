@@ -601,7 +601,7 @@ mod tests {
         let at = now + g.timelock_secs() + 10;
         assert!(g.execute(&id, "alice", at).is_err());
         // Expires after window.
-        assert_eq!(g.expire_sweep(now + g.timelock_secs + g.execution_window_secs() + 1).unwrap(), 1);
+        assert_eq!(g.expire_sweep(now + g.timelock_secs() + g.execution_window_secs() + 1).unwrap(), 1);
         assert_eq!(g.get(&id).unwrap().status, ProposalStatus::Expired);
     }
 
