@@ -45,6 +45,7 @@ jobs:
               first_line = re.search(r'--- line (\d+)', '\n\n'.join(per_file[f])).group(1)
               print(f'::error file={f},line={first_line},title=cargo fmt::{msg}')
           print(f'::notice::cargo fmt: {len(order)} files need formatting; output bytes={len(diff)}')
+          PY
           {
             echo '## cargo fmt --check diff'
             echo '```diff'
