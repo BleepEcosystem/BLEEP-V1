@@ -30,14 +30,16 @@ jobs:
           pathlib.Path('/tmp/fmt.diff').write_text(diff)  # keep for summary
           # split per file: "Diff in <path> at line <n>:"
           parts = re.split(r'(?m)^Diff in (.+?) at line (\d+):', diff)
-          # parts: [pre, file, line, body, file, line, body, ...]
           count = 0
           for i in range(1, len(parts), 3):
               f, ln, body = parts[i], parts[i+1], parts[i+2]
               body = body.strip().replace('%', '%25').replace('\r', '').replace('\n', '%0A')
-              print(f'::error file={f},line={ln},title=cargo fmt::{"see attached diff"} {body[:1500]}')
+              print(f'::error file={f},line={ln},title=cargo fmt::see diff {body[:1500]}')
               count += 1
-          print(f'::notice::cargo fmt found {count} diff hunks')
+          if count == 0:
+              raw = diff.strip().replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+              print(f'::error file=Cargo.toml,line=1,title=cargo fmt raw (rc)::{raw[:2500] or "<EMPTY OUTPUT>"}')
+          print(f'::notice::cargo fmt found {count} diff hunks; output bytes={len(diff)}')
           PY
           {
             echo '## cargo fmt --check diff'
