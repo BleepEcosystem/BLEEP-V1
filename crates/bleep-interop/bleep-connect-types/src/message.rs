@@ -464,10 +464,11 @@ mod tests {
         // Verifier that only accepts the exact signature [9,9,9] over the
         // canonical signing bytes.
         let expected = m.signing_bytes();
-        let ok = m.verify_auth(&|alg, signer, bytes, sig| {
+        let expected_ok = expected.clone();
+        let ok = m.verify_auth(&move |alg, signer, bytes, sig| {
             alg == SignatureAlgorithm::SphincsPlusShake256f
                 && signer.address == "bleep1sender"
-                && bytes == expected
+                && bytes == expected_ok
                 && sig == [9u8, 9, 9]
         });
         assert!(ok.is_ok());
@@ -476,7 +477,7 @@ mod tests {
         let mut tampered = m.clone();
         tampered.payload = b"evil".to_vec();
         assert!(tampered
-            .verify_auth(&|_, _, bytes, _| bytes == expected)
+            .verify_auth(&move |_, _, bytes, _| bytes == expected)
             .is_err());
 
         // Signer mismatch is rejected even if the closure would accept.
