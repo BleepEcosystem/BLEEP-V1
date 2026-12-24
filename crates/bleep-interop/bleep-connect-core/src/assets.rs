@@ -444,8 +444,8 @@ fn lock_err() -> BleepConnectError {
 mod tests {
     use super::*;
     use crate::explorer::SecurityMonitor;
-    use crate::AssetRepresentation;
     use crate::store::InMemoryConnectStore;
+    use crate::AssetRepresentation;
     use bleep_connect_types::{AssetRegistry, BackingModel, ChainId};
 
     fn ledger() -> AssetLedger {

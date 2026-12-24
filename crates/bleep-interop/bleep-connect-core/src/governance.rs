@@ -245,7 +245,6 @@ impl Governance {
             .unwrap_or(false)
     }
 
-
     pub fn is_paused(&self) -> bool {
         self.paused.read().map(|p| *p).unwrap_or(false)
     }
