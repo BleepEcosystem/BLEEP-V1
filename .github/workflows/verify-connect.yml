@@ -122,7 +122,7 @@ jobs:
       - name: cargo test (touched crates)
         run: |
           set +e
-          cargo test \
+          cargo test --no-fail-fast \
             -p bleep-connect-types \
             -p bleep-connect-adapters \
             -p bleep-connect-layer3-zkproof \
@@ -140,9 +140,12 @@ jobs:
           grep -aE "^error(\[|:)" /tmp/test.out | head -10 | while IFS= read -r l; do
             printf '::error title=cargo-stderr::%s\n' "$(printf '%s' "$l" | sed 's/%/%25/g; s/\r//g')"
           done
-          sed -n '/^failures:$/,/^test result/p' /tmp/test.out | head -80 \
-            | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0} END {print ""}' \
-            | sed 's/^/::error title=test-failures-detail::/'
+          grep -aA2 "panicked at" /tmp/test.out | head -120 | cut -c1-300 | while IFS= read -r l; do
+            printf '::error title=test-panic::%s\n' "$(printf '%s' "$l" | sed 's/%/%25/g; s/\r//g')"
+          done
+          grep -aE "^test result|^failures:" /tmp/test.out | head -20 | while IFS= read -r l; do
+            printf '::error title=test-summary::%s\n' "$(printf '%s' "$l" | sed 's/%/%25/g; s/\r//g')"
+          done
           exit $ec
 
       - name: Upload updated Cargo.lock
