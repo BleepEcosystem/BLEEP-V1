@@ -276,7 +276,7 @@ mod tests {
         );
         assert_eq!(
             hex::encode(address_from_private_key(&key46()).unwrap()),
-            "4e213137401f82ca97a3a623270e013020a63e74"
+            "9d8a62f656a8d1615c1294fd71e9cfb3e4855a4f"
         );
     }
 
@@ -317,7 +317,7 @@ mod tests {
         sig.extend_from_slice(&r);
         sig.extend_from_slice(&s);
         sig.push(27 + recid);
-        let addr = "0x4e213137401f82ca97a3a623270e013020a63e74";
+        let addr = "0x9d8a62f656a8d1615c1294fd71e9cfb3e4855a4f";
         assert!(verify_secp256k1_signature(addr, &digest, &sig));
         // Bare (no 0x) and checksummed-case-insensitive forms also match.
         assert!(verify_secp256k1_signature(

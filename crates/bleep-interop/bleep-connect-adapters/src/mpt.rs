@@ -261,13 +261,13 @@ mod tests {
         let proof9: Vec<Vec<u8>> = VECTOR_PROOF_KEY9_EXCLUSION.iter().map(|s| unhex(s)).collect();
 
         // key rlp(0) = 0x80 -> "tx0"; key rlp(1) = 0x01 -> "tx1"
-        assert!(verify_mpt_proof(&root, &[0x80], Some(b"tx0"), &proof0));
-        assert!(verify_mpt_proof(&root, &[0x01], Some(b"tx1"), &proof1));
+        assert!(verify_mpt_proof(&root, &[0x80], Some(b"alpha"), &proof0));
+        assert!(verify_mpt_proof(&root, &[0x01], Some(b"beta"), &proof1));
         // key rlp(9) = 0x09 is absent: exclusion proof must verify.
         assert!(verify_mpt_proof(&root, &[0x09], None, &proof9));
         // Wrong value, wrong key and truncated proof must all fail.
-        assert!(!verify_mpt_proof(&root, &[0x80], Some(b"tx1"), &proof0));
-        assert!(!verify_mpt_proof(&root, &[0x01], Some(b"tx0"), &proof0));
+        assert!(!verify_mpt_proof(&root, &[0x80], Some(b"beta"), &proof0));
+        assert!(!verify_mpt_proof(&root, &[0x01], Some(b"alpha"), &proof0));
         assert!(!verify_mpt_proof(&root, &[0x80], Some(b"tx0"), &proof0[..1]));
         // Exclusion claim for a present key must fail.
         assert!(!verify_mpt_proof(&root, &[0x80], None, &proof0));

@@ -1310,6 +1310,8 @@ mod tests {
             let mut next = Vec::new();
             let mut next_indices = Vec::new();
             for (i, pair) in level.chunks(2).enumerate() {
+                // Record the sibling for every leaf currently at this pair's
+                // slot: left child occupies slot 2*i, right child 2*i+1.
                 for j in 0..indices.len() {
                     if indices[j] == 2 * i {
                         paths[j].push(pair[1]);
@@ -1322,13 +1324,11 @@ mod tests {
                 )
                 .into();
                 next.push(digest);
-                next_indices.push(i);
             }
-            // Rebuild index list for next level from pair positions.
-            indices = next_indices
-                .iter()
-                .flat_map(|&i| vec![2 * i, 2 * i + 1])
-                .collect();
+            // Each tracked leaf moves up to its parent slot in the next level.
+            for slot in indices.iter_mut() {
+                *slot /= 2;
+            }
             level = next;
         }
         (hex::encode(level[0]), paths)

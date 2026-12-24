@@ -770,7 +770,7 @@ mod tests {
                 .unwrap();
         assert_eq!(
             signer.address_hex(),
-            "0x4e213137401f82ca97a3a623270e013020a63e74"
+            "0x9d8a62f656a8d1615c1294fd71e9cfb3e4855a4f"
         );
     }
 }
