@@ -1308,7 +1308,6 @@ mod tests {
                 level.push(last);
             }
             let mut next = Vec::new();
-            let mut next_indices = Vec::new();
             for (i, pair) in level.chunks(2).enumerate() {
                 // Record the sibling for every leaf currently at this pair's
                 // slot: left child occupies slot 2*i, right child 2*i+1.
