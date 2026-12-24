@@ -135,6 +135,11 @@ jobs:
           languages: rust
           queries: security-and-quality
 
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # pinned action
+        with:
+          toolchain: 1.98.1
+
       - name: Build for CodeQL
         run: cargo build --locked --workspace
 
