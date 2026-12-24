@@ -245,9 +245,6 @@ impl Governance {
             .unwrap_or(false)
     }
 
-    fn total_weight(&self) -> u64 {
-        self.members.read().map(|m| m.values().sum()).unwrap_or(0)
-    }
 
     pub fn is_paused(&self) -> bool {
         self.paused.read().map(|p| *p).unwrap_or(false)
@@ -494,6 +491,7 @@ impl Governance {
     /// 3. emergency-pause execution additionally requires emergency
     ///    council membership,
     /// 4. the execution window must still be open.
+    ///
     /// Returns the executed action so the orchestrator can apply it.
     pub fn execute(
         &self,

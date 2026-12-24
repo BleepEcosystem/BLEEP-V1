@@ -507,6 +507,7 @@ fn parse_id(hex_str: &str) -> BleepConnectResult<[u8; 32]> {
 
 /// Convenience constructor used by the orchestrator to build an
 /// [`IntentView`] from a Layer-4 `InstantIntent` snapshot.
+#[allow(clippy::too_many_arguments)]
 pub fn intent_view_from(
     intent_id: [u8; 32],
     status: TransferStatus,

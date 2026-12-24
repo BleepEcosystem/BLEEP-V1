@@ -529,6 +529,7 @@ fn now_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bleep_connect_adapters::{ExecutionError, ExecutionOutcome};
     use bleep_connect_commitment_chain::{CommitmentChain, Validator};
     use tempfile::tempdir;
 
