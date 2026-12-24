@@ -1,14 +1,27 @@
 //! bleep-interop/src/layer3_bridge.rs
-//! BLEEP Connect Layer 3: Post-Quantum ZK Proof Bridge
+//! BLEEP Connect Layer 3: Post-Quantum Attestation Bridge
 //!
-//! Layer 3 provides cryptographically-sound cross-chain value transfers using
-//! post-quantum transparent proofs derived from transcript commitments and
-//! SPHINCS+ signatures. Unlike Layer 4 (economic slashing), Layer 3 security
-//! is based on PQ signatures and deterministic proof binding.
+//! Layer 3 binds completed transfers with post-quantum SPHINCS+
+//! attestations over domain-separated transcripts and anchors batches
+//! to the commitment chain. Unlike Layer 4 (economic slashing), Layer 3
+//! evidence is signature-based — but see the honesty note below.
 //!
-//! # Proof integrity
-//! L3BatchProver::prove_batch calls bleep_connect_layer3_zkproof::ProofGenerator::generate_proof
-//! and verifies the resulting post-quantum proof using a deterministic PQ signing key.
+//! # What Layer 3 does and does not prove (Specification §5/§19)
+//! An L3 attestation proves that the attestation key signed the bound
+//! public inputs. It does NOT prove source-chain finality or
+//! inclusion: a signer can sign false inputs. Source truth comes from
+//! the verification framework (`bleep-connect-adapters::verification`:
+//! header chains, MPT inclusion proofs, BLEEP finality certificates).
+//! `L3State::Verified` in this module therefore means "attestation
+//! signature valid", never "source chain verified". A production
+//! deployment must pin the attestation public key expected from the
+//! prover (`ProofVerifier` from a trusted key) rather than accepting
+//! whatever key produced the proof; `L3BatchProver` generates its own
+//! pair for local/devnet use, which is a self-check only.
+//!
+//! There is no deployed L3 bridge contract on Sepolia; batch roots are
+//! anchored via the BLEEP commitment chain. (A previous placeholder
+//! constant naming a fake contract address was removed.)
 
 use std::collections::HashMap;
 use std::fmt;
@@ -23,7 +36,9 @@ pub const L3_PROOF_SIZE_BYTES: usize = 192;
 pub const L3_BATCH_SIZE: usize = 32;
 pub const L3_VERIFICATION_GAS: u64 = 250_000;
 pub const L3_MAX_LATENCY_SECS: u64 = 30;
-pub const L3_SEPOLIA_CONTRACT: &str = "0xBLEEPL3Bridge_Sepolia_Testnet";
+// NOTE: no L3 bridge contract is deployed on Sepolia. Batches anchor to
+// the BLEEP commitment chain (see module docs); do not invent a fake
+// contract address here.
 
 // ── BridgeIntentL3 ────────────────────────────────────────────────────────────
 
@@ -140,13 +155,20 @@ impl L3BatchProver {
 
         let primary_intent = batch_ids[0];
 
-        // Derive deterministic escrow preimage from source_root + intent_id
-        let mut escrow_preimage = [0u8; 32];
-        for i in 0..32 {
-            escrow_preimage[i] = source_root[i]
-                .wrapping_add(primary_intent[i])
-                .wrapping_add(dest_root[i % 32]);
-        }
+        // Escrow preimage binds the primary intent, both roots and the
+        // full batch membership (concatenated batch ids), so the
+        // attestation cannot be rebound to a different batch.
+        let escrow_preimage = {
+            let mut data = Vec::with_capacity(32 * (3 + batch_ids.len()));
+            data.extend_from_slice(b"BLEEP-L3-BRIDGE-ESCROW-V1:");
+            data.extend_from_slice(&primary_intent);
+            data.extend_from_slice(&source_root);
+            data.extend_from_slice(&dest_root);
+            for id in &batch_ids {
+                data.extend_from_slice(id);
+            }
+            bleep_connect_crypto::sha256(&data)
+        };
 
         let input = ProofInput {
             intent_id: primary_intent,
@@ -213,12 +235,21 @@ impl Layer3Bridge {
         token: &str,
         nonce: u64,
     ) -> [u8; 32] {
-        let mut id = [0u8; 32];
         let n = self.next_id;
         self.next_id += 1;
-        for (i, b) in id.iter_mut().enumerate() {
-            *b = ((n >> (i % 8 * 8)) & 0xFF) as u8;
-        }
+        // Domain-separated ID bound to all transfer fields (not a bare
+        // counter, which would be trivially predictable/collidable).
+        let mut data = Vec::with_capacity(128);
+        data.extend_from_slice(b"BLEEP-L3-BRIDGE-INTENT-V1:");
+        data.extend_from_slice(&n.to_be_bytes());
+        data.extend_from_slice(sender.as_bytes());
+        data.extend_from_slice(b"|");
+        data.extend_from_slice(recipient.as_bytes());
+        data.extend_from_slice(b"|");
+        data.extend_from_slice(token.as_bytes());
+        data.extend_from_slice(&amount.to_be_bytes());
+        data.extend_from_slice(&nonce.to_be_bytes());
+        let id = bleep_connect_crypto::sha256(&data);
         let intent = BridgeIntentL3 {
             intent_id: id,
             source_chain,
@@ -250,6 +281,10 @@ impl Layer3Bridge {
         Some(proof)
     }
 
+    /// Record an attestation for a proof-ready intent. `true` means the
+    /// attestation signature verified against this bridge's verifier —
+    /// it does NOT mean source-chain finality was verified (see module
+    /// docs; use the verification framework for that).
     pub fn submit_proof(&mut self, intent_id: &[u8; 32], proof: ZkBridgeProof) -> bool {
         let intent = match self.intents.get_mut(intent_id) {
             Some(i) => i,

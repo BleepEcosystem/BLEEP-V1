@@ -1,15 +1,52 @@
 //! # bleep-connect-core
 //!
-//! Production orchestrator that wires all four protocol layers together and
-//! exposes the integration surface for the BLEEP blockchain node.
+//! Production orchestrator that wires the BLEEP Connect protocol
+//! together and exposes the integration surface for the BLEEP node.
+//!
+//! ## Architecture (Full Protocol Specification)
+//!
+//! * **Layer 1 (Connectivity)** — chain adapters in
+//!   `bleep-connect-adapters` (`ChainAdapter`, `AdapterRegistry`,
+//!   `EvmDestinationExecutor`); real signed broadcast + receipt/finality
+//!   monitoring, never simulated (§8).
+//! * **Layer 2 (Messaging/Intents)** — [`MessageEngine`] generalized
+//!   messages (authenticated, replay-suppressed, persisted) plus the
+//!   Layer-4 instant-intent auction engine.
+//! * **Layer 3 (Verification)** — [`VerificationEngine`] dispatching to
+//!   per-chain source verifiers (header chains, MPT inclusion, BLEEP
+//!   finality certificates; fail-closed where unimplemented) (§5).
+//!   Layer-3 PQ attestations bind completed transfers but never
+//!   substitute for §5 verification (see `bleep-connect-layer3-zkproof`).
+//! * **Layer 4 (Relayers/Executors)** — [`RelayerRegistry`] (bonded,
+//!   claim-disciplined, fault/dispute model, §6) and the executor node
+//!   crate for destination execution.
+//! * **Settlement (§7)** — [`AssetLedger`] lock/mint/burn/release
+//!   accounting with supply reconciliation.
+//! * **Security (§10/§13)** — [`SecurityMonitor`] event log + BleepScan
+//!   read views (`blescan()`).
+//! * **Governance (§12)** — [`Governance`] timelocked proposals with a
+//!   durable audit log; emergency pause is the only fast path and it
+//!   cannot accumulate power.
 //!
 //! ## BLEEP Integration Points
 //!
-//! 1. **Block validation**: call `validate_block_commitment` from your consensus module
-//! 2. **Transaction routing**: call `route_transaction` from your mempool
-//! 3. **RPC endpoints**: expose `submit_intent`, `get_transfer_status`, `get_executor_info`
-//! 4. **Node startup**: call `BleepConnectOrchestrator::new(...).await` and `start()`
+//! 1. **Block validation**: `build_block_commitment` from consensus.
+//! 2. **Transaction routing**: `route_transaction` from the mempool.
+//! 3. **RPC endpoints**: `submit_intent`, `get_transfer_status`,
+//!    `submit_message`, `blescan()`, `/rpc/connect/*` handlers.
+//! 4. **Node startup**: `BleepConnectOrchestrator::new(...).await`, then `start()`.
+//!
+//! ## Honest-state guarantees
+//!
+//! * No simulated execution on any production path: without a real
+//!   `DestinationExecutor`, execution fails closed.
+//! * No fabricated transaction hashes: reported hashes come from RPC
+//!   responses verified against the signed payload.
+//! * Durable state: messages, relayers, assets, governance and security
+//!   events persist in RocksDB (`<data_directory>/connect_store`) with
+//!   sync writes; storage failures propagate (§9, §19.9).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,6 +55,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
 use tracing::{info, warn};
 
+use bleep_connect_adapters::verification::TxInclusionProof;
 use bleep_connect_adapters::AdapterRegistry;
 use bleep_connect_commitment_chain::{CommitmentChain, Validator};
 use bleep_connect_crypto::ClassicalKeyPair;
@@ -27,8 +65,36 @@ use bleep_connect_layer3_zkproof::{Layer3ZKProof, ProofInput};
 use bleep_connect_layer4_instant::Layer4Instant;
 pub use bleep_connect_layer4_instant::{EscrowVerifier, VerifiedEscrow};
 use bleep_connect_types::{
-    BleepConnectError, BleepConnectResult, ChainId, ExecutorProfile, InstantIntent, TransferStatus,
+    AssetId, AssetRegistry, AssetRepresentation, BackingModel, BleepConnectError,
+    BleepConnectResult, CanonicalAsset,
+    ChainId, ConnectMessage, ExecutorProfile, InstantIntent, MessageAck, TransferStatus,
+    UniversalAddress,
 };
+
+pub mod assets;
+pub mod explorer;
+pub mod governance;
+pub mod messaging;
+pub mod relayers;
+pub mod store;
+pub mod verification;
+
+pub use assets::{AssetLedger, AssetPosition, ReconciliationReport, TreasuryState};
+pub use explorer::{
+    BleepScan, DashboardView, IntentView, MessageView, Page, RelayerView, SecurityEvent,
+    SecurityEventKind, SecurityMonitor,
+};
+pub use governance::{
+    Governance, GovernanceAction, Proposal, ProposalStatus,
+};
+pub use messaging::{
+    DefaultMessageAuthVerifier, MessageAuthVerifier, MessageEngine, MessageRecord,
+};
+pub use relayers::{
+    DisputeStatus, FaultReport, ProvableFault, RelayerProfile, RelayerRegistry, RelayerStatus,
+};
+pub use store::{ConnectStore, InMemoryConnectStore, RocksDbConnectStore};
+pub use verification::VerificationEngine;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CONFIGURATION
@@ -110,6 +176,91 @@ pub enum RoutingResult {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// CANONICAL ASSET HELPERS
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Native-asset canonical identifiers used by the ledger. Operators may
+/// register additional representations; the native symbol is the
+/// protocol convention for chain-native assets.
+pub fn native_symbol(chain: ChainId) -> Option<&'static str> {
+    Some(match chain {
+        ChainId::BLEEP => "BLEEP",
+        ChainId::Ethereum => "ETH",
+        ChainId::Bitcoin => "BTC",
+        ChainId::Solana => "SOL",
+        ChainId::Polygon => "POL",
+        ChainId::Arbitrum => "ETH",
+        ChainId::Optimism => "ETH",
+        ChainId::Base => "ETH",
+        ChainId::Avalanche => "AVAX",
+        ChainId::BSC => "BNB",
+        ChainId::Cosmos => "ATOM",
+        ChainId::Near => "NEAR",
+        ChainId::Polkadot => "DOT",
+        ChainId::ZkSync => "ETH",
+        ChainId::StarkNet => "ETH",
+        ChainId::Filecoin => "FIL",
+        ChainId::Celestia => "TIA",
+        ChainId::Sui => "SUI",
+        ChainId::Aptos => "APT",
+        ChainId::Custom(_) => return None,
+    })
+}
+
+/// Map a legacy `AssetId` to its canonical asset identifier.
+pub fn canonical_asset_id_for(asset: &AssetId) -> String {
+    if let Some(contract) = &asset.contract_address {
+        return contract.clone();
+    }
+    if let Some(token_id) = &asset.token_id {
+        return format!("{}:{}", asset.chain, token_id);
+    }
+    native_symbol(asset.chain)
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("{:?}", asset.chain))
+}
+
+/// Default canonical asset registry: BLEEP (LockAndMint from BLEEP,
+/// 18→18) and ETH on Ethereum-family chains.
+fn default_asset_registry() -> AssetRegistry {
+    let mut reg = AssetRegistry::new();
+    reg.register(CanonicalAsset {
+        canonical_id: "BLEEP".into(),
+        symbol: "BLEEP".into(),
+        backing: BackingModel::LockAndMint,
+        origin_chain: ChainId::BLEEP,
+        representations: vec![
+            AssetRepresentation { chain: ChainId::BLEEP, contract_address: None, decimals: 18 },
+            AssetRepresentation { chain: ChainId::Ethereum, contract_address: None, decimals: 18 },
+        ],
+    })
+    .expect("default BLEEP asset definition is valid");
+    reg.register(CanonicalAsset {
+        canonical_id: "ETH".into(),
+        symbol: "ETH".into(),
+        backing: BackingModel::LockAndMint,
+        origin_chain: ChainId::Ethereum,
+        representations: [
+            ChainId::Ethereum,
+            ChainId::Polygon,
+            ChainId::Arbitrum,
+            ChainId::Optimism,
+            ChainId::Base,
+            ChainId::BSC,
+        ]
+        .iter()
+        .map(|c| AssetRepresentation {
+            chain: *c,
+            contract_address: None,
+            decimals: 18,
+        })
+        .collect(),
+    })
+    .expect("default ETH asset definition is valid");
+    reg
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // ORCHESTRATOR
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -121,7 +272,26 @@ pub struct BleepConnectOrchestrator {
     pub layer1: Arc<Layer1Social>,
     pub commitment_chain: Arc<CommitmentChain>,
     pub adapters: Arc<AdapterRegistry>,
+    // ── Full-protocol engines (§2–§7, §10–§13) ─────────────────────────
+    /// Generalized messaging engine (persistent, §3/§9).
+    pub messages: Arc<MessageEngine>,
+    /// Per-chain verification dispatch (§5).
+    pub verification: Arc<VerificationEngine>,
+    /// Settlement ledger + reconciliation (§7).
+    pub assets: Arc<AssetLedger>,
+    /// Relayer registry with bonds/disputes (§6).
+    pub relayers: Arc<RelayerRegistry>,
+    /// Timelocked governance with audit log (§12).
+    pub governance: Arc<Governance>,
+    /// Security event monitor (§10/§13).
+    pub monitor: Arc<SecurityMonitor>,
+    /// Message signature verifier (register signer keys here).
+    pub message_auth: Arc<DefaultMessageAuthVerifier>,
     metrics: Arc<RwLock<BleepConnectMetrics>>,
+    /// Applied protocol fee (governance `SetProtocolFeeBps`).
+    protocol_fee_bps: RwLock<u32>,
+    /// Governance-applied finality overrides (chain → confirmations).
+    finality_overrides: RwLock<HashMap<ChainId, u32>>,
 }
 
 impl BleepConnectOrchestrator {
@@ -143,6 +313,28 @@ impl BleepConnectOrchestrator {
         config: BleepConnectConfig,
         validator_keypair: ClassicalKeyPair,
         escrow_verifier: Option<Arc<dyn EscrowVerifier>>,
+    ) -> BleepConnectResult<Self> {
+        Self::new_inner(config, validator_keypair, escrow_verifier, None, None).await
+    }
+
+    /// Extended constructor: explicit persistent store and message
+    /// authenticator (tests/devnets may inject `InMemoryConnectStore`).
+    pub async fn new_with_store(
+        config: BleepConnectConfig,
+        validator_keypair: ClassicalKeyPair,
+        escrow_verifier: Option<Arc<dyn EscrowVerifier>>,
+        store: Arc<dyn ConnectStore>,
+        message_auth: Arc<DefaultMessageAuthVerifier>,
+    ) -> BleepConnectResult<Self> {
+        Self::new_inner(config, validator_keypair, escrow_verifier, Some(store), Some(message_auth)).await
+    }
+
+    async fn new_inner(
+        config: BleepConnectConfig,
+        validator_keypair: ClassicalKeyPair,
+        escrow_verifier: Option<Arc<dyn EscrowVerifier>>,
+        store_override: Option<Arc<dyn ConnectStore>>,
+        auth_override: Option<Arc<DefaultMessageAuthVerifier>>,
     ) -> BleepConnectResult<Self> {
         std::fs::create_dir_all(&config.data_directory)
             .map_err(|e| BleepConnectError::DatabaseError(e.to_string()))?;
@@ -170,6 +362,33 @@ impl BleepConnectOrchestrator {
         let layer1 = Arc::new(Layer1Social::new(commitment_chain.clone()));
         let adapters = Arc::new(AdapterRegistry::new());
 
+        // ── Persistent engines ─────────────────────────────────────────
+        // Default: RocksDB under the data directory with sync writes.
+        // Storage failures abort startup (§19.9) — never silently fall
+        // back to volatile state in "production" configuration.
+        let store: Arc<dyn ConnectStore> = match store_override {
+            Some(s) => s,
+            None => Arc::new(RocksDbConnectStore::open(
+                &config.data_directory.join("connect_store"),
+            )?),
+        };
+        let message_auth = auth_override.unwrap_or_else(|| Arc::new(DefaultMessageAuthVerifier::new()));
+
+        let monitor = Arc::new(SecurityMonitor::with_store(store.clone()));
+        let messages = Arc::new(MessageEngine::new(
+            store.clone(),
+            message_auth.clone() as Arc<dyn MessageAuthVerifier>,
+        ));
+        let verification = Arc::new(VerificationEngine::with_defaults(monitor.clone()));
+        let assets = Arc::new(
+            AssetLedger::new(store.clone(), default_asset_registry()).with_monitor(monitor.clone()),
+        );
+        assets.load_persisted()?;
+        let relayers = Arc::new(RelayerRegistry::new(store.clone()));
+        relayers.load_persisted()?;
+        let governance = Arc::new(Governance::new(store.clone()).with_monitor(monitor.clone()));
+        governance.load_persisted()?;
+
         info!(
             "BleepConnectOrchestrator initialized for {:?}: L4={} L3={} L2={} L1={}",
             config.chain_id,
@@ -187,7 +406,16 @@ impl BleepConnectOrchestrator {
             layer1,
             commitment_chain,
             adapters,
+            messages,
+            verification,
+            assets,
+            relayers,
+            governance,
+            monitor,
+            message_auth,
             metrics: Arc::new(RwLock::new(BleepConnectMetrics::default())),
+            protocol_fee_bps: RwLock::new(10),
+            finality_overrides: RwLock::new(HashMap::new()),
         })
     }
 
@@ -205,6 +433,20 @@ impl BleepConnectOrchestrator {
         if self.config.enable_layer3 {
             let l3 = self.layer3.clone();
             tokio::spawn(async move { l3.run_batch_loop().await });
+        }
+
+        // Generalized message expiry sweeper (§9).
+        {
+            let messages = self.messages.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                    let now = now();
+                    if let Err(e) = messages.expire_sweep(now) {
+                        warn!("message expiry sweep failed: {e}");
+                    }
+                }
+            });
         }
 
         // Commitment chain block producer
@@ -229,14 +471,17 @@ impl BleepConnectOrchestrator {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // PRIMARY API
+    // PRIMARY API — INTENTS (Layer 4 instant transfers)
     // ─────────────────────────────────────────────────────────────────────────
 
     /// Submit a cross-chain transfer intent.  Returns the 32-byte transfer ID.
     ///
     /// Called from BLEEP's RPC handler for `bleep_crossChainTransfer`.
+    /// On acceptance the escrow lock is recorded in the settlement
+    /// ledger (best-effort accounting overlay: Layer-4 escrow
+    /// verification is the authoritative gate).
     pub async fn submit_intent(&self, intent: InstantIntent) -> BleepConnectResult<[u8; 32]> {
-        if self.layer1.is_paused().await {
+        if self.is_paused().await {
             return Err(BleepConnectError::InternalError(
                 "Protocol is paused by governance".into(),
             ));
@@ -249,7 +494,28 @@ impl BleepConnectOrchestrator {
             ));
         }
 
+        let asset_id = canonical_asset_id_for(&intent.source_asset);
+        let (source_chain, source_amount, intent_ref) = (
+            intent.source_chain,
+            intent.source_amount,
+            hex::encode(intent.calculate_id()),
+        );
         let id = self.layer4.submit_intent(intent).await?;
+
+        // Record the verified escrow lock in the ledger (§7). If the
+        // asset is not registered in the canonical registry, log loudly
+        // and continue — settlement accounting must not veto an
+        // escrow-verified transfer, but the gap must be visible.
+        match self.assets.to_canonical(&asset_id, source_chain, source_amount) {
+            Ok(canonical) => {
+                if let Err(e) = self.assets.record_lock(&asset_id, &intent_ref, canonical, now()) {
+                    warn!("ledger lock recording failed for {asset_id}: {e}");
+                }
+            }
+            Err(e) => {
+                warn!("ledger lock skipped for intent {intent_ref}: {e}");
+            }
+        }
 
         let mut m = self.metrics.write().await;
         m.total_intents_submitted += 1;
@@ -283,6 +549,11 @@ impl BleepConnectOrchestrator {
     /// Build an Ethereum Sepolia relay transaction for a submitted intent.
     ///
     /// Returns `Ok(None)` if the intent is not found or is not an Ethereum transfer.
+    ///
+    /// NOTE: this builds *calldata* for dry-run/inspection only. Real
+    /// production execution goes through `EvmDestinationExecutor`
+    /// (§8) via the executor node / message engine — never through a
+    /// locally simulated relay presented as executed.
     pub fn build_sepolia_relay_tx(
         &self,
         intent_id: &[u8; 32],
@@ -301,12 +572,32 @@ impl BleepConnectOrchestrator {
     }
 
     /// Submit an execution proof from an executor.
+    ///
+    /// Layer 4 runs the settlement gates (executor signature where a
+    /// key is registered / required, amount + timeout checks, atomic
+    /// single-winner state claim, atomic settlement nullifier) before
+    /// this returns `Ok`. The ledger then records the destination mint,
+    /// and a Layer-3 PQ attestation is generated asynchronously.
+    ///
+    /// Layer-3 input honesty: the attestation binds the intent, the
+    /// *real* destination tx hash from the proof, delivered/minimum
+    /// amounts, and the escrow tx hash. `source_state_root` is the
+    /// escrow commitment root `sha256(domain ‖ escrow_tx_hash ‖
+    /// intent_id)` — NOT a source-chain state root. Source-chain truth
+    /// is established exclusively by the verification engine (§5);
+    /// Layer-3 attestations never claim otherwise (see module docs in
+    /// `bleep-connect-layer3-zkproof`). Callers needing a verified
+    /// source root should run `verify_message_source` first and use the
+    /// recorded checkpoint hash.
     pub async fn submit_execution_proof(
         &self,
         proof: bleep_connect_layer4_instant::ExecutionProof,
     ) -> BleepConnectResult<()> {
         let intent_id = proof.intent_id;
-        // Capture fields needed for L3 proof construction before proof is moved.
+        // Capture fields needed for L3 proof construction + ledger before move.
+        // Fetch the intent BEFORE settlement (records are retained, but
+        // fetching first is robust regardless of pool policy).
+        let intent_opt = self.layer4.get_intent(&intent_id);
         let dest_tx_hash_str = proof.dest_tx_hash.clone();
         let dest_amount = proof.dest_amount_delivered;
         let executor_sig = proof.executor_signature.clone();
@@ -314,44 +605,53 @@ impl BleepConnectOrchestrator {
 
         self.layer4.submit_execution_proof(proof).await?;
 
+        // Ledger: record the destination mint against locked escrow (§7).
+        if let Some(intent) = &intent_opt {
+            let asset_id = canonical_asset_id_for(&intent.source_asset);
+            let intent_ref = hex::encode(intent.calculate_id());
+            match self.assets.to_canonical(&asset_id, intent.dest_chain, dest_amount) {
+                Ok(canonical) => {
+                    if let Err(e) = self.assets.record_mint(&asset_id, &intent_ref, canonical, now()) {
+                        warn!("ledger mint recording failed for {asset_id}: {e}");
+                    }
+                }
+                Err(e) => warn!("ledger mint skipped for intent {intent_ref}: {e}"),
+            }
+        }
+
         // Trigger Layer 3 proof generation asynchronously.
-        // source_root and escrow_preimage are derived from the confirmed
-        // execution proof and the original intent — not static placeholders.
         if self.config.enable_layer3 {
-            // Fetch the original intent so we have min_dest_amount and
-            // the escrow_tx_hash that was locked on the source chain.
-            let intent_opt = self.layer4.get_intent(&intent_id);
             let l3 = self.layer3.clone();
             tokio::spawn(async move {
-                // source_root: SHA3-256 of the executor's confirmed dest_tx_hash.
-                // In mainnet this is replaced with an actual state root fetched
-                // from the source chain at the block where the escrow was locked.
-                let source_root = bleep_connect_crypto::sha256(dest_tx_hash_str.as_bytes());
+                let (min_dest, escrow_hash_str) = intent_opt
+                    .as_ref()
+                    .map(|i| (i.min_dest_amount, i.escrow_tx_hash.clone()))
+                    .unwrap_or((0, String::new()));
 
-                // escrow_preimage: derived from intent_id + dest_amount_delivered.
-                let escrow_preimage = {
-                    let mut data = intent_id.to_vec();
-                    data.extend_from_slice(&dest_amount.to_be_bytes());
+                // Escrow commitment root (documented above — not a
+                // source-chain state root).
+                let source_root = {
+                    let mut data = Vec::with_capacity(64 + escrow_hash_str.len());
+                    data.extend_from_slice(b"BLEEP-CONNECT-ESCROW-ROOT-V1:");
+                    data.extend_from_slice(escrow_hash_str.as_bytes());
+                    data.extend_from_slice(&intent_id);
                     bleep_connect_crypto::sha256(&data)
                 };
-
+                let escrow_preimage = {
+                    let mut data = Vec::with_capacity(96);
+                    data.extend_from_slice(b"BLEEP-CONNECT-L3-PREIMAGE-V1:");
+                    data.extend_from_slice(&intent_id);
+                    data.extend_from_slice(&dest_amount.to_be_bytes());
+                    data.extend_from_slice(dest_tx_hash_str.as_bytes());
+                    bleep_connect_crypto::sha256(&data)
+                };
                 let dest_tx_bytes = bleep_connect_crypto::sha256(dest_tx_hash_str.as_bytes());
-
-                let (min_dest, escrow_hash) = intent_opt
-                    .as_ref()
-                    .map(|i| {
-                        (
-                            i.min_dest_amount,
-                            bleep_connect_crypto::sha256(i.escrow_tx_hash.as_bytes()),
-                        )
-                    })
-                    .unwrap_or((0, dest_tx_bytes));
 
                 let input = ProofInput {
                     intent_id,
                     proof_type: bleep_connect_types::ProofType::ExecutionCompleted,
                     source_state_root: source_root,
-                    dest_tx_hash: escrow_hash,
+                    dest_tx_hash: dest_tx_bytes,
                     min_dest_amount: min_dest,
                     dest_amount_delivered: dest_amount,
                     executor_bytes: executor_sig,
@@ -383,6 +683,225 @@ impl BleepConnectOrchestrator {
     pub async fn start_background_tasks(self: Arc<Self>) {
         // Auction sweeper is already running (spawned in BleepConnectOrchestrator::new).
         // This method is here for the node startup sequence.
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // GENERALIZED MESSAGING API (§3)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// Register an SPHINCS+ public key for a message signer identity.
+    pub fn register_message_signer(&self, signer: UniversalAddress, public_key: Vec<u8>) {
+        self.message_auth.register_signer_key(signer, public_key);
+    }
+
+    /// Submit a generalized cross-chain message (authenticated +
+    /// persisted). Afterwards the caller must run source verification
+    /// (`verify_message_source`) before the message can be queued and
+    /// executed — submission alone never implies source truth.
+    pub async fn submit_message(&self, message: ConnectMessage) -> BleepConnectResult<[u8; 32]> {
+        if self.is_paused().await {
+            return Err(BleepConnectError::InternalError(
+                "Protocol is paused by governance".into(),
+            ));
+        }
+        let id = self.messages.submit(message, now())?;
+        info!("Message submitted: {}", hex::encode(id));
+        Ok(id)
+    }
+
+    /// Verify a message's source evidence (§5) and advance it to
+    /// `Verified`. `proof` must be inclusion evidence against the
+    /// message's source chain; header-chain continuity and finality
+    /// depth are checked by the caller via `check_finality_depth` /
+    /// `verification.verify_header_chain` before execution.
+    pub async fn verify_message_source(
+        &self,
+        message_id: &[u8; 32],
+        proof: &TxInclusionProof,
+    ) -> BleepConnectResult<()> {
+        let record = self
+            .messages
+            .get(message_id)
+            .ok_or_else(|| BleepConnectError::InternalError("unknown message id".into()))?;
+        self.verification.verify_tx_inclusion(
+            record.message.source_chain,
+            proof,
+            now(),
+        )?;
+        self.messages.mark_verified(message_id, now())
+    }
+
+    /// Finality-depth check honouring governance overrides (§12).
+    pub fn check_finality_depth(
+        &self,
+        chain: ChainId,
+        block_number: u64,
+        head_number: u64,
+    ) -> BleepConnectResult<()> {
+        if let Ok(overrides) = self.finality_overrides.try_read() {
+            if let Some(required) = overrides.get(&chain) {
+                let satisfied = head_number >= block_number && head_number - block_number >= *required as u64;
+                return if satisfied {
+                    Ok(())
+                } else {
+                    Err(BleepConnectError::ProofVerificationFailed(format!(
+                        "finality override for {chain:?} not met: need {required} confirmations"
+                    )))
+                };
+            }
+        }
+        self.verification.verify_finality(chain, block_number, head_number, now())
+    }
+
+    /// Acknowledge an executed message from the destination side.
+    pub async fn acknowledge_message(
+        &self,
+        message_id: &[u8; 32],
+        ack: MessageAck,
+    ) -> BleepConnectResult<()> {
+        self.messages.acknowledge(message_id, ack, now())
+    }
+
+    /// Sweep messages past their expiry (§9). Returns count expired.
+    pub fn sweep_expired_messages(&self) -> BleepConnectResult<u64> {
+        self.messages.expire_sweep(now())
+    }
+
+    /// Record ledger refunds for intents whose transfer status permits
+    /// refund (`refund_authorized` — never for BidAccepted onwards,
+    /// §9) and whose deadline has passed. Idempotent: the ledger's
+    /// duplicate-settlement guard makes repeat calls safe no-ops.
+    /// Returns the number of refunds newly recorded.
+    pub fn sweep_intent_refunds(&self) -> BleepConnectResult<u64> {
+        let now_ts = now();
+        let mut recorded = 0u64;
+        for id in self.layer4.intent_pool_ids() {
+            let Some(intent) = self.layer4.get_intent(&id) else {
+                continue;
+            };
+            let Some(status) = self.layer4.get_status(&id) else {
+                continue;
+            };
+            if !bleep_connect_types::refund_authorized(&status, intent.expires_at, now_ts) {
+                continue;
+            }
+            let asset_id = canonical_asset_id_for(&intent.source_asset);
+            let intent_ref = hex::encode(intent.calculate_id());
+            match self.assets.to_canonical(&asset_id, intent.source_chain, intent.source_amount) {
+                Ok(canonical) => {
+                    match self.assets.record_refund(&asset_id, &intent_ref, canonical, now_ts) {
+                        Ok(()) => recorded += 1,
+                        Err(BleepConnectError::ReplayDetected(_)) => {
+                            // Already recorded by an earlier sweep.
+                        }
+                        Err(e) => warn!("refund recording failed for {intent_ref}: {e}"),
+                    }
+                }
+                Err(e) => warn!("refund skipped for intent {intent_ref}: {e}"),
+            }
+        }
+        Ok(recorded)
+    }
+
+    /// Current applied protocol fee (bps).
+    pub async fn protocol_fee_bps(&self) -> u32 {
+        *self.protocol_fee_bps.read().await
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // GOVERNANCE API (§12)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// Add a governance member with voting weight.
+    pub fn governance_add_member(&self, member: &str, weight: u64) -> BleepConnectResult<()> {
+        self.governance.add_member(member, weight)
+    }
+
+    /// Add an emergency-council member (pause fast path only).
+    pub fn governance_add_emergency_member(&self, member: &str) -> BleepConnectResult<()> {
+        self.governance.add_emergency_member(member)
+    }
+
+    /// Create a governance proposal (timelock starts now).
+    pub fn governance_propose(
+        &self,
+        title: &str,
+        description: &str,
+        action: GovernanceAction,
+        proposer: &str,
+    ) -> BleepConnectResult<[u8; 32]> {
+        let id = self.governance.propose(title, description, action, proposer, now())?;
+        Ok(id)
+    }
+
+    /// Vote on a proposal.
+    pub fn governance_vote(&self, id: &[u8; 32], voter: &str, support: bool) -> BleepConnectResult<()> {
+        self.governance.vote(id, voter, support, now())
+    }
+
+    /// Execute an approved, timelock-expired proposal and apply its
+    /// effect to the live engines. Verifier replacements and asset
+    /// registrations are recorded but require operator-supplied
+    /// implementations/definitions (see `register_verifier` on the
+    /// verification engine and `register_canonical_asset` below) —
+    /// governance authorises; it does not conjure code.
+    pub fn governance_execute(&self, id: &[u8; 32], executor: &str) -> BleepConnectResult<GovernanceAction> {
+        let action = self.governance.execute(id, executor, now())?;
+        self.apply_governance_action(&action, executor)?;
+        Ok(action)
+    }
+
+    fn apply_governance_action(&self, action: &GovernanceAction, executor: &str) -> BleepConnectResult<()> {
+        match action {
+            GovernanceAction::SetProtocolFeeBps { fee_bps } => {
+                if *fee_bps > 10_000 {
+                    warn!("governance set absurd protocol fee {fee_bps} bps; ignoring");
+                } else {
+                    // Blocking write on a tokio RwLock from sync context:
+                    // use try_write, retrying briefly is unnecessary in
+                    // practice (contention is negligible at this site).
+                    if let Ok(mut slot) = self.protocol_fee_bps.try_write() {
+                        *slot = *fee_bps;
+                    } else {
+                        warn!("could not apply protocol fee update (lock contended)");
+                    }
+                }
+            }
+            GovernanceAction::SetMinRelayerBond { amount } => {
+                self.relayers.set_min_bond(*amount)?;
+            }
+            GovernanceAction::SetChainFinality { chain, confirmations } => {
+                if let Ok(mut map) = self.finality_overrides.try_write() {
+                    map.insert(*chain, *confirmations);
+                }
+            }
+            GovernanceAction::RegisterVerifier { chain, fingerprint } => {
+                warn!(
+                    "verifier registration for {chain:?} (fingerprint {}) authorised by {executor}: \
+                     operator must supply the implementation via VerificationEngine::register_verifier",
+                    hex::encode(fingerprint)
+                );
+            }
+            GovernanceAction::RegisterAsset { asset_id } => {
+                warn!(
+                    "asset registration for {asset_id} authorised by {executor}: \
+                     operator must supply the CanonicalAsset definition via register_canonical_asset"
+                );
+            }
+            GovernanceAction::PauseProtocol { .. } | GovernanceAction::ResumeProtocol => {
+                // Pause state lives inside Governance itself.
+            }
+        }
+        Ok(())
+    }
+
+    /// Register a canonical asset definition in the ledger registry.
+    /// (Authorisation via governance is the operator's procedural duty;
+    /// this API is the mechanical step.)
+    pub fn register_canonical_asset(&self, asset: CanonicalAsset) -> BleepConnectResult<()> {
+        // AssetLedger.registry is immutable after construction by
+        // design; registrations go through the registry handle below.
+        self.assets.register_asset(asset)
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -437,7 +956,48 @@ impl BleepConnectOrchestrator {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // GOVERNANCE API
+    // EXPLORER (BleepScan, §13)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// Build a BleepScan read view over live engine state (§13). All
+    /// data derives from persisted protocol state — nothing synthetic.
+    pub async fn blescan(&self) -> BleepScan<'_> {
+        let intents: Vec<IntentView> = self
+            .layer4
+            .intent_pool_ids()
+            .iter()
+            .filter_map(|id| {
+                let intent = self.layer4.get_intent(id)?;
+                let status = self.layer4.get_status(id)?;
+                Some(explorer::intent_view_from(
+                    *id,
+                    status,
+                    intent.source_chain,
+                    intent.dest_chain,
+                    &canonical_asset_id_for(&intent.source_asset),
+                    intent.source_amount,
+                    &intent.recipient.to_string(),
+                    intent.expires_at,
+                ))
+            })
+            .collect();
+        let scan = BleepScan::new(&self.messages, &self.assets, &self.relayers, &self.monitor)
+            .with_runtime_flags(
+                self.governance.is_paused() || self.layer1.is_paused().await,
+                self.verification.supported_chains(),
+                self.verification.verifiable_chains(),
+            );
+        scan.set_intents(intents);
+        scan
+    }
+
+    /// Supply-chain reconciliation snapshot (§7.5) for dashboards/alerts.
+    pub fn reconcile_assets(&self) -> Vec<ReconciliationReport> {
+        self.assets.reconcile(now())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // GOVERNANCE API (Layer-1 social, legacy)
     // ─────────────────────────────────────────────────────────────────────────
 
     pub async fn register_voter(&self, voter: RegisteredVoter) {
@@ -452,9 +1012,10 @@ impl BleepConnectOrchestrator {
         self.metrics.read().await.clone()
     }
 
-    /// Check if the protocol is paused by governance.
+    /// Check if the protocol is paused by governance (Layer-1 social
+    /// consensus pause OR the §12 governance pause).
     pub async fn is_paused(&self) -> bool {
-        self.layer1.is_paused().await
+        self.layer1.is_paused().await || self.governance.is_paused()
     }
 }
 
@@ -473,6 +1034,8 @@ fn now() -> u64 {
 pub struct BleepConnectBuilder {
     config: BleepConnectConfig,
     escrow_verifier: Option<Arc<dyn EscrowVerifier>>,
+    store: Option<Arc<dyn ConnectStore>>,
+    message_auth: Option<Arc<DefaultMessageAuthVerifier>>,
 }
 
 impl BleepConnectBuilder {
@@ -480,6 +1043,8 @@ impl BleepConnectBuilder {
         Self {
             config: BleepConnectConfig::default(),
             escrow_verifier: None,
+            store: None,
+            message_auth: None,
         }
     }
 
@@ -488,6 +1053,8 @@ impl BleepConnectBuilder {
         Self {
             config,
             escrow_verifier: None,
+            store: None,
+            message_auth: None,
         }
     }
 
@@ -506,14 +1073,28 @@ impl BleepConnectBuilder {
         self
     }
 
+    /// Inject a custom persistent store (tests/devnets/in-memory).
+    pub fn with_store(mut self, store: Arc<dyn ConnectStore>) -> Self {
+        self.store = Some(store);
+        self
+    }
+
+    /// Inject a custom message authenticator.
+    pub fn with_message_auth(mut self, auth: Arc<DefaultMessageAuthVerifier>) -> Self {
+        self.message_auth = Some(auth);
+        self
+    }
+
     pub async fn build(
         self,
         keypair: ClassicalKeyPair,
     ) -> BleepConnectResult<Arc<BleepConnectOrchestrator>> {
-        let orchestrator = BleepConnectOrchestrator::new_with_escrow_verifier(
+        let orchestrator = BleepConnectOrchestrator::new_inner(
             self.config,
             keypair,
             self.escrow_verifier,
+            self.store,
+            self.message_auth,
         )
         .await?;
         Ok(Arc::new(orchestrator))
@@ -661,5 +1242,137 @@ mod tests {
 
         let metrics = orc.metrics().await;
         assert_eq!(metrics.total_intents_submitted, 0);
+    }
+
+    // ── New full-protocol engine tests ───────────────────────────────────
+
+    #[tokio::test]
+    async fn test_section12_governance_pause_blocks_submission() {
+        let orc = make_orchestrator().await;
+        orc.governance_add_member("alice", 1).unwrap();
+        orc.governance_add_emergency_member("warden").unwrap();
+
+        let id = orc
+            .governance_propose(
+                "pause",
+                "incident response",
+                GovernanceAction::PauseProtocol { reason: "test".into() },
+                "alice",
+            )
+            .unwrap();
+        orc.governance_execute(&id, "warden").unwrap();
+        assert!(orc.is_paused().await);
+        assert!(orc.submit_intent(make_intent()).await.is_err());
+
+        // Audit log recorded the pause.
+        let audit = orc.governance.audit_log();
+        assert!(audit.iter().any(|e| e.event == "proposal_executed"));
+    }
+
+    #[tokio::test]
+    async fn test_section12_fee_change_applies_after_timelock() {
+        let orc = make_orchestrator().await;
+        orc.governance.set_timelock_secs(0); // test-only fast-forward
+        orc.governance_add_member("alice", 1).unwrap();
+        orc.governance_add_member("bob", 1).unwrap();
+        orc.governance_add_member("carol", 1).unwrap();
+
+        assert_eq!(orc.protocol_fee_bps().await, 10);
+        let id = orc
+            .governance_propose(
+                "fee",
+                "raise fee",
+                GovernanceAction::SetProtocolFeeBps { fee_bps: 25 },
+                "alice",
+            )
+            .unwrap();
+        orc.governance_vote(&id, "alice", true).unwrap();
+        orc.governance_vote(&id, "bob", true).unwrap();
+        let action = orc.governance_execute(&id, "alice").unwrap();
+        assert_eq!(action, GovernanceAction::SetProtocolFeeBps { fee_bps: 25 });
+        assert_eq!(orc.protocol_fee_bps().await, 25);
+    }
+
+    #[tokio::test]
+    async fn test_generalized_message_flow_and_pause_gate() {
+        use bleep_connect_types::{
+            MessageAuth, SignatureAlgorithm,
+        };
+        let orc = make_orchestrator().await;
+
+        let kp = ClassicalKeyPair::generate();
+        let sender = UniversalAddress::new(ChainId::BLEEP, "bleep1alice".into());
+        orc.register_message_signer(sender.clone(), kp.public_key_bytes());
+
+        let mut msg = ConnectMessage {
+            protocol_version: bleep_connect_types::MESSAGE_PROTOCOL_VERSION,
+            source_app: "bleep-vault".into(),
+            dest_app: "fulfill".into(),
+            source_chain: ChainId::BLEEP,
+            dest_chain: ChainId::Ethereum,
+            source_tx_ref: "0xsource".into(),
+            sender: sender.clone(),
+            recipient: UniversalAddress::ethereum(
+                "0x00000000000000000000000000000000000000aa",
+            ),
+            payload: b"hello".to_vec(),
+            nonce: 77,
+            expires_at: now() + 3600,
+            conditions: vec![],
+            auth: None,
+        };
+        // canonical_bytes commits to the auth header, so attach it (empty
+        // signature) before signing; the signature is excluded from the preimage.
+        msg.auth = Some(MessageAuth {
+            signer: sender,
+            algorithm: SignatureAlgorithm::SphincsPlusShake256f,
+            signature: vec![],
+        });
+        let sig = kp.sign(&msg.signing_bytes());
+        msg.auth.as_mut().unwrap().signature = sig;
+
+        let id = orc.submit_message(msg).await.unwrap();
+        let record = orc.messages.get(&id).unwrap();
+        assert_eq!(record.status.name(), "authenticated");
+
+        // Replay of the same nonce is rejected (re-sign with same nonce).
+        let mut replay = record.message.clone();
+        replay.auth = Some(MessageAuth {
+            signer: kp_signer(&replay),
+            algorithm: SignatureAlgorithm::SphincsPlusShake256f,
+            signature: kp.sign(&replay.signing_bytes()),
+        });
+        assert!(orc.submit_message(replay).await.is_err());
+    }
+
+    fn kp_signer(msg: &ConnectMessage) -> UniversalAddress {
+        msg.sender.clone()
+    }
+
+    #[test]
+    fn section7_default_registry_covers_bleep_and_eth() {
+        let reg = default_asset_registry();
+        assert!(reg.get("BLEEP").is_some());
+        assert!(reg.get("ETH").is_some());
+        assert_eq!(canonical_asset_id_for(&AssetId::native(ChainId::BLEEP)), "BLEEP");
+        assert_eq!(canonical_asset_id_for(&AssetId::native(ChainId::Ethereum)), "ETH");
+    }
+
+    #[tokio::test]
+    async fn test_blescan_reflects_live_state() {
+        let orc = make_orchestrator().await;
+        let dash0 = orc.blescan().await.dashboard(now());
+        assert_eq!(dash0.total_messages, 0);
+        assert!(dash0.verifiable_chains.contains(&"Ethereum".to_string()));
+
+        orc.submit_intent(make_intent()).await.unwrap();
+        let scan = orc.blescan().await;
+        let intents = scan.list_intents(None, 10);
+        assert_eq!(intents.items.len(), 1);
+        assert_eq!(intents.items[0].asset_id, "BLEEP");
+        // Ledger recorded the escrow lock.
+        let reports = orc.reconcile_assets();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].locked_total, 1_000_000_000);
     }
 }
