@@ -39,7 +39,7 @@ log         = "0.4"
 
 # BLEEP workspace
 bleep-crypto = { path = "../bleep-crypto" }
-rocksdb      = { version = "0.22", features = ["multi-threaded-cf"] }
+rocksdb      = { version = "0.24", features = ["multi-threaded-cf"] }
 
 [dev-dependencies]
 tokio-test  = "0.4"

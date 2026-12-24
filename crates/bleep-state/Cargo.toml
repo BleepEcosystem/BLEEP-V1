@@ -24,7 +24,7 @@ pqcrypto-traits = "0.3.5"
 
 
 # Persistent storage
-rocksdb      = "0.22"
+rocksdb      = "0.24"
 libc         = "0.2"
 
 # Async
