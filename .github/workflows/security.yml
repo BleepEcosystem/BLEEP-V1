@@ -141,7 +141,15 @@ jobs:
           toolchain: 1.98.1
 
       - name: Build for CodeQL
-        run: cargo build --locked --workspace
+        run: |
+          set -o pipefail
+          cargo build --locked --workspace 2>&1 | tee codeql-build.log || {
+            echo "::error title=codeql cargo build failed::first error lines follow"
+            grep -E "^(error|error\[|warning: unused)" codeql-build.log | head -40 | while IFS= read -r l; do
+              echo "::error::$l"
+            done
+            exit 1
+          }
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@60168efe1c415ce0f5521ea06d5c2062adbeed1b # v3.28.17

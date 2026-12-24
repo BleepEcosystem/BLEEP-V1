@@ -51,7 +51,13 @@ jobs:
       - name: Run Criterion benchmarks
         run: |
           set -o pipefail
-          cargo bench --locked --workspace --no-fail-fast 2>&1 | tee bench-results.txt
+          cargo bench --locked --workspace --no-fail-fast 2>&1 | tee bench-results.txt || {
+            echo "::error title=cargo bench failed::first error lines follow"
+            grep -E "^(error|error\[|panicked|test .* FAILED|warning: unused)" bench-results.txt | head -40 | while IFS= read -r l; do
+              echo "::error::$l"
+            done
+            exit 1
+          }
 
       - name: Upload benchmark results
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
