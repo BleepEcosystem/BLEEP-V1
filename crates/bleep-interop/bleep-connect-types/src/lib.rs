@@ -22,7 +22,7 @@ pub use asset::{
 };
 pub use intent::{CrossChainIntent, IntentKind, INTENT_DOMAIN};
 pub use message::{
-    ConnectMessage, ExecutionCondition, MessageAck, MessageAuth, SignatureAlgorithm,
+    AuthVerifier, ConnectMessage, ExecutionCondition, MessageAck, MessageAuth, SignatureAlgorithm,
     MAX_MESSAGE_PAYLOAD_BYTES, MESSAGE_ACK_DOMAIN, MESSAGE_DOMAIN, MESSAGE_PROTOCOL_VERSION,
 };
 pub use state::{

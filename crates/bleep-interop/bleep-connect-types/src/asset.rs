@@ -179,7 +179,7 @@ pub fn convert_amount(
         let factor = 10u128
             .checked_pow((from_decimals - to_decimals) as u32)
             .ok_or(BleepConnectError::AmountOverflow)?;
-        if amount % factor != 0 {
+        if !amount.is_multiple_of(factor) {
             return Err(BleepConnectError::InternalError(format!(
                 "amount {amount} cannot be represented exactly at {to_decimals} decimals \
                  (would discard {} base units)",

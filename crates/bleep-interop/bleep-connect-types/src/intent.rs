@@ -18,8 +18,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{
-    AssetId, BleepConnectError, BleepConnectResult, ChainId, ConnectMessage, ExecutionCondition,
-    InstantIntent, MessageAuth, SignatureAlgorithm, UniversalAddress, MESSAGE_PROTOCOL_VERSION,
+    AssetId, AuthVerifier, BleepConnectError, BleepConnectResult, ChainId, ConnectMessage,
+    ExecutionCondition, InstantIntent, MessageAuth, SignatureAlgorithm, UniversalAddress,
+    MESSAGE_PROTOCOL_VERSION,
 };
 
 /// Domain separation for generalized intent identifiers.
@@ -284,7 +285,7 @@ impl CrossChainIntent {
     /// (same contract as [`ConnectMessage::verify_auth`]).
     pub fn verify_auth(
         &self,
-        verifier: &dyn Fn(SignatureAlgorithm, &UniversalAddress, &[u8], &[u8]) -> bool,
+        verifier: &AuthVerifier,
     ) -> BleepConnectResult<()> {
         let auth = self
             .auth
