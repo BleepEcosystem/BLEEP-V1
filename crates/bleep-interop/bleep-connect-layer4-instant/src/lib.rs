@@ -4,7 +4,8 @@
 //! competitive executors race to fill them fastest. 99.9% of transfers complete here
 //! in 200ms–1000ms with economic security (executor bonds > transfer value).
 
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
@@ -100,6 +101,7 @@ impl IntentPool {
         Self {
             intents: DashMap::new(),
             statuses: DashMap::new(),
+            history: DashMap::new(),
         }
     }
 
@@ -110,8 +112,9 @@ impl IntentPool {
             return Err(BleepConnectError::IntentExpired(intent.expires_at));
         }
         self.intents.insert(id, intent);
-        self.statuses
-            .insert(id, TransferStatus::Created { created_at: ts });
+        let created = TransferStatus::Created { created_at: ts };
+        self.statuses.insert(id, created.clone());
+        self.history.insert(id, vec![created]);
         Ok(id)
     }
 
@@ -124,7 +127,40 @@ impl IntentPool {
     }
 
     pub fn update_status(&self, id: [u8; 32], status: TransferStatus) {
-        self.statuses.insert(id, status);
+        self.statuses.insert(id, status.clone());
+        self.history.entry(id).or_default().push(status);
+    }
+
+    /// Full ordered status history for an intent (empty if unknown).
+    pub fn get_status_history(&self, id: &[u8; 32]) -> Vec<TransferStatus> {
+        self.history
+            .get(id)
+            .map(|e| e.value().clone())
+            .unwrap_or_default()
+    }
+
+    /// Atomically transition `id` to `to` iff the current status name is
+    /// one of `allowed_from`. Single-winner under concurrency: the
+    /// DashMap `RefMut` holds the shard lock across check-and-set, so
+    /// exactly one competing caller can win a given transition. The
+    /// transition is appended to the status history. Returns `true`
+    /// iff this call performed the transition.
+    pub fn transition_if(
+        &self,
+        id: &[u8; 32],
+        allowed_from: &[&str],
+        to: TransferStatus,
+    ) -> bool {
+        let Some(mut entry) = self.statuses.get_mut(id) else {
+            return false;
+        };
+        if !allowed_from.contains(&transfer_status_name(&entry)) {
+            return false;
+        }
+        *entry = to.clone();
+        drop(entry);
+        self.history.entry(*id).or_default().push(to);
+        true
     }
 
     pub fn remove(&self, id: &[u8; 32]) -> Option<InstantIntent> {
@@ -193,6 +229,7 @@ impl ExecutorRegistry {
         Self {
             profiles: DashMap::new(),
             bonds: DashMap::new(),
+            signing_keys: DashMap::new(),
         }
     }
 
@@ -203,6 +240,20 @@ impl ExecutorRegistry {
 
     pub fn get_profile(&self, address: &UniversalAddress) -> Option<ExecutorProfile> {
         self.profiles
+            .get(&address.to_string())
+            .map(|e| e.value().clone())
+    }
+
+    /// Register (or replace) an executor's signing public key, used to
+    /// verify execution-proof signatures. Keyed by `address.to_string()`,
+    /// matching `register`/`get_profile`.
+    pub fn register_key(&self, address: &UniversalAddress, public_key: Vec<u8>) {
+        self.signing_keys.insert(address.to_string(), public_key);
+    }
+
+    /// Registered signing key for an executor, if any.
+    pub fn get_key(&self, address: &UniversalAddress) -> Option<Vec<u8>> {
+        self.signing_keys
             .get(&address.to_string())
             .map(|e| e.value().clone())
     }
