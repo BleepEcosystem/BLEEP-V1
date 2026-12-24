@@ -1,15 +1,32 @@
 //! # bleep-connect-layer3-zkproof
 //!
-//! Post-quantum ZK proof layer using deterministic proof transcripts and
-//! PQ signatures. No trusted setup required.
+//! Post-quantum **attestation** layer for completed cross-chain transfers.
 //!
-//! Each cross-chain transfer generates a succinct proof that:
-//!   1. A valid transfer intent is bound to the source and destination state roots
-//!   2. The execution delivered the promised amount to the destination
-//!   3. The proof is signed by the Layer 3 PQ proof key
+//! ## Honest security statement (Protocol Specification §5/§19.10)
 //!
-//! Proofs are batch-aggregated via Merkle tree into a single commitment
-//! anchored to the Commitment Chain every `BATCH_INTERVAL` seconds.
+//! Objects produced here are SPHINCS+-signed attestations binding a
+//! transfer's public inputs (intent, source root, destination tx,
+//! amounts, nonce, escrow preimage hash). They are **not** zero-knowledge
+//! validity proofs: a signature over a prover-supplied transcript proves
+//! only that the holder of the Layer-3 attestation key signed those
+//! inputs. It does NOT establish source-chain finality or inclusion.
+//!
+//! Source-chain truth is established exclusively by the verification
+//! framework in `bleep-connect-adapters::verification` (header chains,
+//! Merkle-Patricia inclusion proofs for EVM chains, BLEEP finality
+//! certificates + block Merkle inclusion for BLEEP). The type names
+//! `ZKProof`/`ProofGenerator` are retained for API compatibility; read
+//! them as "attestation proof" in the sense above. The genuinely
+//! succinct, trust-minimised evidence in this protocol is the
+//! header-root inclusion proof, whose security reduces to hash
+//! collision resistance plus the source chain's consensus assumptions.
+//!
+//! Each attestation:
+//!   1. Binds the intent to source/destination references and amounts
+//!      (every input is committed under a domain-separated transcript).
+//!   2. Is signed by the Layer 3 PQ attestation key.
+//!   3. Is batch-aggregated via Merkle tree into a single commitment
+//!      anchored to the Commitment Chain every `BATCH_INTERVAL` seconds.
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -117,27 +134,19 @@ impl ProofGenerator {
         Ok((generator, verifier))
     }
 
-    /// Generate a post-quantum transfer proof for a completed cross-chain transfer.
+    /// Generate a post-quantum transfer attestation for a completed
+    /// cross-chain transfer. The signature covers the shared
+    /// domain-separated transcript binding the proof type and all 8
+    /// public inputs (see `build_public_inputs`/`build_transcript`).
     pub fn generate_proof(&self, input: &ProofInput) -> BleepConnectResult<ZKProof> {
-        let proof_id = self.compute_proof_id(input);
+        let public_inputs = build_public_inputs(input);
+        let proof_id = self.compute_proof_id(input, &public_inputs);
         if let Some(cached) = self.cache.get(&proof_id) {
             debug!("Cache hit for proof {}", hex::encode(proof_id));
             return Ok(cached);
         }
 
-        let public_inputs = vec![
-            input.intent_id.to_vec(),
-            input.source_state_root.to_vec(),
-            input.dest_tx_hash.to_vec(),
-            input.dest_amount_delivered.to_le_bytes().to_vec(),
-        ];
-
-        let mut transcript = Vec::new();
-        transcript.extend_from_slice(&input.intent_id);
-        transcript.extend_from_slice(&input.source_state_root);
-        transcript.extend_from_slice(&input.dest_tx_hash);
-        transcript.extend_from_slice(&input.dest_amount_delivered.to_le_bytes());
-
+        let transcript = build_transcript(input.proof_type, &public_inputs);
         let signature = SignatureScheme::sign(&transcript, &self.signing_key).map_err(|e| {
             BleepConnectError::ProofVerificationFailed(format!("Proof signing failed: {e:?}"))
         })?;
@@ -161,15 +170,47 @@ impl ProofGenerator {
         Ok(zk_proof)
     }
 
-    fn compute_proof_id(&self, input: &ProofInput) -> [u8; 32] {
-        let data = [
-            input.intent_id.as_slice(),
-            &input.min_dest_amount.to_be_bytes(),
-            &input.source_state_root,
-        ]
-        .concat();
-        sha256(&data)
+    /// Proof ID binding the proof type and **every** public input.
+    /// (Previously only intent/min/source-root were hashed, so proofs
+    /// for different destination txs or delivered amounts collided.)
+    fn compute_proof_id(&self, input: &ProofInput, public_inputs: &[Vec<u8>]) -> [u8; 32] {
+        sha256(&build_transcript(input.proof_type, public_inputs))
     }
+}
+
+/// Domain separation for Layer-3 attestation transcripts.
+const ATTESTATION_DOMAIN: &[u8] = b"BLEEP-CONNECT-L3-ATTESTATION-V1:";
+
+/// The 8 public inputs bound by every attestation, in canonical order:
+/// intent, source root, destination tx, delivered amount (LE),
+/// minimum amount (BE), executor nonce (BE), escrow-preimage hash,
+/// executor-bytes hash. Shared by generator and verifier.
+fn build_public_inputs(input: &ProofInput) -> Vec<Vec<u8>> {
+    vec![
+        input.intent_id.to_vec(),
+        input.source_state_root.to_vec(),
+        input.dest_tx_hash.to_vec(),
+        input.dest_amount_delivered.to_le_bytes().to_vec(),
+        input.min_dest_amount.to_be_bytes().to_vec(),
+        input.executor_nonce.to_be_bytes().to_vec(),
+        sha256(&input.escrow_preimage).to_vec(),
+        sha256(&input.executor_bytes).to_vec(),
+    ]
+}
+
+/// Domain-separated, length-prefixed transcript over the proof type
+/// and every public input. Length-prefixing removes the boundary
+/// ambiguity of raw concatenation (variable-length inputs could
+/// otherwise be re-split into different inputs with the same bytes).
+fn build_transcript(proof_type: ProofType, public_inputs: &[Vec<u8>]) -> Vec<u8> {
+    let mut t = Vec::with_capacity(64 + public_inputs.iter().map(|i| i.len() + 8).sum::<usize>());
+    t.extend_from_slice(ATTESTATION_DOMAIN);
+    t.push(proof_type as u8);
+    for input in public_inputs {
+        t.extend_from_slice(&(input.len() as u64).to_be_bytes());
+        t.extend_from_slice(input);
+    }
+    t
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -185,18 +226,27 @@ impl ProofVerifier {
         Self { public_key }
     }
 
-    /// Verify a post-quantum transfer proof. Returns true if valid.
+    /// Verify a post-quantum transfer attestation. Requires the full
+    /// 8-input binding, checks the committed intent matches the
+    /// proof's intent, and recomputes the domain-separated transcript
+    /// from the stored inputs + proof type before checking the
+    /// signature. Returns `Ok(true)` iff the signature is valid for
+    /// exactly those inputs.
     pub fn verify(&self, proof: &ZKProof) -> BleepConnectResult<bool> {
-        if proof.public_inputs.len() < 4 {
+        if proof.public_inputs.len() < 8 {
             return Err(BleepConnectError::ProofVerificationFailed(
-                "Insufficient public inputs for proof verification".into(),
+                "Insufficient public inputs for proof verification (need 8)".into(),
+            ));
+        }
+        if proof.public_inputs[0].len() != 32
+            || proof.public_inputs[0].as_slice() != proof.intent_id.as_slice()
+        {
+            return Err(BleepConnectError::ProofVerificationFailed(
+                "proof intent binding mismatch".into(),
             ));
         }
 
-        let mut transcript = Vec::new();
-        for input in &proof.public_inputs {
-            transcript.extend_from_slice(input);
-        }
+        let transcript = build_transcript(proof.proof_type, &proof.public_inputs);
 
         let signature = DigitalSignature::from_bytes(&proof.proof_bytes).map_err(|e| {
             BleepConnectError::ProofVerificationFailed(format!("Invalid signature encoding: {e:?}"))
@@ -436,6 +486,41 @@ mod tests {
         let (unrelated_public_key, _) = SignatureScheme::keygen().unwrap();
         let unrelated_verifier = ProofVerifier::new_with_public_key(unrelated_public_key);
         assert!(!unrelated_verifier.verify(&proof).unwrap());
+    }
+
+    #[test]
+    fn attestation_binds_every_input() {
+        let (gen, verifier) = ProofGenerator::new_shared().unwrap();
+        let input = make_input(2);
+        let proof = gen.generate_proof(&input).unwrap();
+        assert!(verifier.verify(&proof).unwrap());
+        assert_eq!(proof.public_inputs.len(), 8);
+
+        // Tamper with the committed minimum amount (input index 4).
+        let mut tampered = proof.clone();
+        tampered.public_inputs[4] = 1u128.to_be_bytes().to_vec();
+        assert!(!verifier.verify(&tampered).unwrap());
+
+        // Tamper with the proof type.
+        let mut tampered = proof.clone();
+        tampered.proof_type = ProofType::EscrowLocked;
+        assert!(!verifier.verify(&tampered).unwrap());
+
+        // Tamper with the destination tx hash (input index 2).
+        let mut tampered = proof.clone();
+        tampered.public_inputs[2] = sha256(b"forged-dest-tx").to_vec();
+        assert!(!verifier.verify(&tampered).unwrap());
+
+        // Rebinding to a different intent is rejected outright.
+        let mut tampered = proof.clone();
+        tampered.intent_id = sha256(b"other-intent");
+        assert!(verifier.verify(&tampered).is_err());
+
+        // Distinct inputs (different nonce) produce distinct proof IDs.
+        let mut input2 = make_input(2);
+        input2.executor_nonce += 1;
+        let proof2 = gen.generate_proof(&input2).unwrap();
+        assert_ne!(proof.proof_id, proof2.proof_id);
     }
 
     #[tokio::test]
