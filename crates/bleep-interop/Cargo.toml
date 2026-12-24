@@ -24,4 +24,4 @@ bleep-connect-core             = { path = "bleep-connect-core" }
 log         = "0.4"
 sha2        = "0.10"
 hex         = "0.4"
-rocksdb      = "0.21.0"
+rocksdb      = "0.22"
