@@ -508,14 +508,18 @@ mod tests {
     }
 
     fn sign(msg: &mut ConnectMessage) {
+        // canonical_bytes commits to the auth header (signer + algorithm),
+        // so the header must be attached BEFORE computing the signing bytes;
+        // the signature itself is excluded from the preimage.
         let signer = msg.sender.clone();
+        msg.auth = Some(MessageAuth {
+            signer: signer.clone(),
+            algorithm: SignatureAlgorithm::SphincsPlusShake256f,
+            signature: vec![],
+        });
         let mut data = signer.address.as_bytes().to_vec();
         data.extend_from_slice(&msg.signing_bytes());
-        msg.auth = Some(MessageAuth {
-            signer,
-            algorithm: SignatureAlgorithm::SphincsPlusShake256f,
-            signature: bleep_connect_crypto::sha256(&data).to_vec(),
-        });
+        msg.auth.as_mut().unwrap().signature = bleep_connect_crypto::sha256(&data).to_vec();
     }
 
     fn sample_message(nonce: u64) -> ConnectMessage {

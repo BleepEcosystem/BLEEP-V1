@@ -140,7 +140,9 @@ jobs:
           emit() { printf '::error title=%s::%s\n' "$1" "$(head -c 15000 | enc)"; }
           grep -aE "^test .* FAILED$" /tmp/test.out | head -60 | emit test-failures
           grep -aE "^error(\[|:)" /tmp/test.out | head -30 | emit cargo-errors
-          grep -aA3 "panicked at" /tmp/test.out | cut -c1-300 | head -200 | emit test-panics
+          # One compact entry per panic: test-location line + message line.
+          grep -aA1 "panicked at" /tmp/test.out | grep -av "^--$" | cut -c1-220 | head -120 | emit test-panics-1
+          grep -aA1 "panicked at" /tmp/test.out | grep -av "^--$" | cut -c1-220 | tail -n +121 | head -120 | emit test-panics-2
           grep -aE "^test result|^failures:|^---- " /tmp/test.out | head -60 | emit test-summary
           exit $ec
 
