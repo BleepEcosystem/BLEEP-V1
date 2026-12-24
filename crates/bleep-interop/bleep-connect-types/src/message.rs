@@ -296,7 +296,8 @@ impl ConnectMessage {
                 ExecutionCondition::PayloadHash { hash } => {
                     let mut h = Sha256::new();
                     h.update(&self.payload);
-                    if h.finalize().into() != *hash {
+                    let digest: [u8; 32] = h.finalize().into();
+                    if digest != *hash {
                         return Err(BleepConnectError::InternalError(
                             "payload hash condition violated".into(),
                         ));

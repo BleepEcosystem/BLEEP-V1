@@ -189,13 +189,14 @@ impl CrossChainIntent {
         let mut hasher = Sha256::new();
         hasher.update(INTENT_DOMAIN);
         hasher.update(self.canonical_bytes());
-        hasher.finalize().into()
+        let id: [u8; 32] = hasher.finalize().into();
+        id
     }
 
     pub fn signing_bytes(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(INTENT_DOMAIN.len() + 256);
         out.extend_from_slice(INTENT_DOMAIN);
-        out.extend_from_slice(self.canonical_bytes());
+        out.extend_from_slice(&self.canonical_bytes());
         out
     }
 
