@@ -327,6 +327,9 @@ pub struct CommitmentChain {
     consensus: Arc<ConsensusEngine>,
     producer: Arc<BlockProducer>,
     pending: Arc<Mutex<Vec<StateCommitment>>>,
+    /// A produced block awaiting validator quorum before it may be
+    /// stored/finalized (multi-validator deployments).
+    pending_block: Arc<Mutex<Option<CommitmentBlock>>>,
 }
 
 impl CommitmentChain {
@@ -344,6 +347,7 @@ impl CommitmentChain {
             consensus: Arc::new(consensus),
             producer: Arc::new(producer),
             pending: Arc::new(Mutex::new(Vec::new())),
+            pending_block: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -381,11 +385,63 @@ impl CommitmentChain {
             .producer
             .produce_block(tip + 1, previous_hash, commitments);
 
-        // In a single-validator setup (dev), accept immediately
-        // In production, wait for additional validator signatures via P2P
+        // Only store blocks that have reached validator quorum
+        // (>2/3 stake, deduplicated, signatures verified by
+        // `ConsensusEngine::has_consensus`). A block carrying only
+        // the producer's signature in a multi-validator set is
+        // retained as pending (signatures can be attached via
+        // `add_validator_signature`) and its commitments restored to
+        // the pending pool so nothing is silently lost. In a
+        // single-validator setup the producer holds 100% of stake, so
+        // quorum is met immediately and dev behaviour is unchanged.
+        if !self.consensus.has_consensus(&block).await {
+            let mut pending_block = self.pending_block.lock().await;
+            *pending_block = Some(block.clone());
+            drop(pending_block);
+            let mut pending = self.pending.lock().await;
+            let mut restored = block.commitments.clone();
+            restored.extend(pending.drain(..));
+            *pending = restored;
+            return Err(BleepConnectError::InternalError(format!(
+                "commitment block #{} awaiting validator signatures (quorum not reached); commitments retained",
+                block.block_number
+            )));
+        }
         self.storage.store_block(&block)?;
         info!("Produced commitment block #{}", block.block_number);
         Ok(block)
+    }
+
+    /// Attach a validator signature to the pending (produced but not
+    /// yet finalized) block — e.g. a signature received via P2P gossip
+    /// in a multi-validator deployment. Returns `true` iff the block
+    /// reached quorum and was stored/finalized by this call.
+    pub async fn add_validator_signature(
+        &self,
+        sig: ValidatorSignature,
+    ) -> BleepConnectResult<bool> {
+        let mut pending = self.pending_block.lock().await;
+        let Some(block) = pending.as_mut() else {
+            return Ok(false);
+        };
+        block.validator_signatures.push(sig);
+        if self.consensus.has_consensus(block).await {
+            let finished = pending.take().expect("pending block present");
+            drop(pending);
+            self.storage.store_block(&finished)?;
+            info!(
+                "Finalized commitment block #{} after validator signatures",
+                finished.block_number
+            );
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    /// The produced-but-not-yet-finalized block, if any.
+    pub async fn pending_block(&self) -> Option<CommitmentBlock> {
+        self.pending_block.lock().await.clone()
     }
 
     /// Get the latest finalized block.

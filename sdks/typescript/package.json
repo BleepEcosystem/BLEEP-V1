@@ -1,0 +1,15 @@
+{
+  "name": "@bleep/connect-sdk",
+  "version": "0.1.0",
+  "description": "TypeScript client for the BLEEP Connect protocol API (intents, generalized messages, relayers, governance, BleepScan).",
+  "license": "MIT OR Apache-2.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0"
+  }
+}
