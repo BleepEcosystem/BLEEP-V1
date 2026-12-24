@@ -40,6 +40,39 @@ jobs:
 
       - name: cargo check (touched crates, all targets)
         run: |
+          cat > /tmp/annotate.py <<'PYEOF'
+          import sys, json
+          count = 0
+          for line in sys.stdin:
+              line = line.strip()
+              if not line.startswith("{"):
+                  continue
+              try:
+                  msg = json.loads(line)
+              except Exception:
+                  continue
+              if msg.get("reason") != "compiler-message":
+                  continue
+              m = msg.get("message") or {}
+              if m.get("level") != "error":
+                  continue
+              f, ln = "", 1
+              for sp in m.get("spans") or []:
+                  if sp.get("is_primary"):
+                      f, ln = sp.get("file_name", ""), sp.get("line_start", 1)
+                      break
+              if not f and (m.get("spans") or []):
+                  sp = m["spans"][0]
+                  f, ln = sp.get("file_name", ""), sp.get("line_start", 1)
+              code = ((m.get("code") or {}).get("code")) or "error"
+              rendered = (m.get("rendered") or m.get("message") or "").strip()
+              snippet = "%0A".join(rendered.splitlines()[:8])[:900].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+              print(f"::error file={f},line={ln},title={code}::{snippet}", flush=True)
+              count += 1
+              if count >= 45:
+                  break
+          PYEOF
+          set -o pipefail
           cargo check \
             -p bleep-connect-types \
             -p bleep-connect-adapters \
@@ -51,7 +84,7 @@ jobs:
             -p bleep-connect-layer2-fullnode \
             -p bleep-interop \
             -p bleep-rpc \
-            --all-targets
+            --all-targets --message-format=json 2>&1 | python3 /tmp/annotate.py
 
       - name: cargo check (executor binary)
         run: cargo check -p bleep-root --bin executor
