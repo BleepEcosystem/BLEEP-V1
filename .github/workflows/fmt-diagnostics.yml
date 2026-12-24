@@ -29,7 +29,7 @@ jobs:
           diff = pathlib.Path('/tmp/fmt.diff').read_text(errors='replace')
           pathlib.Path('/tmp/fmt.diff').write_text(diff)  # keep for summary
           # group hunks per file (GitHub caps annotations at 50/job)
-          parts = re.split(r'(?m)^Diff in (.+?) at line (\d+):', diff)
+          parts = re.split(r'(?m)^Diff in (.+?):(\d+):', diff)
           per_file = {}
           order = []
           for i in range(1, len(parts), 3):
