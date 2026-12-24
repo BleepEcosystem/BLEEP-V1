@@ -18,9 +18,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{
-    AssetId, ChainId, ConnectMessage, ExecutionCondition, InstantIntent, MessageAuth,
-    SignatureAlgorithm, UniversalAddress, BleepConnectError, BleepConnectResult,
-    MESSAGE_PROTOCOL_VERSION,
+    AssetId, BleepConnectError, BleepConnectResult, ChainId, ConnectMessage, ExecutionCondition,
+    InstantIntent, MessageAuth, SignatureAlgorithm, UniversalAddress, MESSAGE_PROTOCOL_VERSION,
 };
 
 /// Domain separation for generalized intent identifiers.
@@ -254,8 +253,7 @@ impl CrossChainIntent {
                     // honoured by the executor subsidising the transfer;
                     // require an explicit reward authorisation for that.
                     return Err(BleepConnectError::InternalError(
-                        "min_dest_amount exceeds source_amount without a solver reward"
-                            .into(),
+                        "min_dest_amount exceeds source_amount without a solver reward".into(),
                     ));
                 }
                 if self.escrow_tx_hash.trim().is_empty() {
@@ -295,7 +293,12 @@ impl CrossChainIntent {
         if auth.signature.is_empty() || auth.signer != self.sender {
             return Err(BleepConnectError::SignatureVerificationFailed);
         }
-        if verifier(auth.algorithm, &auth.signer, &self.signing_bytes(), &auth.signature) {
+        if verifier(
+            auth.algorithm,
+            &auth.signer,
+            &self.signing_bytes(),
+            &auth.signature,
+        ) {
             Ok(())
         } else {
             Err(BleepConnectError::SignatureVerificationFailed)
@@ -518,10 +521,12 @@ mod tests {
     fn to_message_carries_min_amount_condition() {
         let msg = transfer_intent().to_message("0xsrc".into());
         assert_eq!(msg.source_tx_ref, "0xsrc");
-        assert!(msg
-            .conditions
-            .iter()
-            .any(|c| matches!(c, ExecutionCondition::MinAmount { amount: 950_000_000 })));
+        assert!(msg.conditions.iter().any(|c| matches!(
+            c,
+            ExecutionCondition::MinAmount {
+                amount: 950_000_000
+            }
+        )));
         assert!(msg.validate(1_700_000_000).is_ok());
     }
 }

@@ -66,9 +66,8 @@ use bleep_connect_layer4_instant::Layer4Instant;
 pub use bleep_connect_layer4_instant::{EscrowVerifier, VerifiedEscrow};
 use bleep_connect_types::{
     AssetId, AssetRegistry, AssetRepresentation, BackingModel, BleepConnectError,
-    BleepConnectResult, CanonicalAsset,
-    ChainId, ConnectMessage, ExecutorProfile, InstantIntent, MessageAck, TransferStatus,
-    UniversalAddress,
+    BleepConnectResult, CanonicalAsset, ChainId, ConnectMessage, ExecutorProfile, InstantIntent,
+    MessageAck, TransferStatus, UniversalAddress,
 };
 
 pub mod assets;
@@ -84,9 +83,7 @@ pub use explorer::{
     BleepScan, DashboardView, IntentView, MessageView, Page, RelayerView, SecurityEvent,
     SecurityEventKind, SecurityMonitor,
 };
-pub use governance::{
-    Governance, GovernanceAction, Proposal, ProposalStatus,
-};
+pub use governance::{Governance, GovernanceAction, Proposal, ProposalStatus};
 pub use messaging::{
     DefaultMessageAuthVerifier, MessageAuthVerifier, MessageEngine, MessageRecord,
 };
@@ -230,8 +227,16 @@ fn default_asset_registry() -> AssetRegistry {
         backing: BackingModel::LockAndMint,
         origin_chain: ChainId::BLEEP,
         representations: vec![
-            AssetRepresentation { chain: ChainId::BLEEP, contract_address: None, decimals: 18 },
-            AssetRepresentation { chain: ChainId::Ethereum, contract_address: None, decimals: 18 },
+            AssetRepresentation {
+                chain: ChainId::BLEEP,
+                contract_address: None,
+                decimals: 18,
+            },
+            AssetRepresentation {
+                chain: ChainId::Ethereum,
+                contract_address: None,
+                decimals: 18,
+            },
         ],
     })
     .expect("default BLEEP asset definition is valid");
@@ -326,7 +331,14 @@ impl BleepConnectOrchestrator {
         store: Arc<dyn ConnectStore>,
         message_auth: Arc<DefaultMessageAuthVerifier>,
     ) -> BleepConnectResult<Self> {
-        Self::new_inner(config, validator_keypair, escrow_verifier, Some(store), Some(message_auth)).await
+        Self::new_inner(
+            config,
+            validator_keypair,
+            escrow_verifier,
+            Some(store),
+            Some(message_auth),
+        )
+        .await
     }
 
     async fn new_inner(
@@ -372,7 +384,8 @@ impl BleepConnectOrchestrator {
                 &config.data_directory.join("connect_store"),
             )?),
         };
-        let message_auth = auth_override.unwrap_or_else(|| Arc::new(DefaultMessageAuthVerifier::new()));
+        let message_auth =
+            auth_override.unwrap_or_else(|| Arc::new(DefaultMessageAuthVerifier::new()));
 
         let monitor = Arc::new(SecurityMonitor::with_store(store.clone()));
         let messages = Arc::new(MessageEngine::new(
@@ -506,9 +519,15 @@ impl BleepConnectOrchestrator {
         // asset is not registered in the canonical registry, log loudly
         // and continue — settlement accounting must not veto an
         // escrow-verified transfer, but the gap must be visible.
-        match self.assets.to_canonical(&asset_id, source_chain, source_amount) {
+        match self
+            .assets
+            .to_canonical(&asset_id, source_chain, source_amount)
+        {
             Ok(canonical) => {
-                if let Err(e) = self.assets.record_lock(&asset_id, &intent_ref, canonical, now()) {
+                if let Err(e) = self
+                    .assets
+                    .record_lock(&asset_id, &intent_ref, canonical, now())
+                {
                     warn!("ledger lock recording failed for {asset_id}: {e}");
                 }
             }
@@ -609,9 +628,15 @@ impl BleepConnectOrchestrator {
         if let Some(intent) = &intent_opt {
             let asset_id = canonical_asset_id_for(&intent.source_asset);
             let intent_ref = hex::encode(intent.calculate_id());
-            match self.assets.to_canonical(&asset_id, intent.dest_chain, dest_amount) {
+            match self
+                .assets
+                .to_canonical(&asset_id, intent.dest_chain, dest_amount)
+            {
                 Ok(canonical) => {
-                    if let Err(e) = self.assets.record_mint(&asset_id, &intent_ref, canonical, now()) {
+                    if let Err(e) =
+                        self.assets
+                            .record_mint(&asset_id, &intent_ref, canonical, now())
+                    {
                         warn!("ledger mint recording failed for {asset_id}: {e}");
                     }
                 }
@@ -723,11 +748,8 @@ impl BleepConnectOrchestrator {
             .messages
             .get(message_id)
             .ok_or_else(|| BleepConnectError::InternalError("unknown message id".into()))?;
-        self.verification.verify_tx_inclusion(
-            record.message.source_chain,
-            proof,
-            now(),
-        )?;
+        self.verification
+            .verify_tx_inclusion(record.message.source_chain, proof, now())?;
         self.messages.mark_verified(message_id, now())
     }
 
@@ -740,7 +762,8 @@ impl BleepConnectOrchestrator {
     ) -> BleepConnectResult<()> {
         if let Ok(overrides) = self.finality_overrides.try_read() {
             if let Some(required) = overrides.get(&chain) {
-                let satisfied = head_number >= block_number && head_number - block_number >= *required as u64;
+                let satisfied =
+                    head_number >= block_number && head_number - block_number >= *required as u64;
                 return if satisfied {
                     Ok(())
                 } else {
@@ -750,7 +773,8 @@ impl BleepConnectOrchestrator {
                 };
             }
         }
-        self.verification.verify_finality(chain, block_number, head_number, now())
+        self.verification
+            .verify_finality(chain, block_number, head_number, now())
     }
 
     /// Acknowledge an executed message from the destination side.
@@ -787,9 +811,15 @@ impl BleepConnectOrchestrator {
             }
             let asset_id = canonical_asset_id_for(&intent.source_asset);
             let intent_ref = hex::encode(intent.calculate_id());
-            match self.assets.to_canonical(&asset_id, intent.source_chain, intent.source_amount) {
+            match self
+                .assets
+                .to_canonical(&asset_id, intent.source_chain, intent.source_amount)
+            {
                 Ok(canonical) => {
-                    match self.assets.record_refund(&asset_id, &intent_ref, canonical, now_ts) {
+                    match self
+                        .assets
+                        .record_refund(&asset_id, &intent_ref, canonical, now_ts)
+                    {
                         Ok(()) => recorded += 1,
                         Err(BleepConnectError::ReplayDetected(_)) => {
                             // Already recorded by an earlier sweep.
@@ -830,12 +860,19 @@ impl BleepConnectOrchestrator {
         action: GovernanceAction,
         proposer: &str,
     ) -> BleepConnectResult<[u8; 32]> {
-        let id = self.governance.propose(title, description, action, proposer, now())?;
+        let id = self
+            .governance
+            .propose(title, description, action, proposer, now())?;
         Ok(id)
     }
 
     /// Vote on a proposal.
-    pub fn governance_vote(&self, id: &[u8; 32], voter: &str, support: bool) -> BleepConnectResult<()> {
+    pub fn governance_vote(
+        &self,
+        id: &[u8; 32],
+        voter: &str,
+        support: bool,
+    ) -> BleepConnectResult<()> {
         self.governance.vote(id, voter, support, now())
     }
 
@@ -845,13 +882,21 @@ impl BleepConnectOrchestrator {
     /// implementations/definitions (see `register_verifier` on the
     /// verification engine and `register_canonical_asset` below) —
     /// governance authorises; it does not conjure code.
-    pub fn governance_execute(&self, id: &[u8; 32], executor: &str) -> BleepConnectResult<GovernanceAction> {
+    pub fn governance_execute(
+        &self,
+        id: &[u8; 32],
+        executor: &str,
+    ) -> BleepConnectResult<GovernanceAction> {
         let action = self.governance.execute(id, executor, now())?;
         self.apply_governance_action(&action, executor)?;
         Ok(action)
     }
 
-    fn apply_governance_action(&self, action: &GovernanceAction, executor: &str) -> BleepConnectResult<()> {
+    fn apply_governance_action(
+        &self,
+        action: &GovernanceAction,
+        executor: &str,
+    ) -> BleepConnectResult<()> {
         match action {
             GovernanceAction::SetProtocolFeeBps { fee_bps } => {
                 if *fee_bps > 10_000 {
@@ -870,7 +915,10 @@ impl BleepConnectOrchestrator {
             GovernanceAction::SetMinRelayerBond { amount } => {
                 self.relayers.set_min_bond(*amount)?;
             }
-            GovernanceAction::SetChainFinality { chain, confirmations } => {
+            GovernanceAction::SetChainFinality {
+                chain,
+                confirmations,
+            } => {
                 if let Ok(mut map) = self.finality_overrides.try_write() {
                     map.insert(*chain, *confirmations);
                 }
@@ -1256,7 +1304,9 @@ mod tests {
             .governance_propose(
                 "pause",
                 "incident response",
-                GovernanceAction::PauseProtocol { reason: "test".into() },
+                GovernanceAction::PauseProtocol {
+                    reason: "test".into(),
+                },
                 "alice",
             )
             .unwrap();
@@ -1295,9 +1345,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_generalized_message_flow_and_pause_gate() {
-        use bleep_connect_types::{
-            MessageAuth, SignatureAlgorithm,
-        };
+        use bleep_connect_types::{MessageAuth, SignatureAlgorithm};
         let orc = make_orchestrator().await;
 
         let kp = ClassicalKeyPair::generate();
@@ -1312,9 +1360,7 @@ mod tests {
             dest_chain: ChainId::Ethereum,
             source_tx_ref: "0xsource".into(),
             sender: sender.clone(),
-            recipient: UniversalAddress::ethereum(
-                "0x00000000000000000000000000000000000000aa",
-            ),
+            recipient: UniversalAddress::ethereum("0x00000000000000000000000000000000000000aa"),
             payload: b"hello".to_vec(),
             nonce: 77,
             expires_at: now() + 3600,
@@ -1354,8 +1400,14 @@ mod tests {
         let reg = default_asset_registry();
         assert!(reg.get("BLEEP").is_some());
         assert!(reg.get("ETH").is_some());
-        assert_eq!(canonical_asset_id_for(&AssetId::native(ChainId::BLEEP)), "BLEEP");
-        assert_eq!(canonical_asset_id_for(&AssetId::native(ChainId::Ethereum)), "ETH");
+        assert_eq!(
+            canonical_asset_id_for(&AssetId::native(ChainId::BLEEP)),
+            "BLEEP"
+        );
+        assert_eq!(
+            canonical_asset_id_for(&AssetId::native(ChainId::Ethereum)),
+            "ETH"
+        );
     }
 
     #[tokio::test]

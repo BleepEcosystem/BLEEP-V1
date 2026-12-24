@@ -3779,7 +3779,6 @@ fn connect_relay_tx(
         })
 }
 
-
 // ═══════════════════════════════════════════════════════════════════════════
 // FULL PROTOCOL (v2) — BleepScan explorer (§13), generalized messaging (§3),
 // relayer registry (§6) and timelocked governance (§12) routes.
@@ -3863,9 +3862,7 @@ fn parse_signature_algorithm(
 ) -> Result<bleep_interop::types::SignatureAlgorithm, Box<dyn warp::Reply + Send>> {
     use bleep_interop::types::SignatureAlgorithm as A;
     match name {
-        "sphincs+" | "sphincs_plus" | "sphincsplusshake256f" => {
-            Ok(A::SphincsPlusShake256f)
-        }
+        "sphincs+" | "sphincs_plus" | "sphincsplusshake256f" => Ok(A::SphincsPlusShake256f),
         "secp256k1" => Ok(A::Secp256k1),
         "ed25519" => Ok(A::Ed25519),
         other => Err(connect_err(
@@ -3875,9 +3872,7 @@ fn parse_signature_algorithm(
     }
 }
 
-fn parse_message_status(
-    name: &str,
-) -> Option<bleep_interop::types::MessageStatus> {
+fn parse_message_status(name: &str) -> Option<bleep_interop::types::MessageStatus> {
     use bleep_interop::types::MessageStatus as M;
     Some(match name.to_ascii_lowercase().as_str() {
         "created" => M::Created,
@@ -4010,7 +4005,9 @@ fn blescan_intents(
             Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
                 Some(orc) => {
                     let scan = orc.blescan().await;
-                    connect_ok(&scan.list_intents(query.after.as_deref(), query.limit.unwrap_or(50)))
+                    connect_ok(
+                        &scan.list_intents(query.after.as_deref(), query.limit.unwrap_or(50)),
+                    )
                 }
                 None => connect_missing_orchestrator(),
             })
@@ -4113,22 +4110,37 @@ fn build_conditions(
         let cond = match c.kind.as_str() {
             "min_amount" => {
                 let amount_str = c.amount.ok_or_else(|| {
-                    connect_err("min_amount condition requires 'amount'", warp::http::StatusCode::BAD_REQUEST)
+                    connect_err(
+                        "min_amount condition requires 'amount'",
+                        warp::http::StatusCode::BAD_REQUEST,
+                    )
                 })?;
                 let amount: u128 = amount_str.parse().map_err(|_| {
-                    connect_err("condition amount is not a valid u128", warp::http::StatusCode::BAD_REQUEST)
+                    connect_err(
+                        "condition amount is not a valid u128",
+                        warp::http::StatusCode::BAD_REQUEST,
+                    )
                 })?;
                 C::MinAmount { amount }
             }
             "payload_hash" => {
                 let hash_hex = c.hash_hex.ok_or_else(|| {
-                    connect_err("payload_hash condition requires 'hash_hex'", warp::http::StatusCode::BAD_REQUEST)
+                    connect_err(
+                        "payload_hash condition requires 'hash_hex'",
+                        warp::http::StatusCode::BAD_REQUEST,
+                    )
                 })?;
                 let bytes = hex::decode(&hash_hex).map_err(|_| {
-                    connect_err("payload_hash hash_hex is not valid hex", warp::http::StatusCode::BAD_REQUEST)
+                    connect_err(
+                        "payload_hash hash_hex is not valid hex",
+                        warp::http::StatusCode::BAD_REQUEST,
+                    )
                 })?;
                 if bytes.len() != 32 {
-                    return Err(connect_err("payload_hash must be 32 bytes", warp::http::StatusCode::BAD_REQUEST));
+                    return Err(connect_err(
+                        "payload_hash must be 32 bytes",
+                        warp::http::StatusCode::BAD_REQUEST,
+                    ));
                 }
                 let mut hash = [0u8; 32];
                 hash.copy_from_slice(&bytes);
@@ -4136,12 +4148,18 @@ fn build_conditions(
             }
             "not_before" => C::NotBefore {
                 timestamp: c.timestamp.ok_or_else(|| {
-                    connect_err("not_before requires 'timestamp'", warp::http::StatusCode::BAD_REQUEST)
+                    connect_err(
+                        "not_before requires 'timestamp'",
+                        warp::http::StatusCode::BAD_REQUEST,
+                    )
                 })?,
             },
             "not_after" => C::NotAfter {
                 timestamp: c.timestamp.ok_or_else(|| {
-                    connect_err("not_after requires 'timestamp'", warp::http::StatusCode::BAD_REQUEST)
+                    connect_err(
+                        "not_after requires 'timestamp'",
+                        warp::http::StatusCode::BAD_REQUEST,
+                    )
                 })?,
             },
             other => {
@@ -4168,10 +4186,7 @@ fn connect_submit_message(
         ))
         .and(with_arc_state(state))
         .and_then(
-            |req: SubmitMessageReq,
-             _claims: SessionClaims,
-             st: Arc<RpcState>|
-             async move {
+            |req: SubmitMessageReq, _claims: SessionClaims, st: Arc<RpcState>| async move {
                 use bleep_interop::types::{
                     ConnectMessage, ExecutionCondition, MessageAuth, UniversalAddress,
                     MESSAGE_PROTOCOL_VERSION,
@@ -4182,34 +4197,29 @@ fn connect_submit_message(
                             (move || {
                                 let source_chain = parse_connect_chain(&req.source_chain)?;
                                 let dest_chain = parse_connect_chain(&req.dest_chain)?;
-                                let recipient_chain =
-                                    parse_connect_chain(&req.recipient_chain)?;
-                                let payload = hex::decode(
-                                    req.payload_hex.trim().trim_start_matches("0x"),
-                                )
-                                .map_err(|_| {
-                                    connect_err(
-                                        "payload_hex is not valid hex",
-                                        warp::http::StatusCode::BAD_REQUEST,
-                                    )
-                                })?;
-                                let signature = hex::decode(
-                                    req.signature_hex.trim().trim_start_matches("0x"),
-                                )
-                                .map_err(|_| {
-                                    connect_err(
-                                        "signature_hex is not valid hex",
-                                        warp::http::StatusCode::BAD_REQUEST,
-                                    )
-                                })?;
+                                let recipient_chain = parse_connect_chain(&req.recipient_chain)?;
+                                let payload =
+                                    hex::decode(req.payload_hex.trim().trim_start_matches("0x"))
+                                        .map_err(|_| {
+                                            connect_err(
+                                                "payload_hex is not valid hex",
+                                                warp::http::StatusCode::BAD_REQUEST,
+                                            )
+                                        })?;
+                                let signature =
+                                    hex::decode(req.signature_hex.trim().trim_start_matches("0x"))
+                                        .map_err(|_| {
+                                            connect_err(
+                                                "signature_hex is not valid hex",
+                                                warp::http::StatusCode::BAD_REQUEST,
+                                            )
+                                        })?;
                                 let algorithm =
                                     parse_signature_algorithm(&req.signature_algorithm)?;
                                 let conditions: Vec<ExecutionCondition> =
                                     build_conditions(req.conditions)?;
-                                let sender = UniversalAddress::new(
-                                    source_chain,
-                                    req.sender_address.clone(),
-                                );
+                                let sender =
+                                    UniversalAddress::new(source_chain, req.sender_address.clone());
                                 Ok(ConnectMessage {
                                     protocol_version: MESSAGE_PROTOCOL_VERSION,
                                     source_app: req.source_app.clone(),
@@ -4447,10 +4457,7 @@ fn connect_relayer_register(
         ))
         .and(with_arc_state(state))
         .and_then(
-            |req: RegisterRelayerReq,
-             _claims: SessionClaims,
-             st: Arc<RpcState>|
-             async move {
+            |req: RegisterRelayerReq, _claims: SessionClaims, st: Arc<RpcState>| async move {
                 use bleep_interop::types::UniversalAddress;
                 Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
                     Some(orc) => {
@@ -4463,11 +4470,11 @@ fn connect_relayer_register(
                                 )
                             })?;
                             Ok((chain, bond_amount))
-                        })();
+                        })(
+                        );
                         match parsed {
                             Ok((chain, bond_amount)) => {
-                                let address =
-                                    UniversalAddress::new(chain, req.address.clone());
+                                let address = UniversalAddress::new(chain, req.address.clone());
                                 match orc.relayers.register(
                                     &req.relayer_id,
                                     &req.operator,
@@ -4520,7 +4527,6 @@ fn connect_relayer_heartbeat(
         )
 }
 
-
 #[derive(Deserialize)]
 struct RegisterExecutorReq {
     chain: String,
@@ -4570,10 +4576,7 @@ fn connect_executor_register(
         ))
         .and(with_arc_state(state))
         .and_then(
-            |req: RegisterExecutorReq,
-             _claims: SessionClaims,
-             st: Arc<RpcState>|
-             async move {
+            |req: RegisterExecutorReq, _claims: SessionClaims, st: Arc<RpcState>| async move {
                 use bleep_interop::types::{ExecutorProfile, UniversalAddress};
                 Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
                     Some(orc) => {
@@ -4597,7 +4600,8 @@ fn connect_executor_register(
                                 registered_at: connect_now(),
                                 last_execution_at: 0,
                             })
-                        })();
+                        })(
+                        );
                         match parsed {
                             Ok(profile) => {
                                 let address = profile.address.address.clone();
@@ -4608,9 +4612,8 @@ fn connect_executor_register(
                                 // signature-checked at settlement.
                                 orc.layer4.register_executor_key(
                                     &bleep_interop::types::UniversalAddress::new(
-                                        parse_connect_chain(&req.chain).unwrap_or(
-                                            bleep_interop::types::ChainId::BLEEP,
-                                        ),
+                                        parse_connect_chain(&req.chain)
+                                            .unwrap_or(bleep_interop::types::ChainId::BLEEP),
                                         req.address.clone(),
                                     ),
                                     hex::decode(req.address.trim().trim_start_matches("0x"))
@@ -4663,15 +4666,14 @@ fn connect_submit_bid(
                         Ok(intent_id) => {
                             let parsed: Result<ExecutorBid, Box<dyn warp::Reply + Send>> = (|| {
                                 let chain = parse_connect_chain(&req.executor_chain)?;
-                                let signature = hex::decode(
-                                    req.signature_hex.trim().trim_start_matches("0x"),
-                                )
-                                .map_err(|_| {
-                                    connect_err(
-                                        "signature_hex is not valid hex",
-                                        warp::http::StatusCode::BAD_REQUEST,
-                                    )
-                                })?;
+                                let signature =
+                                    hex::decode(req.signature_hex.trim().trim_start_matches("0x"))
+                                        .map_err(|_| {
+                                            connect_err(
+                                                "signature_hex is not valid hex",
+                                                warp::http::StatusCode::BAD_REQUEST,
+                                            )
+                                        })?;
                                 Ok(ExecutorBid {
                                     intent_id,
                                     executor_address: UniversalAddress::new(
@@ -4684,7 +4686,8 @@ fn connect_submit_bid(
                                     placed_at: req.placed_at,
                                     signature,
                                 })
-                            })();
+                            })(
+                            );
                             match parsed {
                                 Ok(bid) => match orc.layer4.place_bid(bid) {
                                     Ok(()) => connect_ok(&serde_json::json!({
@@ -4859,14 +4862,20 @@ fn build_governance_action(
     let bad = |m: &str| connect_err(m.to_string(), warp::http::StatusCode::BAD_REQUEST);
     Ok(match req.kind.as_str() {
         "pause_protocol" => A::PauseProtocol {
-            reason: req.reason.ok_or_else(|| bad("pause_protocol requires 'reason'"))?,
+            reason: req
+                .reason
+                .ok_or_else(|| bad("pause_protocol requires 'reason'"))?,
         },
         "resume_protocol" => A::ResumeProtocol,
         "set_protocol_fee_bps" => A::SetProtocolFeeBps {
-            fee_bps: req.fee_bps.ok_or_else(|| bad("set_protocol_fee_bps requires 'fee_bps'"))?,
+            fee_bps: req
+                .fee_bps
+                .ok_or_else(|| bad("set_protocol_fee_bps requires 'fee_bps'"))?,
         },
         "set_chain_finality" => {
-            let chain_name = req.chain.ok_or_else(|| bad("set_chain_finality requires 'chain'"))?;
+            let chain_name = req
+                .chain
+                .ok_or_else(|| bad("set_chain_finality requires 'chain'"))?;
             let chain = parse_connect_chain(&chain_name)?;
             A::SetChainFinality {
                 chain,
@@ -4876,7 +4885,9 @@ fn build_governance_action(
             }
         }
         "register_verifier" => {
-            let chain_name = req.chain.ok_or_else(|| bad("register_verifier requires 'chain'"))?;
+            let chain_name = req
+                .chain
+                .ok_or_else(|| bad("register_verifier requires 'chain'"))?;
             let chain = parse_connect_chain(&chain_name)?;
             let fp_hex = req
                 .fingerprint_hex
@@ -4891,10 +4902,14 @@ fn build_governance_action(
             A::RegisterVerifier { chain, fingerprint }
         }
         "register_asset" => A::RegisterAsset {
-            asset_id: req.asset_id.ok_or_else(|| bad("register_asset requires 'asset_id'"))?,
+            asset_id: req
+                .asset_id
+                .ok_or_else(|| bad("register_asset requires 'asset_id'"))?,
         },
         "set_min_relayer_bond" => {
-            let amount_str = req.amount.ok_or_else(|| bad("set_min_relayer_bond requires 'amount'"))?;
+            let amount_str = req
+                .amount
+                .ok_or_else(|| bad("set_min_relayer_bond requires 'amount'"))?;
             let amount: u128 = amount_str
                 .parse()
                 .map_err(|_| bad("amount is not a valid u128 decimal string"))?;
@@ -4921,7 +4936,12 @@ fn connect_governance_propose(
                 Ok::<_, std::convert::Infallible>(match &st.connect_orchestrator {
                     Some(orc) => match build_governance_action(req.action) {
                         Ok(action) => {
-                            match orc.governance_propose(&req.title, &req.description, action, &req.proposer) {
+                            match orc.governance_propose(
+                                &req.title,
+                                &req.description,
+                                action,
+                                &req.proposer,
+                            ) {
                                 Ok(id) => connect_ok(&serde_json::json!({
                                     "proposal_id": hex::encode(id),
                                 })),

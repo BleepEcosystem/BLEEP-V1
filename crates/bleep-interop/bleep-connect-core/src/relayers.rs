@@ -162,7 +162,10 @@ impl RelayerRegistry {
 
     /// Current minimum bond requirement.
     pub fn min_bond(&self) -> u128 {
-        self.min_bond.read().map(|v| *v).unwrap_or(DEFAULT_MIN_RELAYER_BOND)
+        self.min_bond
+            .read()
+            .map(|v| *v)
+            .unwrap_or(DEFAULT_MIN_RELAYER_BOND)
     }
 
     /// Update the minimum bond (governance-applied, §12).
@@ -173,10 +176,7 @@ impl RelayerRegistry {
 
     pub fn load_persisted(&self) -> BleepConnectResult<()> {
         if let Ok(pairs) = self.store.scan_prefix(collections::RELAYERS, &[]) {
-            let mut map = self
-                .relayers
-                .write()
-                .map_err(|_| lock_err("relayers"))?;
+            let mut map = self.relayers.write().map_err(|_| lock_err("relayers"))?;
             for (_, v) in pairs {
                 if let Ok(profile) = decode_value::<RelayerProfile>(&v) {
                     map.insert(profile.relayer_id.clone(), profile);
@@ -267,7 +267,10 @@ impl RelayerRegistry {
     }
 
     pub fn get(&self, relayer_id: &str) -> Option<RelayerProfile> {
-        self.relayers.read().ok().and_then(|m| m.get(relayer_id).cloned())
+        self.relayers
+            .read()
+            .ok()
+            .and_then(|m| m.get(relayer_id).cloned())
     }
 
     pub fn list(&self, now: u64) -> Vec<RelayerProfile> {
@@ -359,14 +362,20 @@ impl RelayerRegistry {
     }
 
     pub fn claimed_by(&self, message_id: &[u8; 32]) -> Option<String> {
-        self.claims.read().ok().and_then(|m| m.get(message_id).cloned())
+        self.claims
+            .read()
+            .ok()
+            .and_then(|m| m.get(message_id).cloned())
     }
 
     /// Release a claim (executor finished, failed, or lease takeover
     /// after expiry is handled by the caller removing the claim).
     pub fn release_claim(&self, message_id: &[u8; 32]) -> BleepConnectResult<()> {
         self.store.delete(collections::RELAYER_CLAIMS, message_id)?;
-        self.claims.write().map_err(|_| lock_err("claims"))?.remove(message_id);
+        self.claims
+            .write()
+            .map_err(|_| lock_err("claims"))?
+            .remove(message_id);
         Ok(())
     }
 
@@ -435,7 +444,10 @@ impl RelayerRegistry {
     }
 
     pub fn get_fault(&self, evidence_hash: &[u8; 32]) -> Option<FaultReport> {
-        self.faults.read().ok().and_then(|m| m.get(evidence_hash).cloned())
+        self.faults
+            .read()
+            .ok()
+            .and_then(|m| m.get(evidence_hash).cloned())
     }
 
     pub fn list_faults(&self) -> Vec<FaultReport> {
@@ -452,11 +464,7 @@ impl RelayerRegistry {
     /// fault-defined fraction of the relayer's bond. Returns the amount
     /// slashed. Calling this early (inside the appeal window) is an
     /// error — slashing without appeal is precisely what §6 forbids.
-    pub fn uphold_fault(
-        &self,
-        evidence_hash: &[u8; 32],
-        now: u64,
-    ) -> BleepConnectResult<u128> {
+    pub fn uphold_fault(&self, evidence_hash: &[u8; 32], now: u64) -> BleepConnectResult<u128> {
         let mut report = self
             .get_fault(evidence_hash)
             .ok_or_else(|| BleepConnectError::InternalError("unknown fault report".into()))?;
@@ -556,7 +564,9 @@ mod tests {
     #[test]
     fn registration_requires_minimum_bond() {
         let r = registry();
-        assert!(r.register("r1", "op", addr(), DEFAULT_MIN_RELAYER_BOND - 1, 100).is_err());
+        assert!(r
+            .register("r1", "op", addr(), DEFAULT_MIN_RELAYER_BOND - 1, 100)
+            .is_err());
         let p = r
             .register("r1", "op", addr(), DEFAULT_MIN_RELAYER_BOND, 100)
             .unwrap();
@@ -567,8 +577,10 @@ mod tests {
     #[test]
     fn claims_are_single_winner_and_durable() {
         let r = registry();
-        r.register("r1", "op1", addr(), DEFAULT_MIN_RELAYER_BOND, 100).unwrap();
-        r.register("r2", "op2", addr(), DEFAULT_MIN_RELAYER_BOND, 100).unwrap();
+        r.register("r1", "op1", addr(), DEFAULT_MIN_RELAYER_BOND, 100)
+            .unwrap();
+        r.register("r2", "op2", addr(), DEFAULT_MIN_RELAYER_BOND, 100)
+            .unwrap();
         let msg = [7u8; 32];
         r.claim_message(msg, "r1", 110).unwrap();
         // Idempotent for the owner.
@@ -586,9 +598,13 @@ mod tests {
     #[test]
     fn heartbeat_staleness_degrades_status() {
         let r = registry();
-        r.register("r1", "op", addr(), DEFAULT_MIN_RELAYER_BOND, 1_000).unwrap();
+        r.register("r1", "op", addr(), DEFAULT_MIN_RELAYER_BOND, 1_000)
+            .unwrap();
         assert_eq!(r.list(1_100)[0].status, RelayerStatus::Active);
-        assert_eq!(r.list(1_000 + RELAYER_HEARTBEAT_STALE_SECS + 1)[0].status, RelayerStatus::Degraded);
+        assert_eq!(
+            r.list(1_000 + RELAYER_HEARTBEAT_STALE_SECS + 1)[0].status,
+            RelayerStatus::Degraded
+        );
         r.heartbeat("r1", 5_000).unwrap();
         assert_eq!(r.get("r1").unwrap().last_heartbeat_at, 5_000);
         assert_eq!(r.list(5_100)[0].status, RelayerStatus::Active);
@@ -597,7 +613,8 @@ mod tests {
     #[test]
     fn outcomes_move_reputation_but_never_slash() {
         let r = registry();
-        r.register("r1", "op", addr(), DEFAULT_MIN_RELAYER_BOND, 100).unwrap();
+        r.register("r1", "op", addr(), DEFAULT_MIN_RELAYER_BOND, 100)
+            .unwrap();
         let bond_before = r.get("r1").unwrap().bond_amount;
         r.record_outcome("r1", true).unwrap();
         let p = r.get("r1").unwrap();
@@ -612,10 +629,17 @@ mod tests {
     #[test]
     fn fault_slashing_requires_window_and_appeal_path() {
         let r = registry();
-        r.register("r1", "op", addr(), 100_000_000_000, 100).unwrap();
+        r.register("r1", "op", addr(), 100_000_000_000, 100)
+            .unwrap();
         let evidence = [0xabu8; 32];
         let report = r
-            .report_fault(ProvableFault::InvalidProofSubmitted, "r1", evidence, "monitor", 200)
+            .report_fault(
+                ProvableFault::InvalidProofSubmitted,
+                "r1",
+                evidence,
+                "monitor",
+                200,
+            )
             .unwrap();
         assert_eq!(report.status, DisputeStatus::Pending);
         // Suspended immediately (protective), bond untouched.
@@ -630,7 +654,10 @@ mod tests {
         let slashed = r.uphold_fault(&evidence, window_end + 1).unwrap();
         assert_eq!(slashed, 50_000_000_000);
         assert_eq!(r.get("r1").unwrap().bond_amount, 50_000_000_000);
-        assert_eq!(r.get_fault(&evidence).unwrap().status, DisputeStatus::Upheld);
+        assert_eq!(
+            r.get_fault(&evidence).unwrap().status,
+            DisputeStatus::Upheld
+        );
         // Double-uphold rejected.
         assert!(r.uphold_fault(&evidence, window_end + 2).is_err());
     }
@@ -638,23 +665,40 @@ mod tests {
     #[test]
     fn dismissed_fault_reinstates_relayer() {
         let r = registry();
-        r.register("r1", "op", addr(), 100_000_000_000, 100).unwrap();
-        let evidence = [0xbbu8; 32];
-        r.report_fault(ProvableFault::DoubleExecutionClaim, "r1", evidence, "monitor", 200)
+        r.register("r1", "op", addr(), 100_000_000_000, 100)
             .unwrap();
+        let evidence = [0xbbu8; 32];
+        r.report_fault(
+            ProvableFault::DoubleExecutionClaim,
+            "r1",
+            evidence,
+            "monitor",
+            200,
+        )
+        .unwrap();
         assert_eq!(r.get("r1").unwrap().status, RelayerStatus::Suspended);
         r.dismiss_fault(&evidence).unwrap();
         assert_eq!(r.get("r1").unwrap().status, RelayerStatus::Active);
         assert_eq!(r.get("r1").unwrap().bond_amount, 100_000_000_000);
-        assert_eq!(r.get_fault(&evidence).unwrap().status, DisputeStatus::Dismissed);
+        assert_eq!(
+            r.get_fault(&evidence).unwrap().status,
+            DisputeStatus::Dismissed
+        );
     }
 
     #[test]
     fn suspended_relayer_cannot_claim() {
         let r = registry();
-        r.register("r1", "op", addr(), DEFAULT_MIN_RELAYER_BOND, 100).unwrap();
-        r.report_fault(ProvableFault::ForgedReceipt, "r1", [0xcc; 32], "monitor", 200)
+        r.register("r1", "op", addr(), DEFAULT_MIN_RELAYER_BOND, 100)
             .unwrap();
+        r.report_fault(
+            ProvableFault::ForgedReceipt,
+            "r1",
+            [0xcc; 32],
+            "monitor",
+            200,
+        )
+        .unwrap();
         assert!(r.claim_message([1u8; 32], "r1", 210).is_err());
     }
 }

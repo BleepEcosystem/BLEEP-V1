@@ -322,7 +322,10 @@ impl ConnectMessage {
 
     /// Hex form of the message ID, for explorers/APIs.
     pub fn id_hex(&self) -> String {
-        self.calculate_id().iter().map(|b| format!("{b:02x}")).collect()
+        self.calculate_id()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
     }
 }
 
@@ -380,9 +383,7 @@ mod tests {
             dest_chain: ChainId::Ethereum,
             source_tx_ref: "0xabc123".into(),
             sender: UniversalAddress::new(ChainId::BLEEP, "bleep1sender".into()),
-            recipient: UniversalAddress::ethereum(
-                "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
-            ),
+            recipient: UniversalAddress::ethereum("0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"),
             payload: b"hello-sepolia".to_vec(),
             nonce: 7,
             expires_at: 2_000_000_000,
@@ -494,8 +495,9 @@ mod tests {
         assert!(m.check_conditions(1_700_000_000).is_ok());
 
         let mut m2 = m.clone();
-        m2.conditions
-            .push(ExecutionCondition::NotBefore { timestamp: 1_800_000_000 });
+        m2.conditions.push(ExecutionCondition::NotBefore {
+            timestamp: 1_800_000_000,
+        });
         assert!(m2.check_conditions(1_700_000_000).is_err());
         assert!(m2.check_conditions(1_900_000_000).is_ok());
 

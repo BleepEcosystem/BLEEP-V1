@@ -16,9 +16,8 @@ use crate::rlp::{decode_exact, keccak256, RlpItem};
 
 /// The empty-trie root: `keccak256(rlp(""))`.
 pub const EMPTY_TRIE_ROOT: [u8; 32] = [
-    0x56, 0xe8, 0x1f, 0x17, 0x1b, 0xcc, 0x55, 0xa6, 0xff, 0x83, 0x45, 0xe6, 0x92, 0xc0, 0xf8,
-    0x6e, 0x5b, 0x48, 0xe0, 0x1b, 0x99, 0x6c, 0xad, 0xc0, 0x01, 0x62, 0x2f, 0xb5, 0xe3, 0x63, 0xb4,
-    0x21,
+    0x56, 0xe8, 0x1f, 0x17, 0x1b, 0xcc, 0x55, 0xa6, 0xff, 0x83, 0x45, 0xe6, 0x92, 0xc0, 0xf8, 0x6e,
+    0x5b, 0x48, 0xe0, 0x1b, 0x99, 0x6c, 0xad, 0xc0, 0x01, 0x62, 0x2f, 0xb5, 0xe3, 0x63, 0xb4, 0x21,
 ];
 
 fn nibbles_of(key: &[u8]) -> Vec<u8> {
@@ -223,8 +222,7 @@ mod tests {
     // Root is a branch: slot 8 holds an inline leaf for "alpha"
     // (nibbles [8,0]); slot 0 holds a hashed sub-branch for keys
     // rlp(1)/rlp(5). Exclusion of rlp(9) terminates at an empty slot.
-    const VECTOR_ROOT: &str =
-        "574f1571767bf8c55dc5dc6904483d4b0ab48120af38b19857b54f5b4e69df3f";
+    const VECTOR_ROOT: &str = "574f1571767bf8c55dc5dc6904483d4b0ab48120af38b19857b54f5b4e69df3f";
     const VECTOR_ROOT_NODE: &str =
         "f838a0b923c3f8d07e5a3f4556fdbb28be04e6c8e8864ee3e2f670d78e2170d5aac94880808080808080c73085616c7068618080808080808080";
     const VECTOR_SUBBRANCH_NODE: &str =
@@ -258,7 +256,10 @@ mod tests {
         let root = root_from(VECTOR_ROOT);
         let proof0: Vec<Vec<u8>> = VECTOR_PROOF_KEY0.iter().map(|s| unhex(s)).collect();
         let proof1: Vec<Vec<u8>> = VECTOR_PROOF_KEY1.iter().map(|s| unhex(s)).collect();
-        let proof9: Vec<Vec<u8>> = VECTOR_PROOF_KEY9_EXCLUSION.iter().map(|s| unhex(s)).collect();
+        let proof9: Vec<Vec<u8>> = VECTOR_PROOF_KEY9_EXCLUSION
+            .iter()
+            .map(|s| unhex(s))
+            .collect();
 
         // key rlp(0) = 0x80 -> "tx0"; key rlp(1) = 0x01 -> "tx1"
         assert!(verify_mpt_proof(&root, &[0x80], Some(b"alpha"), &proof0));
@@ -268,7 +269,12 @@ mod tests {
         // Wrong value, wrong key and truncated proof must all fail.
         assert!(!verify_mpt_proof(&root, &[0x80], Some(b"beta"), &proof0));
         assert!(!verify_mpt_proof(&root, &[0x01], Some(b"alpha"), &proof0));
-        assert!(!verify_mpt_proof(&root, &[0x80], Some(b"tx0"), &proof0[..1]));
+        assert!(!verify_mpt_proof(
+            &root,
+            &[0x80],
+            Some(b"tx0"),
+            &proof0[..1]
+        ));
         // Exclusion claim for a present key must fail.
         assert!(!verify_mpt_proof(&root, &[0x80], None, &proof0));
     }
@@ -286,8 +292,18 @@ mod tests {
             RlpItem::Bytes(b"v".to_vec()),
         ]);
         let root = keccak256(&leaf);
-        assert!(verify_mpt_proof(&root, &[0x80], Some(b"v"), &[leaf.clone()]));
-        assert!(!verify_mpt_proof(&root, &[0x80], Some(b"w"), &[leaf.clone()]));
+        assert!(verify_mpt_proof(
+            &root,
+            &[0x80],
+            Some(b"v"),
+            &[leaf.clone()]
+        ));
+        assert!(!verify_mpt_proof(
+            &root,
+            &[0x80],
+            Some(b"w"),
+            &[leaf.clone()]
+        ));
         assert!(!verify_mpt_proof(&root, &[0x81], Some(b"v"), &[leaf]));
     }
 

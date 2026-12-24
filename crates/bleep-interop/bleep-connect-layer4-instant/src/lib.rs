@@ -145,12 +145,7 @@ impl IntentPool {
     /// exactly one competing caller can win a given transition. The
     /// transition is appended to the status history. Returns `true`
     /// iff this call performed the transition.
-    pub fn transition_if(
-        &self,
-        id: &[u8; 32],
-        allowed_from: &[&str],
-        to: TransferStatus,
-    ) -> bool {
+    pub fn transition_if(&self, id: &[u8; 32], allowed_from: &[&str], to: TransferStatus) -> bool {
         let Some(mut entry) = self.statuses.get_mut(id) else {
             return false;
         };
@@ -710,7 +705,10 @@ impl Layer4Instant {
         // could slash an executor and overwrite a Settled record.
         let Some(start) = self.execution_starts.get(&intent_id).map(|e| *e.value()) else {
             let current = self.intent_pool.get_status(&intent_id);
-            let name = current.as_ref().map(transfer_status_name).unwrap_or("unknown");
+            let name = current
+                .as_ref()
+                .map(transfer_status_name)
+                .unwrap_or("unknown");
             return Err(BleepConnectError::InvalidStateTransition {
                 from: name.to_string(),
                 to: "execution_completed".to_string(),
@@ -1162,10 +1160,7 @@ mod tests {
         layer4.register_executor_key(&addr, kp.public_key_bytes());
         let intent = layer4.get_intent(&id).unwrap();
         let proof = signed_proof(&kp, &intent, addr.clone(), "0xrealtxhash");
-        layer4
-            .submit_execution_proof(proof.clone())
-            .await
-            .unwrap();
+        layer4.submit_execution_proof(proof.clone()).await.unwrap();
         // Second settlement attempt with the same (validly signed) proof
         // must fail: the atomic state claim no longer sees
         // ExecutionStarted.

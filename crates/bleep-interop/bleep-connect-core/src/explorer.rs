@@ -340,8 +340,16 @@ impl<'a> BleepScan<'a> {
             security_events_total: self.monitor.events().len() as u64,
             security_events_by_kind: self.monitor.summary(),
             protocol_paused: self.protocol_paused,
-            supported_chains: self.supported_chains.iter().map(|c| chain_name(*c)).collect(),
-            verifiable_chains: self.verifiable_chains.iter().map(|c| chain_name(*c)).collect(),
+            supported_chains: self
+                .supported_chains
+                .iter()
+                .map(|c| chain_name(*c))
+                .collect(),
+            verifiable_chains: self
+                .verifiable_chains
+                .iter()
+                .map(|c| chain_name(*c))
+                .collect(),
             generated_at: now,
         }
     }
@@ -425,11 +433,7 @@ impl<'a> BleepScan<'a> {
 
     pub fn list_intents(&self, after: Option<&str>, page_size: usize) -> Page<IntentView> {
         let size = clamp_page_size(page_size);
-        let mut items: Vec<IntentView> = self
-            .intents
-            .read()
-            .map(|g| g.clone())
-            .unwrap_or_default();
+        let mut items: Vec<IntentView> = self.intents.read().map(|g| g.clone()).unwrap_or_default();
         items.sort_by(|a, b| a.intent_id.cmp(&b.intent_id));
         if let Some(cursor) = after {
             items.retain(|v| v.intent_id.as_str() > cursor);
@@ -470,11 +474,7 @@ impl<'a> BleepScan<'a> {
         self.assets.reconcile(now)
     }
 
-    pub fn security_events(
-        &self,
-        since_seq: u64,
-        page_size: usize,
-    ) -> Page<SecurityEvent> {
+    pub fn security_events(&self, since_seq: u64, page_size: usize) -> Page<SecurityEvent> {
         let size = clamp_page_size(page_size);
         let mut items = self.monitor.events_since(since_seq);
         items.sort_by_key(|e| e.seq);
@@ -600,10 +600,7 @@ mod tests {
 
     fn setup() -> (MessageEngine, AssetLedger, RelayerRegistry, SecurityMonitor) {
         let store: Arc<dyn ConnectStore> = Arc::new(InMemoryConnectStore::new());
-        let messages = MessageEngine::new(
-            store.clone(),
-            Arc::new(TestAuth),
-        );
+        let messages = MessageEngine::new(store.clone(), Arc::new(TestAuth));
         let mut reg = AssetRegistry::new();
         reg.register(CanonicalAsset {
             canonical_id: "BLEEP".into(),
@@ -627,8 +624,11 @@ mod tests {
     fn dashboard_reflects_real_state_only() {
         let (messages, assets, relayers, monitor) = setup();
         let now = 1_700_000_000;
-        let scan = BleepScan::new(&messages, &assets, &relayers, &monitor)
-            .with_runtime_flags(false, vec![ChainId::Ethereum], vec![ChainId::Ethereum]);
+        let scan = BleepScan::new(&messages, &assets, &relayers, &monitor).with_runtime_flags(
+            false,
+            vec![ChainId::Ethereum],
+            vec![ChainId::Ethereum],
+        );
         let dash = scan.dashboard(now);
         assert_eq!(dash.total_messages, 0);
         assert_eq!(dash.total_assets, 0);
@@ -643,7 +643,13 @@ mod tests {
         // supply) holds only once the destination mint is recorded.
         assets.record_mint("BLEEP", "i1", 100, now).unwrap();
         relayers
-            .register("r1", "op", bleep_connect_types::UniversalAddress::new(ChainId::BLEEP, "bleep1r".into()), crate::relayers::DEFAULT_MIN_RELAYER_BOND, now)
+            .register(
+                "r1",
+                "op",
+                bleep_connect_types::UniversalAddress::new(ChainId::BLEEP, "bleep1r".into()),
+                crate::relayers::DEFAULT_MIN_RELAYER_BOND,
+                now,
+            )
             .unwrap();
         let dash = scan.dashboard(now);
         assert_eq!(dash.total_messages, 1);
@@ -671,7 +677,13 @@ mod tests {
         assert_eq!(p3.items.len(), 1);
         assert!(p3.next_cursor.is_none());
         // No overlap between pages.
-        let all: Vec<&str> = p1.items.iter().chain(p2.items.iter()).chain(p3.items.iter()).map(|v| v.message_id.as_str()).collect();
+        let all: Vec<&str> = p1
+            .items
+            .iter()
+            .chain(p2.items.iter())
+            .chain(p3.items.iter())
+            .map(|v| v.message_id.as_str())
+            .collect();
         let mut dedup = all.clone();
         dedup.sort();
         dedup.dedup();
@@ -681,8 +693,18 @@ mod tests {
     #[test]
     fn security_events_are_recorded_and_paged() {
         let monitor = SecurityMonitor::new();
-        monitor.record(SecurityEventKind::InvalidProofAttempt, 10, "bad proof", None);
-        monitor.record(SecurityEventKind::ReplayAttempt, 11, "replay", Some("abc".into()));
+        monitor.record(
+            SecurityEventKind::InvalidProofAttempt,
+            10,
+            "bad proof",
+            None,
+        );
+        monitor.record(
+            SecurityEventKind::ReplayAttempt,
+            11,
+            "replay",
+            Some("abc".into()),
+        );
         monitor.record(SecurityEventKind::EmergencyPause, 12, "paused", None);
         assert_eq!(monitor.events().len(), 3);
         assert_eq!(monitor.summary()["invalid_proof_attempt"], 1);

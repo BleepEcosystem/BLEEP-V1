@@ -160,14 +160,18 @@ impl AssetRegistry {
 /// * Scaling down divides by `10^(from - to)` and is an error if any
 ///   non-zero remainder would be silently destroyed (dust loss must be an
 ///   explicit protocol decision, not an accident of conversion).
-pub fn convert_amount(amount: u128, from_decimals: u8, to_decimals: u8) -> BleepConnectResult<u128> {
+pub fn convert_amount(
+    amount: u128,
+    from_decimals: u8,
+    to_decimals: u8,
+) -> BleepConnectResult<u128> {
     if from_decimals == to_decimals {
         return Ok(amount);
     }
     if to_decimals > from_decimals {
-        let factor = 10u128.checked_pow((to_decimals - from_decimals) as u32).ok_or(
-            BleepConnectError::AmountOverflow,
-        )?;
+        let factor = 10u128
+            .checked_pow((to_decimals - from_decimals) as u32)
+            .ok_or(BleepConnectError::AmountOverflow)?;
         amount
             .checked_mul(factor)
             .ok_or(BleepConnectError::AmountOverflow)
@@ -353,9 +357,7 @@ mod tests {
                 },
                 AssetRepresentation {
                     chain: ChainId::Ethereum,
-                    contract_address: Some(
-                        "0x000000000000000000000000000000000000beef".into(),
-                    ),
+                    contract_address: Some("0x000000000000000000000000000000000000beef".into()),
                     decimals: 18,
                 },
             ],

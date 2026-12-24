@@ -23,8 +23,8 @@ use bleep_connect_adapters::verification::SourceChainVerifier;
 use bleep_connect_adapters::{DestinationExecutor, ExecutionRequest};
 use bleep_connect_crypto::ClassicalKeyPair;
 use bleep_connect_types::{
-    message_transition, BleepConnectError, BleepConnectResult, ChainId, ConnectMessage,
-    MessageAck, MessageStatus, SignatureAlgorithm, StateCheckpoint, UniversalAddress,
+    message_transition, BleepConnectError, BleepConnectResult, ChainId, ConnectMessage, MessageAck,
+    MessageStatus, SignatureAlgorithm, StateCheckpoint, UniversalAddress,
 };
 
 use crate::store::{collections, decode_value, encode_value, ConnectStore};
@@ -174,11 +174,8 @@ impl MessageEngine {
 
     fn persist(&self, record: &MessageRecord) -> BleepConnectResult<()> {
         let id = record.id();
-        self.store.put(
-            collections::MESSAGES,
-            &id,
-            &encode_value(record)?,
-        )
+        self.store
+            .put(collections::MESSAGES, &id, &encode_value(record)?)
     }
 
     fn transition(
@@ -215,15 +212,15 @@ impl MessageEngine {
     /// persist as `Authenticated`. Returns the message ID.
     pub fn submit(&self, message: ConnectMessage, now: u64) -> BleepConnectResult<[u8; 32]> {
         message.validate(now)?;
-        message.verify_auth(&|alg, signer, bytes, sig| self.auth.verify(alg, signer, bytes, sig))?;
+        message
+            .verify_auth(&|alg, signer, bytes, sig| self.auth.verify(alg, signer, bytes, sig))?;
 
         let id = message.calculate_id();
         let nkey = nonce_key(&message);
         {
-            let map = self
-                .records
-                .read()
-                .map_err(|_| BleepConnectError::InternalError("message engine lock poisoned".into()))?;
+            let map = self.records.read().map_err(|_| {
+                BleepConnectError::InternalError("message engine lock poisoned".into())
+            })?;
             if map.contains_key(&id) {
                 return Err(BleepConnectError::ReplayDetected(format!(
                     "message {} already submitted",
@@ -231,7 +228,11 @@ impl MessageEngine {
                 )));
             }
         }
-        if self.store.get(collections::MESSAGE_NONCES, &nkey)?.is_some() {
+        if self
+            .store
+            .get(collections::MESSAGE_NONCES, &nkey)?
+            .is_some()
+        {
             return Err(BleepConnectError::ReplayDetected(format!(
                 "nonce {} for sender {} already used",
                 message.nonce, message.sender
@@ -258,10 +259,7 @@ impl MessageEngine {
     }
 
     pub fn get(&self, id: &[u8; 32]) -> Option<MessageRecord> {
-        self.records
-            .read()
-            .ok()
-            .and_then(|m| m.get(id).cloned())
+        self.records.read().ok().and_then(|m| m.get(id).cloned())
     }
 
     pub fn list(&self) -> Vec<MessageRecord> {
@@ -275,9 +273,7 @@ impl MessageEngine {
     /// orchestrator only after [`SourceChainVerifier`] accepted the
     /// inclusion proof for this message's source transaction.
     pub fn mark_verified(&self, id: &[u8; 32], now: u64) -> BleepConnectResult<()> {
-        self.with_record(id, |r| {
-            self.transition(r, MessageStatus::Verified, now)
-        })
+        self.with_record(id, |r| self.transition(r, MessageStatus::Verified, now))
     }
 
     pub fn queue(&self, id: &[u8; 32], now: u64) -> BleepConnectResult<()> {
@@ -349,9 +345,9 @@ impl MessageEngine {
         // The acknowledgement must come from the destination side: the
         // message recipient, or the destination application identity.
         {
-            let record = self.get(id).ok_or_else(|| {
-                BleepConnectError::InternalError("unknown message id".into())
-            })?;
+            let record = self
+                .get(id)
+                .ok_or_else(|| BleepConnectError::InternalError("unknown message id".into()))?;
             let signer_ok = ack.auth.signer == record.message.recipient
                 || ack.auth.signer.address == record.message.dest_app;
             if !signer_ok {
@@ -374,7 +370,12 @@ impl MessageEngine {
 
     /// Sender-initiated cancellation; the state machine only permits it
     /// before execution starts (§9).
-    pub fn cancel(&self, id: &[u8; 32], sender: &UniversalAddress, now: u64) -> BleepConnectResult<()> {
+    pub fn cancel(
+        &self,
+        id: &[u8; 32],
+        sender: &UniversalAddress,
+        now: u64,
+    ) -> BleepConnectResult<()> {
         self.with_record(id, |r| {
             if &r.message.sender != sender {
                 return Err(BleepConnectError::InternalError(
@@ -394,9 +395,7 @@ impl MessageEngine {
             .read()
             .map(|m| {
                 m.values()
-                    .filter(|r| {
-                        !r.status.is_terminal() && now > r.message.expires_at
-                    })
+                    .filter(|r| !r.status.is_terminal() && now > r.message.expires_at)
                     .map(|r| r.id())
                     .collect()
             })
@@ -446,9 +445,9 @@ impl MessageEngine {
         current_block_hash: [u8; 32],
         now: u64,
     ) -> BleepConnectResult<bool> {
-        let record = self.get(id).ok_or_else(|| {
-            BleepConnectError::InternalError("unknown message id".into())
-        })?;
+        let record = self
+            .get(id)
+            .ok_or_else(|| BleepConnectError::InternalError("unknown message id".into()))?;
         let Some(checkpoint) = &record.checkpoint else {
             return Ok(false);
         };
@@ -500,7 +499,13 @@ mod tests {
     /// with the signer address bytes. Clearly a test double.
     struct TestAuth;
     impl MessageAuthVerifier for TestAuth {
-        fn verify(&self, _alg: SignatureAlgorithm, signer: &UniversalAddress, signing_bytes: &[u8], signature: &[u8]) -> bool {
+        fn verify(
+            &self,
+            _alg: SignatureAlgorithm,
+            signer: &UniversalAddress,
+            signing_bytes: &[u8],
+            signature: &[u8],
+        ) -> bool {
             let mut data = signer.address.as_bytes().to_vec();
             data.extend_from_slice(signing_bytes);
             signature == bleep_connect_crypto::sha256(&data).as_slice()
@@ -554,7 +559,8 @@ mod tests {
         fn execute(
             &self,
             request: &ExecutionRequest,
-        ) -> Result<bleep_connect_adapters::ExecutionOutcome, bleep_connect_adapters::ExecutionError> {
+        ) -> Result<bleep_connect_adapters::ExecutionOutcome, bleep_connect_adapters::ExecutionError>
+        {
             Ok(bleep_connect_adapters::ExecutionOutcome {
                 tx_hash: format!("0x{}", "ef".repeat(32)),
                 block_number: 7,
@@ -571,23 +577,31 @@ mod tests {
         let now = 1_700_000_000;
         let msg = sample_message(1);
         let id = engine.submit(msg, now).unwrap();
-        assert_eq!(engine.get(&id).unwrap().status, MessageStatus::Authenticated);
+        assert_eq!(
+            engine.get(&id).unwrap().status,
+            MessageStatus::Authenticated
+        );
 
         engine.mark_verified(&id, now).unwrap();
         engine.queue(&id, now).unwrap();
         engine.claim(&id, "relayer-1", now).unwrap();
 
         let dest = engine
-            .execute_with(&id, &StubExecutor, |m| {
-                Ok(ExecutionRequest {
-                    intent_id: m.calculate_id(),
-                    to: [0xabu8; 20],
-                    calldata: m.payload.clone(),
-                    value: 1,
-                    min_amount: 1,
-                    deadline: m.expires_at,
-                })
-            }, now)
+            .execute_with(
+                &id,
+                &StubExecutor,
+                |m| {
+                    Ok(ExecutionRequest {
+                        intent_id: m.calculate_id(),
+                        to: [0xabu8; 20],
+                        calldata: m.payload.clone(),
+                        value: 1,
+                        min_amount: 1,
+                        deadline: m.expires_at,
+                    })
+                },
+                now,
+            )
             .unwrap();
         assert!(dest.starts_with("0x"));
         assert_eq!(engine.get(&id).unwrap().status, MessageStatus::Executed);
@@ -685,7 +699,11 @@ mod tests {
         let mallory = UniversalAddress::new(ChainId::BLEEP, "bleep1mallory".into());
         assert!(engine.cancel(&id1, &mallory, now).is_err());
         engine
-            .cancel(&id1, &UniversalAddress::new(ChainId::BLEEP, "bleep1sender".into()), now)
+            .cancel(
+                &id1,
+                &UniversalAddress::new(ChainId::BLEEP, "bleep1sender".into()),
+                now,
+            )
             .unwrap();
         assert_eq!(engine.get(&id1).unwrap().status, MessageStatus::Cancelled);
     }
@@ -711,7 +729,10 @@ mod tests {
         assert!(!engine.handle_reorganization(&id, [0xaa; 32], now).unwrap());
         // Different hash (reorg orphaned block 42): roll back.
         assert!(engine.handle_reorganization(&id, [0xbb; 32], now).unwrap());
-        assert_eq!(engine.get(&id).unwrap().status, MessageStatus::Authenticated);
+        assert_eq!(
+            engine.get(&id).unwrap().status,
+            MessageStatus::Authenticated
+        );
         assert!(engine.get(&id).unwrap().checkpoint.is_none());
     }
 

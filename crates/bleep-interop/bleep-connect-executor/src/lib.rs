@@ -225,10 +225,7 @@ impl ExecutorNode {
 
     /// Attach a real destination executor (e.g. `EvmDestinationExecutor`
     /// for Sepolia). Builder style for construction sites.
-    pub fn with_destination_executor(
-        mut self,
-        executor: Arc<dyn DestinationExecutor>,
-    ) -> Self {
+    pub fn with_destination_executor(mut self, executor: Arc<dyn DestinationExecutor>) -> Self {
         self.destination_executor = Some(executor);
         self
     }
@@ -253,10 +250,7 @@ impl ExecutorNode {
     /// verification for this executor.
     pub fn register_with_layer4(&self, layer4: &Layer4Instant) {
         layer4.register_executor(self.profile.clone());
-        layer4.register_executor_key(
-            &self.profile.address,
-            self.signing_key.public_key_bytes(),
-        );
+        layer4.register_executor_key(&self.profile.address, self.signing_key.public_key_bytes());
     }
 
     pub async fn deposit_capital(&self, chain: ChainId, amount: u128) {
@@ -425,12 +419,17 @@ impl ExecutorNode {
                 min_amount: intent.min_dest_amount,
                 deadline: intent.expires_at,
             };
-            let outcome = tokio::task::spawn_blocking(move || {
-                destination_executor.execute(&request)
-            })
-            .await
-            .map_err(|e| BleepConnectError::InternalError(format!("executor task panicked: {e}")))?
-            .map_err(|e| BleepConnectError::NetworkError(format!("destination execution failed: {e}")))?;
+            let outcome =
+                tokio::task::spawn_blocking(move || destination_executor.execute(&request))
+                    .await
+                    .map_err(|e| {
+                        BleepConnectError::InternalError(format!("executor task panicked: {e}"))
+                    })?
+                    .map_err(|e| {
+                        BleepConnectError::NetworkError(format!(
+                            "destination execution failed: {e}"
+                        ))
+                    })?;
             if outcome.delivered_amount < intent.min_dest_amount {
                 return Err(BleepConnectError::InternalError(format!(
                     "delivered {} below minimum {}",
@@ -636,10 +635,7 @@ mod tests {
         fn chain_id(&self) -> ChainId {
             ChainId::Ethereum
         }
-        fn execute(
-            &self,
-            _request: &ExecutionRequest,
-        ) -> Result<ExecutionOutcome, ExecutionError> {
+        fn execute(&self, _request: &ExecutionRequest) -> Result<ExecutionOutcome, ExecutionError> {
             Ok(ExecutionOutcome {
                 tx_hash: format!("0x{}", "ab".repeat(32)),
                 block_number: 1,

@@ -58,7 +58,10 @@ pub enum GovernanceAction {
     SetChainFinality { chain: ChainId, confirmations: u32 },
     /// Replace a chain's verifier; `fingerprint` = sha256(assumptions
     /// text + chain id) of the incoming verifier, recorded for audit.
-    RegisterVerifier { chain: ChainId, fingerprint: [u8; 32] },
+    RegisterVerifier {
+        chain: ChainId,
+        fingerprint: [u8; 32],
+    },
     /// Add/update a canonical asset registration.
     RegisterAsset { asset_id: String },
     /// Update a relayer minimum bond.
@@ -190,7 +193,10 @@ impl Governance {
     }
 
     pub fn load_persisted(&self) -> BleepConnectResult<()> {
-        if let Ok(pairs) = self.store.scan_prefix(collections::GOVERNANCE_PROPOSALS, &[]) {
+        if let Ok(pairs) = self
+            .store
+            .scan_prefix(collections::GOVERNANCE_PROPOSALS, &[])
+        {
             let mut map = self.proposals.write().map_err(|_| lock_err())?;
             for (k, v) in pairs {
                 if k.len() == 32 {
@@ -233,7 +239,10 @@ impl Governance {
     }
 
     pub fn is_member(&self, member: &str) -> bool {
-        self.members.read().map(|m| m.contains_key(member)).unwrap_or(false)
+        self.members
+            .read()
+            .map(|m| m.contains_key(member))
+            .unwrap_or(false)
     }
 
     fn total_weight(&self) -> u64 {
@@ -246,7 +255,10 @@ impl Governance {
 
     /// Current timelock (seconds) for standard actions.
     pub fn timelock_secs(&self) -> u64 {
-        self.timelock_secs.read().map(|v| *v).unwrap_or(DEFAULT_TIMELOCK_SECS)
+        self.timelock_secs
+            .read()
+            .map(|v| *v)
+            .unwrap_or(DEFAULT_TIMELOCK_SECS)
     }
 
     pub fn set_timelock_secs(&self, secs: u64) {
@@ -271,7 +283,14 @@ impl Governance {
 
     // ── audit ─────────────────────────────────────────────────────────
 
-    fn audit(&self, at: u64, actor: &str, event: &str, proposal_id: Option<[u8; 32]>, detail: &str) -> BleepConnectResult<()> {
+    fn audit(
+        &self,
+        at: u64,
+        actor: &str,
+        event: &str,
+        proposal_id: Option<[u8; 32]>,
+        detail: &str,
+    ) -> BleepConnectResult<()> {
         let entry = {
             let mut log = self.audit.write().map_err(|_| lock_err())?;
             let entry = AuditEntry {
@@ -286,7 +305,8 @@ impl Governance {
             entry
         };
         let key = entry.seq.to_be_bytes();
-        self.store.put(collections::GOVERNANCE_AUDIT, &key, &encode_value(&entry)?)
+        self.store
+            .put(collections::GOVERNANCE_AUDIT, &key, &encode_value(&entry)?)
     }
 
     pub fn audit_log(&self) -> Vec<AuditEntry> {
@@ -295,7 +315,12 @@ impl Governance {
 
     // ── lifecycle ─────────────────────────────────────────────────────
 
-    fn proposal_id_for(title: &str, action: &GovernanceAction, created_at: u64, proposer: &str) -> [u8; 32] {
+    fn proposal_id_for(
+        title: &str,
+        action: &GovernanceAction,
+        created_at: u64,
+        proposer: &str,
+    ) -> [u8; 32] {
         let mut data = Vec::with_capacity(256);
         data.extend_from_slice(b"BLEEP-CONNECT-GOVERNANCE-V1:");
         data.extend_from_slice(title.as_bytes());
@@ -376,7 +401,13 @@ impl Governance {
     /// Cast a vote. Members only; each member one (changeable) vote.
     /// When the weighted approval threshold is reached the proposal
     /// becomes `Approved` (still timelocked until `executable_at`).
-    pub fn vote(&self, id: &[u8; 32], voter: &str, support: bool, now: u64) -> BleepConnectResult<()> {
+    pub fn vote(
+        &self,
+        id: &[u8; 32],
+        voter: &str,
+        support: bool,
+        now: u64,
+    ) -> BleepConnectResult<()> {
         if !self.is_member(voter) {
             return Err(BleepConnectError::InternalError(
                 "only governance members may vote".into(),
@@ -387,7 +418,10 @@ impl Governance {
             let p = map
                 .get_mut(id)
                 .ok_or_else(|| BleepConnectError::InternalError("unknown proposal".into()))?;
-            if !matches!(p.status, ProposalStatus::Proposed | ProposalStatus::Approved) {
+            if !matches!(
+                p.status,
+                ProposalStatus::Proposed | ProposalStatus::Approved
+            ) {
                 return Err(BleepConnectError::InternalError(format!(
                     "proposal is {:?}; voting closed",
                     p.status
@@ -403,14 +437,28 @@ impl Governance {
                 .filter(|(_, s)| **s)
                 .map(|(v, _)| weights.get(v).copied().unwrap_or(0))
                 .sum();
-            let bps = if total == 0 { 0 } else { ((yes as u128 * 10_000) / total as u128) as u16 };
+            let bps = if total == 0 {
+                0
+            } else {
+                ((yes as u128 * 10_000) / total as u128) as u16
+            };
             if bps >= self.approval_quorum_bps() && p.status == ProposalStatus::Proposed {
                 p.status = ProposalStatus::Approved;
             }
             p.clone()
         };
-        self.store.put(collections::GOVERNANCE_PROPOSALS, id, &encode_value(&updated)?)?;
-        self.audit(now, voter, if support { "vote_yes" } else { "vote_no" }, Some(*id), "")?;
+        self.store.put(
+            collections::GOVERNANCE_PROPOSALS,
+            id,
+            &encode_value(&updated)?,
+        )?;
+        self.audit(
+            now,
+            voter,
+            if support { "vote_yes" } else { "vote_no" },
+            Some(*id),
+            "",
+        )?;
         Ok(())
     }
 
@@ -430,7 +478,11 @@ impl Governance {
             p.status = ProposalStatus::Rejected;
             p.clone()
         };
-        self.store.put(collections::GOVERNANCE_PROPOSALS, id, &encode_value(&updated)?)?;
+        self.store.put(
+            collections::GOVERNANCE_PROPOSALS,
+            id,
+            &encode_value(&updated)?,
+        )?;
         self.audit(now, actor, "proposal_rejected", Some(*id), "")?;
         Ok(())
     }
@@ -443,7 +495,12 @@ impl Governance {
     ///    council membership,
     /// 4. the execution window must still be open.
     /// Returns the executed action so the orchestrator can apply it.
-    pub fn execute(&self, id: &[u8; 32], executor: &str, now: u64) -> BleepConnectResult<GovernanceAction> {
+    pub fn execute(
+        &self,
+        id: &[u8; 32],
+        executor: &str,
+        now: u64,
+    ) -> BleepConnectResult<GovernanceAction> {
         let proposal = self
             .get(id)
             .ok_or_else(|| BleepConnectError::InternalError("unknown proposal".into()))?;
@@ -484,8 +541,11 @@ impl Governance {
             p.executed_at = Some(now);
             let updated = p.clone();
             drop(map);
-            self.store
-                .put(collections::GOVERNANCE_PROPOSALS, id, &encode_value(&updated)?)?;
+            self.store.put(
+                collections::GOVERNANCE_PROPOSALS,
+                id,
+                &encode_value(&updated)?,
+            )?;
         }
         match &action {
             GovernanceAction::PauseProtocol { .. } => {
@@ -502,7 +562,10 @@ impl Governance {
                 monitor.record(
                     SecurityEventKind::EmergencyPause,
                     now,
-                    format!("protocol paused by {executor} via proposal {}", hex::encode(*id)),
+                    format!(
+                        "protocol paused by {executor} via proposal {}",
+                        hex::encode(*id)
+                    ),
                     None,
                 );
             }
@@ -519,8 +582,10 @@ impl Governance {
             .map(|m| {
                 m.values()
                     .filter(|p| {
-                        matches!(p.status, ProposalStatus::Proposed | ProposalStatus::Approved)
-                            && now > p.expires_at
+                        matches!(
+                            p.status,
+                            ProposalStatus::Proposed | ProposalStatus::Approved
+                        ) && now > p.expires_at
                     })
                     .map(|p| p.proposal_id)
                     .collect()
@@ -570,7 +635,13 @@ mod tests {
         let g = gov();
         let now = 1_000_000;
         let id = g
-            .propose("fee change", "raise to 15bps", GovernanceAction::SetProtocolFeeBps { fee_bps: 15 }, "alice", now)
+            .propose(
+                "fee change",
+                "raise to 15bps",
+                GovernanceAction::SetProtocolFeeBps { fee_bps: 15 },
+                "alice",
+                now,
+            )
             .unwrap();
         // Not approved yet: execution rejected.
         assert!(g.execute(&id, "alice", now).is_err());
@@ -594,14 +665,24 @@ mod tests {
         let g = gov();
         let now = 1_000;
         let id = g
-            .propose("x", "y", GovernanceAction::SetMinRelayerBond { amount: 5 }, "alice", now)
+            .propose(
+                "x",
+                "y",
+                GovernanceAction::SetMinRelayerBond { amount: 5 },
+                "alice",
+                now,
+            )
             .unwrap();
         g.vote(&id, "alice", true, now).unwrap(); // 3333 bps < 5000
         assert_eq!(g.get(&id).unwrap().status, ProposalStatus::Proposed);
         let at = now + g.timelock_secs() + 10;
         assert!(g.execute(&id, "alice", at).is_err());
         // Expires after window.
-        assert_eq!(g.expire_sweep(now + g.timelock_secs() + g.execution_window_secs() + 1).unwrap(), 1);
+        assert_eq!(
+            g.expire_sweep(now + g.timelock_secs() + g.execution_window_secs() + 1)
+                .unwrap(),
+            1
+        );
         assert_eq!(g.get(&id).unwrap().status, ProposalStatus::Expired);
     }
 
@@ -611,7 +692,15 @@ mod tests {
         g.add_emergency_member("warden").unwrap();
         let now = 5_000;
         let id = g
-            .propose("pause", "incident", GovernanceAction::PauseProtocol { reason: "exploit suspected".into() }, "alice", now)
+            .propose(
+                "pause",
+                "incident",
+                GovernanceAction::PauseProtocol {
+                    reason: "exploit suspected".into(),
+                },
+                "alice",
+                now,
+            )
             .unwrap();
         // Non-council executor: rejected (no single-key pause either).
         assert!(g.execute(&id, "alice", now).is_err());
@@ -626,20 +715,33 @@ mod tests {
         g.add_emergency_member("warden").unwrap();
         let now = 5_000;
         let pause_id = g
-            .propose("pause", "incident", GovernanceAction::PauseProtocol { reason: "x".into() }, "alice", now)
+            .propose(
+                "pause",
+                "incident",
+                GovernanceAction::PauseProtocol { reason: "x".into() },
+                "alice",
+                now,
+            )
             .unwrap();
         g.execute(&pause_id, "warden", now).unwrap();
         assert!(g.is_paused());
         // Resume is a standard action: needs quorum + timelock.
         let resume_id = g
-            .propose("resume", "fixed", GovernanceAction::ResumeProtocol, "alice", now)
+            .propose(
+                "resume",
+                "fixed",
+                GovernanceAction::ResumeProtocol,
+                "alice",
+                now,
+            )
             .unwrap();
         g.vote(&resume_id, "alice", true, now).unwrap();
         g.vote(&resume_id, "bob", true, now).unwrap();
         // Timelock still applies even in an emergency.
         assert!(g.execute(&resume_id, "warden", now + 60).is_err());
         assert!(g.is_paused());
-        g.execute(&resume_id, "alice", now + g.timelock_secs() + 1).unwrap();
+        g.execute(&resume_id, "alice", now + g.timelock_secs() + 1)
+            .unwrap();
         assert!(!g.is_paused());
     }
 
@@ -663,13 +765,19 @@ mod tests {
             .propose(
                 "polygon verifier v2",
                 "new audit",
-                GovernanceAction::RegisterVerifier { chain: ChainId::Polygon, fingerprint },
+                GovernanceAction::RegisterVerifier {
+                    chain: ChainId::Polygon,
+                    fingerprint,
+                },
                 "alice",
                 100,
             )
             .unwrap();
         match g.get(&id).unwrap().action {
-            GovernanceAction::RegisterVerifier { chain, fingerprint: fp } => {
+            GovernanceAction::RegisterVerifier {
+                chain,
+                fingerprint: fp,
+            } => {
                 assert_eq!(chain, ChainId::Polygon);
                 assert_eq!(fp, fingerprint);
             }

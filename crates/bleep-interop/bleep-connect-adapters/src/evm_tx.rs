@@ -42,8 +42,7 @@ pub fn sign_digest(
     digest: &[u8; 32],
 ) -> TxSignResult<([u8; 32], [u8; 32], u8)> {
     let secp = Secp256k1::new();
-    let sk = SecretKey::from_slice(private_key)
-        .map_err(|_| TxSignError::InvalidPrivateKey)?;
+    let sk = SecretKey::from_slice(private_key).map_err(|_| TxSignError::InvalidPrivateKey)?;
     let msg = Message::from_slice(digest).map_err(|_| TxSignError::InvalidDigest)?;
     let sig: RecoverableSignature = secp.sign_ecdsa_recoverable(&msg, &sk);
     let (recid, compact) = sig.serialize_compact();
@@ -57,12 +56,9 @@ pub fn sign_digest(
 }
 
 /// Derive the Ethereum address (`keccak256(pubkey)[12..]`) for a key.
-pub fn address_from_private_key(
-    private_key: &[u8; 32],
-) -> TxSignResult<[u8; 20]> {
+pub fn address_from_private_key(private_key: &[u8; 32]) -> TxSignResult<[u8; 20]> {
     let secp = Secp256k1::new();
-    let sk = SecretKey::from_slice(private_key)
-        .map_err(|_| TxSignError::InvalidPrivateKey)?;
+    let sk = SecretKey::from_slice(private_key).map_err(|_| TxSignError::InvalidPrivateKey)?;
     let pk = PublicKey::from_secret_key(&secp, &sk);
     let uncompressed = pk.serialize_uncompressed(); // 0x04 || x || y
     let hash = keccak256(&uncompressed[1..]);

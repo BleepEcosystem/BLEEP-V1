@@ -46,10 +46,7 @@ pub enum VerificationError {
     /// Header chain linkage broken (numbering, parent hash, timestamp).
     BrokenHeaderChain(String),
     /// Block not yet at required finality depth.
-    InsufficientFinality {
-        required: u64,
-        actual: u64,
-    },
+    InsufficientFinality { required: u64, actual: u64 },
     /// Transaction/receipt inclusion proof did not verify.
     InclusionProofFailed(String),
     /// Destination event/log evidence did not match the claim.
@@ -379,9 +376,9 @@ pub fn decode_receipt(receipt_rlp: &[u8]) -> VerificationResult<EvmReceipt> {
             "pre-Byzantium receipt (state root) cannot prove success".into(),
         ));
     }
-    let cumulative_gas_used = fields[1].as_u64().ok_or_else(|| {
-        VerificationError::Malformed("cumulative gas not an integer".into())
-    })?;
+    let cumulative_gas_used = fields[1]
+        .as_u64()
+        .ok_or_else(|| VerificationError::Malformed("cumulative gas not an integer".into()))?;
     // fields[2] is the logs bloom (256 bytes) — presence checked by shape.
     let log_items = fields[3]
         .as_list()
@@ -626,7 +623,10 @@ impl BleepBlockClaim {
     }
 
     fn verify_hash(&self) -> VerificationResult<()> {
-        if self.block_hash.eq_ignore_ascii_case(&self.compute_block_hash()) {
+        if self
+            .block_hash
+            .eq_ignore_ascii_case(&self.compute_block_hash())
+        {
             Ok(())
         } else {
             Err(VerificationError::BlockHashMismatch)
@@ -765,9 +765,7 @@ impl BleepFinalityClaim {
                 .unwrap_or(false);
             if valid {
                 power = power.checked_add(member.voting_power).ok_or_else(|| {
-                    VerificationError::InvalidFinalityCertificate(
-                        "voting power overflow".into(),
-                    )
+                    VerificationError::InvalidFinalityCertificate("voting power overflow".into())
                 })?;
             }
         }
@@ -896,11 +894,7 @@ pub trait SourceChainVerifier: Send + Sync {
     /// Verify transaction inclusion under a header.
     fn verify_tx_inclusion(&self, proof: &TxInclusionProof) -> VerificationResult<()>;
     /// Whether `block_number` is final given chain head `head_number`.
-    fn verify_finality(
-        &self,
-        block_number: u64,
-        head_number: u64,
-    ) -> VerificationResult<()>;
+    fn verify_finality(&self, block_number: u64, head_number: u64) -> VerificationResult<()>;
 }
 
 /// EVM source verifier parameterised by per-network config.
@@ -963,11 +957,7 @@ impl SourceChainVerifier for EvmSourceVerifier {
         }
     }
 
-    fn verify_finality(
-        &self,
-        block_number: u64,
-        head_number: u64,
-    ) -> VerificationResult<()> {
+    fn verify_finality(&self, block_number: u64, head_number: u64) -> VerificationResult<()> {
         require_finalized(&self.config, block_number, head_number)
     }
 }
@@ -1068,13 +1058,7 @@ impl SourceChainVerifier for BleepSourceVerifier {
                 // 2. Certificate validity (>2/3 stake, correct committee).
                 finality.verify(&self.committee)?;
                 // 3. Merkle inclusion of the leaf.
-                verify_bleep_tx_inclusion(
-                    claim,
-                    *leaf_tx_hash,
-                    *leaf_index,
-                    *tx_count,
-                    path,
-                )
+                verify_bleep_tx_inclusion(claim, *leaf_tx_hash, *leaf_index, *tx_count, path)
             }
             TxInclusionProof::Evm { .. } => Err(VerificationError::Malformed(
                 "EVM inclusion proof passed to BLEEP verifier".into(),
@@ -1082,11 +1066,7 @@ impl SourceChainVerifier for BleepSourceVerifier {
         }
     }
 
-    fn verify_finality(
-        &self,
-        block_number: u64,
-        head_number: u64,
-    ) -> VerificationResult<()> {
+    fn verify_finality(&self, block_number: u64, head_number: u64) -> VerificationResult<()> {
         // BLEEP PBFT-style finality is certificate-based, not depth-based:
         // if the block is at or below the head and a valid certificate
         // was presented during inclusion verification, it is final.
@@ -1187,7 +1167,10 @@ mod tests {
         assert!(require_finalized(&cfg, 100, 111).is_ok());
         assert!(matches!(
             require_finalized(&cfg, 100, 105),
-            Err(VerificationError::InsufficientFinality { required: 12, actual: 6 })
+            Err(VerificationError::InsufficientFinality {
+                required: 12,
+                actual: 6
+            })
         ));
         // Head behind block is never final.
         assert!(!is_finalized(&cfg, 100, 99));
@@ -1249,22 +1232,20 @@ mod tests {
         contract.copy_from_slice(&[0xabu8; 20]);
         let mut recipient = [0u8; 20];
         recipient.copy_from_slice(&[0xcdu8; 20]);
-        let amount = verify_fulfill_event(
-            &receipt,
-            contract,
-            [0x42u8; 32],
-            recipient,
-            900_000,
-        )
-        .unwrap();
+        let amount =
+            verify_fulfill_event(&receipt, contract, [0x42u8; 32], recipient, 900_000).unwrap();
         assert_eq!(amount, 950_000);
 
         // Below minimum, wrong intent, wrong recipient all fail.
-        assert!(verify_fulfill_event(&receipt, contract, [0x42u8; 32], recipient, 1_000_000).is_err());
+        assert!(
+            verify_fulfill_event(&receipt, contract, [0x42u8; 32], recipient, 1_000_000).is_err()
+        );
         assert!(verify_fulfill_event(&receipt, contract, [0x43u8; 32], recipient, 1).is_err());
         let mut wrong_recipient = [0u8; 20];
         wrong_recipient.copy_from_slice(&[0xefu8; 20]);
-        assert!(verify_fulfill_event(&receipt, contract, [0x42u8; 32], wrong_recipient, 1).is_err());
+        assert!(
+            verify_fulfill_event(&receipt, contract, [0x42u8; 32], wrong_recipient, 1).is_err()
+        );
         // Wrong contract address fails.
         assert!(verify_fulfill_event(&receipt, [0u8; 20], [0x42u8; 32], recipient, 1).is_err());
     }
@@ -1273,7 +1254,9 @@ mod tests {
     fn reverted_receipt_never_verifies() {
         let mut failed = decode_receipt(&fulfill_receipt_rlp()).unwrap();
         failed.success = false;
-        assert!(verify_fulfill_event(&failed, [0xabu8; 20], [0x42u8; 32], [0xcdu8; 20], 1).is_err());
+        assert!(
+            verify_fulfill_event(&failed, [0xabu8; 20], [0x42u8; 32], [0xcdu8; 20], 1).is_err()
+        );
     }
 
     // ── BLEEP claim helpers ───────────────────────────────────────────────
@@ -1321,10 +1304,8 @@ mod tests {
                         paths[j].push(pair[0]);
                     }
                 }
-                let digest: [u8; 32] = Sha3_256::digest(
-                    [pair[0].as_slice(), pair[1].as_slice()].concat(),
-                )
-                .into();
+                let digest: [u8; 32] =
+                    Sha3_256::digest([pair[0].as_slice(), pair[1].as_slice()].concat()).into();
                 next.push(digest);
             }
             // Each tracked leaf moves up to its parent slot in the next level.
@@ -1377,7 +1358,8 @@ mod tests {
     fn bleep_finality_quorum_and_committee_binding() {
         // 4 validators, power 40/30/20/10 (total 100, >2/3 threshold = 66
         // under floor rule (100/3)*2 + ((100%3)*2)/3 = 66+0 = 66; need >66).
-        let keypairs: Vec<ClassicalKeyPair> = (0..4).map(|_| ClassicalKeyPair::generate()).collect();
+        let keypairs: Vec<ClassicalKeyPair> =
+            (0..4).map(|_| ClassicalKeyPair::generate()).collect();
         let powers = [40u128, 30, 20, 10];
         let members: Vec<BleepCommitteeMember> = keypairs
             .iter()
@@ -1389,10 +1371,7 @@ mod tests {
                 voting_power: *p,
             })
             .collect();
-        let committee = BleepCommitteeSnapshot {
-            epoch: 3,
-            members,
-        };
+        let committee = BleepCommitteeSnapshot { epoch: 3, members };
         let claim_header = bleep_claim(10, "prev", "root");
         let mut claim = BleepFinalityClaim {
             header: claim_header,
