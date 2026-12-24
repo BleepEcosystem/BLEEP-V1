@@ -91,7 +91,9 @@ pub fn verify_secp256k1_signature(address_hex: &str, digest: &[u8; 32], signatur
     let Ok(recid) = RecoveryId::from_i32(recid_val) else {
         return false;
     };
-    let Ok(sig) = RecoverableSignature::from_compact(&signature[..64].try_into().unwrap_or(&[0u8; 64]), recid) else {
+    let mut compact = [0u8; 64];
+    compact.copy_from_slice(&signature[..64]);
+    let Ok(sig) = RecoverableSignature::from_compact(&compact, recid) else {
         return false;
     };
     let Ok(pk) = secp.recover_ecdsa(&msg, &sig) else {
