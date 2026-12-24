@@ -296,13 +296,13 @@ mod tests {
             &root,
             &[0x80],
             Some(b"v"),
-            &[leaf.clone()]
+            std::slice::from_ref(&leaf)
         ));
         assert!(!verify_mpt_proof(
             &root,
             &[0x80],
             Some(b"w"),
-            &[leaf.clone()]
+            std::slice::from_ref(&leaf)
         ));
         assert!(!verify_mpt_proof(&root, &[0x81], Some(b"v"), &[leaf]));
     }
