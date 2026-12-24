@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["arena/a779d7c5-bleep-v1"]
-    paths: ["crates/**", "src/**", "tests/**", "benches/**", "tools/**", "Cargo.lock"]
+    paths: ["crates/**", "src/**", "tests/**", "benches/**", "tools/**", "Cargo.lock", ".github/workflows/clippy-diagnostics.yml"]
 permissions:
   contents: read
 jobs:
