@@ -601,7 +601,7 @@ mod tests {
     fn setup() -> (MessageEngine, AssetLedger, RelayerRegistry, SecurityMonitor) {
         let store: Arc<dyn ConnectStore> = Arc::new(InMemoryConnectStore::new());
         let messages = MessageEngine::new(store.clone(), Arc::new(TestAuth));
-        let mut reg = AssetRegistry::new();
+        let reg = AssetRegistry::new();
         reg.register(CanonicalAsset {
             canonical_id: "BLEEP".into(),
             symbol: "BLEEP".into(),

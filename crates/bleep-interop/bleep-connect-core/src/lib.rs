@@ -220,7 +220,7 @@ pub fn canonical_asset_id_for(asset: &AssetId) -> String {
 /// Default canonical asset registry: BLEEP (LockAndMint from BLEEP,
 /// 18→18) and ETH on Ethereum-family chains.
 fn default_asset_registry() -> AssetRegistry {
-    let mut reg = AssetRegistry::new();
+    let reg = AssetRegistry::new();
     reg.register(CanonicalAsset {
         canonical_id: "BLEEP".into(),
         symbol: "BLEEP".into(),

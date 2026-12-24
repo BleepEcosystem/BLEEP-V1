@@ -12,8 +12,7 @@ use tokio::sync::RwLock;
 use tracing::{debug, info};
 
 use bleep_connect_adapters::{
-    get_sepolia_fulfill_address, AdapterRegistry, DestinationExecutor, ExecutionError,
-    ExecutionOutcome, ExecutionRequest,
+    get_sepolia_fulfill_address, AdapterRegistry, DestinationExecutor, ExecutionRequest,
 };
 use bleep_connect_crypto::{sha256, ClassicalKeyPair};
 use bleep_connect_layer4_instant::{ExecutionProof, ExecutorBid, Layer4Instant};

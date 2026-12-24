@@ -29,7 +29,7 @@ use std::sync::{Arc, RwLock};
 use serde::{Deserialize, Serialize};
 
 use bleep_connect_types::{
-    convert_amount, AssetRegistry, AssetRepresentation, BleepConnectError, BleepConnectResult,
+    convert_amount, AssetRegistry, BleepConnectError, BleepConnectResult,
     CanonicalAsset, ChainId, UniversalAddress,
 };
 
@@ -448,7 +448,7 @@ mod tests {
     use bleep_connect_types::{AssetRegistry, BackingModel, ChainId};
 
     fn ledger() -> AssetLedger {
-        let mut reg = AssetRegistry::new();
+        let reg = AssetRegistry::new();
         reg.register(CanonicalAsset {
             canonical_id: "BLEEP".into(),
             symbol: "BLEEP".into(),
@@ -506,7 +506,7 @@ mod tests {
     #[test]
     fn unbacked_mint_is_detected_as_insolvent() {
         let monitor = Arc::new(SecurityMonitor::new());
-        let mut reg = AssetRegistry::new();
+        let reg = AssetRegistry::new();
         reg.register(CanonicalAsset {
             canonical_id: "BLEEP".into(),
             symbol: "BLEEP".into(),
@@ -562,7 +562,7 @@ mod tests {
         // Down-scale conversion with dust must error, never truncate:
         // asset with 18-decimal BLEEP representation but 6-decimal
         // origin (Ethereum) canonical form.
-        let mut reg = AssetRegistry::new();
+        let reg = AssetRegistry::new();
         reg.register(CanonicalAsset {
             canonical_id: "DUST".into(),
             symbol: "DUST".into(),

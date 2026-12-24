@@ -283,7 +283,7 @@ impl CrossChainIntent {
 
     /// Verify the sender signature with a caller-supplied verifier
     /// (same contract as [`ConnectMessage::verify_auth`]).
-    pub fn verify_auth(&self, verifier: &AuthVerifier) -> BleepConnectResult<()> {
+    pub fn verify_auth(&self, verifier: &AuthVerifier<'_>) -> BleepConnectResult<()> {
         let auth = self
             .auth
             .as_ref()

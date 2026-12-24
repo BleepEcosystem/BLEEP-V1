@@ -19,7 +19,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use bleep_connect_adapters::verification::SourceChainVerifier;
 use bleep_connect_adapters::{DestinationExecutor, ExecutionRequest};
 use bleep_connect_crypto::ClassicalKeyPair;
 use bleep_connect_types::{
