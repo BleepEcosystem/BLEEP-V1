@@ -29,8 +29,8 @@ use std::sync::{Arc, RwLock};
 use serde::{Deserialize, Serialize};
 
 use bleep_connect_types::{
-    convert_amount, AssetRegistry, BleepConnectError, BleepConnectResult,
-    CanonicalAsset, ChainId, UniversalAddress,
+    convert_amount, AssetRegistry, BleepConnectError, BleepConnectResult, CanonicalAsset, ChainId,
+    UniversalAddress,
 };
 
 use crate::explorer::{SecurityEventKind, SecurityMonitor};
