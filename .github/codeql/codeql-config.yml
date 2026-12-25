@@ -13,4 +13,4 @@ query-filters:
   # feeding eth_getTransactionCount nonces) were fixed to error instead —
   # re-enable this rule once rust/ql/src/AlertSuppression.ql ships.
   - exclude:
-      - id: rust/hard-coded-cryptographic-value
+      id: rust/hard-coded-cryptographic-value
