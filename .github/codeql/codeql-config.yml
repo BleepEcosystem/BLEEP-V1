@@ -1,0 +1,16 @@
+name: BLEEP CodeQL
+
+queries:
+  - uses: security-and-quality
+
+query-filters:
+  # rust/hard-coded-cryptographic-value ("This hard-coded value is used as
+  # a nonce") fires deterministically on test vectors: replay/round-trip
+  # tests must reuse known nonces. Rust has no AlertSuppression.ql yet
+  # (github/codeql#21637), so // codeql[...] comments are no-ops, and
+  # paths-ignore does not apply to compiled languages. The production
+  # sites this rule found in bleep-connect-adapters (silent 0 defaults
+  # feeding eth_getTransactionCount nonces) were fixed to error instead —
+  # re-enable this rule once rust/ql/src/AlertSuppression.ql ships.
+  - exclude:
+      - id: rust/hard-coded-cryptographic-value

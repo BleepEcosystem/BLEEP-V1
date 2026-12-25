@@ -574,7 +574,6 @@ mod tests {
     fn full_message_lifecycle() {
         let engine = engine();
         let now = 1_700_000_000;
-        // lgtm[rust/hard-coded-cryptographic-value]
         let msg = sample_message(1);
         let id = engine.submit(msg, now).unwrap();
         assert_eq!(
@@ -632,7 +631,6 @@ mod tests {
     fn replay_and_nonce_reuse_are_rejected() {
         let engine = engine();
         let now = 1_700_000_000;
-        // lgtm[rust/hard-coded-cryptographic-value]
         let msg = sample_message(5);
         engine.submit(msg.clone(), now).unwrap();
         // Exact resubmission: same ID.
@@ -641,7 +639,6 @@ mod tests {
             Err(BleepConnectError::ReplayDetected(_))
         ));
         // Different payload but same nonce (sender, chains, dest app):
-        // lgtm[rust/hard-coded-cryptographic-value]
         let mut msg2 = sample_message(5);
         msg2.payload = b"different".to_vec();
         sign(&mut msg2);
@@ -650,7 +647,6 @@ mod tests {
             Err(BleepConnectError::ReplayDetected(_))
         ));
         // Fresh nonce works.
-        // lgtm[rust/hard-coded-cryptographic-value]
         engine.submit(sample_message(6), now).unwrap();
     }
 
@@ -658,12 +654,10 @@ mod tests {
     fn bad_signature_and_expired_messages_are_rejected() {
         let engine = engine();
         let now = 1_700_000_000;
-        // lgtm[rust/hard-coded-cryptographic-value]
         let mut msg = sample_message(1);
         msg.auth.as_mut().unwrap().signature = vec![0u8; 32];
         assert!(engine.submit(msg, now).is_err());
 
-        // lgtm[rust/hard-coded-cryptographic-value]
         let mut msg = sample_message(2);
         msg.expires_at = now - 1;
         sign(&mut msg);
@@ -677,7 +671,6 @@ mod tests {
     fn claim_is_single_winner_and_cannot_skip_states() {
         let engine = engine();
         let now = 1_700_000_000;
-        // lgtm[rust/hard-coded-cryptographic-value]
         let id = engine.submit(sample_message(1), now).unwrap();
         // Cannot claim before verify+queue.
         assert!(engine.claim(&id, "relayer-1", now).is_err());
@@ -692,9 +685,7 @@ mod tests {
     fn expiry_sweep_and_cancellation_rules() {
         let engine = engine();
         let now = 1_700_000_000;
-        // lgtm[rust/hard-coded-cryptographic-value]
         let id1 = engine.submit(sample_message(1), now).unwrap();
-        // lgtm[rust/hard-coded-cryptographic-value]
         let mut soon = sample_message(2);
         soon.expires_at = now + 10;
         sign(&mut soon);
@@ -720,7 +711,6 @@ mod tests {
     fn reorg_rolls_back_verified_but_not_executed() {
         let engine = engine();
         let now = 1_700_000_000;
-        // lgtm[rust/hard-coded-cryptographic-value]
         let id = engine.submit(sample_message(1), now).unwrap();
         engine.mark_verified(&id, now).unwrap();
         engine
@@ -751,14 +741,12 @@ mod tests {
         let now = 1_700_000_000;
         let id = {
             let e = MessageEngine::new(store.clone(), Arc::new(TestAuth));
-            // lgtm[rust/hard-coded-cryptographic-value]
             e.submit(sample_message(1), now).unwrap()
         };
         let e2 = MessageEngine::new(store, Arc::new(TestAuth));
         let rec = e2.get(&id).expect("message must reload from store");
         assert_eq!(rec.status, MessageStatus::Authenticated);
         // Nonce replay protection also survives restart.
-        // lgtm[rust/hard-coded-cryptographic-value]
         assert!(e2.submit(sample_message(1), now).is_err());
     }
 }

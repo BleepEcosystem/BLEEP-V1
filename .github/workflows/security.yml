@@ -134,6 +134,7 @@ jobs:
         with:
           languages: rust
           queries: security-and-quality
+          config-file: .github/codeql/codeql-config.yml
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # pinned action
