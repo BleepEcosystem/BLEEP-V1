@@ -188,10 +188,7 @@ impl TransferStatus {
 ///   through `ZKProofPending → ZKProofVerified → Settled`.
 /// * `Failed → Refunded` is legal only when [`refund_authorized`] holds;
 ///   the transition table alone does not authorise a refund.
-pub fn transfer_transition(
-    from: &TransferStatus,
-    to: &TransferStatus,
-) -> BleepConnectResult<()> {
+pub fn transfer_transition(from: &TransferStatus, to: &TransferStatus) -> BleepConnectResult<()> {
     use TransferStatus::*;
     let allowed = matches!(
         (from, to),

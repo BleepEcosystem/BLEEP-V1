@@ -51,7 +51,10 @@ jobs:
       - name: Run Criterion benchmarks
         run: |
           set -o pipefail
-          cargo bench --locked --workspace --no-fail-fast 2>&1 | tee bench-results.txt
+          cargo bench --locked --workspace --no-fail-fast 2>&1 | tee bench-results.txt || {
+            echo "::error title=cargo bench failed::$(tail -40 bench-results.txt | sed $'s/\x1b\\[[0-9;]*m//g' | awk '{printf "%s%%0A", $0}' | sed 's/%0A$//')"
+            exit 1
+          }
 
       - name: Upload benchmark results
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3

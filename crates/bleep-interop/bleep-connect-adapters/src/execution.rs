@@ -42,11 +42,18 @@ pub enum ExecutionError {
     GasEstimationFailed(String),
     Signing(String),
     /// The RPC returned a hash that is not keccak256(signed bytes).
-    HashMismatch { expected: String, got: String },
-    Reverted { tx_hash: String },
+    HashMismatch {
+        expected: String,
+        got: String,
+    },
+    Reverted {
+        tx_hash: String,
+    },
     /// No finalised receipt within the wait budget. `tx_hash` is the last
     /// broadcast hash (may still land; callers must not mark delivered).
-    Timeout { tx_hash: String },
+    Timeout {
+        tx_hash: String,
+    },
     InvalidAddress(String),
 }
 
@@ -237,10 +244,7 @@ pub struct EvmDestinationExecutor {
 }
 
 impl EvmDestinationExecutor {
-    pub fn new(
-        config: EvmExecutorConfig,
-        signer: Arc<dyn SecureSigner>,
-    ) -> Self {
+    pub fn new(config: EvmExecutorConfig, signer: Arc<dyn SecureSigner>) -> Self {
         Self { config, signer }
     }
 
@@ -256,8 +260,8 @@ impl EvmDestinationExecutor {
             "method": method,
             "params": params,
         });
-        let payload = serde_json::to_string(&request)
-            .map_err(|e| ExecutionError::Rpc(e.to_string()))?;
+        let payload =
+            serde_json::to_string(&request).map_err(|e| ExecutionError::Rpc(e.to_string()))?;
         let response = ureq::post(&self.config.rpc_url)
             .set("Content-Type", "application/json")
             .send_string(&payload)
@@ -276,7 +280,9 @@ impl EvmDestinationExecutor {
     fn parse_hex_u128(value: &str) -> ExecutionResult<u128> {
         let cleaned = value.strip_prefix("0x").unwrap_or(value);
         if cleaned.is_empty() {
-            return Ok(0);
+            return Err(ExecutionError::Rpc(
+                "empty hex quantity from RPC".to_string(),
+            ));
         }
         u128::from_str_radix(cleaned, 16)
             .map_err(|_| ExecutionError::Rpc(format!("bad hex quantity {value}")))
@@ -286,7 +292,10 @@ impl EvmDestinationExecutor {
         let result = self.rpc(method, params)?;
         match result {
             Value::String(s) => Self::parse_hex_u128(&s),
-            Value::Number(n) => Ok(n.as_u64().unwrap_or(0) as u128),
+            Value::Number(n) => n
+                .as_u64()
+                .map(u128::from)
+                .ok_or_else(|| ExecutionError::Rpc(format!("{method} quantity out of range"))),
             _ => Err(ExecutionError::Rpc(format!("{method} unexpected result"))),
         }
     }
@@ -415,13 +424,8 @@ impl EvmDestinationExecutor {
                     topic.copy_from_slice(&tb);
                     topics.push(topic);
                 }
-                let data = hex::decode(
-                    entry
-                        .get("data")?
-                        .as_str()?
-                        .trim_start_matches("0x"),
-                )
-                .ok()?;
+                let data =
+                    hex::decode(entry.get("data")?.as_str()?.trim_start_matches("0x")).ok()?;
                 logs.push(EvmLog {
                     address,
                     topics,
@@ -447,8 +451,7 @@ impl DestinationExecutor for EvmDestinationExecutor {
     fn execute(&self, request: &ExecutionRequest) -> ExecutionResult<ExecutionOutcome> {
         let from = self.signer.address_hex();
         let to_hex = format!("0x{}", rails_to_hex(&request.to));
-        let nonce = self
-            .rpc_u128("eth_getTransactionCount", json!([from, "pending"]))? as u64;
+        let nonce = self.rpc_u128("eth_getTransactionCount", json!([from, "pending"]))? as u64;
 
         // Gas estimation — fail closed rather than guessing.
         let estimate = self
@@ -466,14 +469,8 @@ impl DestinationExecutor for EvmDestinationExecutor {
         let gas_limit = (estimate.saturating_mul(120) / 100).max(21_000) as u64;
 
         let (mut priority, mut max_fee, is_type2) = self.fetch_fees()?;
-        let mut tx_hash = self.build_and_broadcast(
-            request,
-            nonce,
-            gas_limit,
-            priority,
-            max_fee,
-            is_type2,
-        )?;
+        let mut tx_hash =
+            self.build_and_broadcast(request, nonce, gas_limit, priority, max_fee, is_type2)?;
 
         let started = Instant::now();
         let mut last_broadcast_at = Instant::now();
@@ -485,10 +482,7 @@ impl DestinationExecutor for EvmDestinationExecutor {
             }
             match self.fetch_receipt(&tx_hash)? {
                 Some(receipt) => {
-                    let status = receipt
-                        .get("status")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
+                    let status = receipt.get("status").and_then(|v| v.as_str()).unwrap_or("");
                     if status == "0x0" {
                         return Err(ExecutionError::Reverted { tx_hash });
                     }
@@ -521,12 +515,7 @@ impl DestinationExecutor for EvmDestinationExecutor {
                         priority = bump(priority);
                         max_fee = bump(max_fee);
                         tx_hash = self.build_and_broadcast(
-                            request,
-                            nonce,
-                            gas_limit,
-                            priority,
-                            max_fee,
-                            is_type2,
+                            request, nonce, gas_limit, priority, max_fee, is_type2,
                         )?;
                         replacements += 1;
                         last_broadcast_at = Instant::now();
@@ -578,7 +567,8 @@ mod tests {
                             let mut buf = [0u8; 8192];
                             let n = stream.read(&mut buf).unwrap_or(0);
                             let request = String::from_utf8_lossy(&buf[..n]).to_string();
-                            let body = mock_response(&request, &status, &head, corrupt_hash, &sends_clone);
+                            let body =
+                                mock_response(&request, &status, &head, corrupt_hash, &sends_clone);
                             let header = format!(
                                 "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
                                 body.len()
@@ -629,7 +619,9 @@ mod tests {
         } else if request.contains("eth_sendRawTransaction") {
             sends.fetch_add(1, Ordering::SeqCst);
             // Extract the raw tx hex from params and hash it for real.
-            let start = request.find("\"params\":[[") .or_else(|| request.find("0x02").or_else(|| request.find("0xf8")));
+            let start = request
+                .find("\"params\":[[")
+                .or_else(|| request.find("0x02").or_else(|| request.find("0xf8")));
             let _ = start;
             let raw_hex = extract_raw_tx(request).unwrap_or_default();
             let raw = hex::decode(raw_hex.trim_start_matches("0x")).unwrap_or_default();
@@ -649,51 +641,6 @@ mod tests {
             "null".into()
         };
         format!("{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{result}}}")
-    }
-
-    /// Read one HTTP request (headers + Content-Length body) from the
-    /// mock client stream. Mirrors the helper pattern used by the
-    /// SepoliaRelay status test in this crate.
-    fn read_http_request(stream: &mut std::net::TcpStream) -> String {
-        let mut request_bytes = Vec::new();
-        let mut buf = [0u8; 4096];
-        let content_length = loop {
-            let n = stream.read(&mut buf).unwrap_or(0);
-            if n == 0 {
-                break 0;
-            }
-            request_bytes.extend_from_slice(&buf[..n]);
-            let Some(header_end) = request_bytes
-                .windows(4)
-                .position(|window| window == b"\r\n\r\n")
-            else {
-                continue;
-            };
-            let headers = String::from_utf8_lossy(&request_bytes[..header_end]);
-            break headers
-                .lines()
-                .find_map(|line| {
-                    let (name, value) = line.split_once(':')?;
-                    name.eq_ignore_ascii_case("content-length")
-                        .then(|| value.trim().parse::<usize>().ok())
-                        .flatten()
-                })
-                .unwrap_or(0);
-        };
-        if let Some(header_end) = request_bytes
-            .windows(4)
-            .position(|window| window == b"\r\n\r\n")
-            .map(|p| p + 4)
-        {
-            while request_bytes.len() < header_end + content_length {
-                let n = stream.read(&mut buf).unwrap_or(0);
-                if n == 0 {
-                    break;
-                }
-                request_bytes.extend_from_slice(&buf[..n]);
-            }
-        }
-        String::from_utf8_lossy(&request_bytes).to_string()
     }
 
     fn extract_raw_tx(request: &str) -> Option<String> {
@@ -748,7 +695,10 @@ mod tests {
         let mock = MockRpc::start("0x0", "0x20", false);
         let executor = test_executor(&mock);
         let err = executor.execute(&sample_request()).unwrap_err();
-        assert!(matches!(err, ExecutionError::Reverted { .. }), "got {err:?}");
+        assert!(
+            matches!(err, ExecutionError::Reverted { .. }),
+            "got {err:?}"
+        );
     }
 
     #[test]
@@ -765,9 +715,10 @@ mod tests {
     #[test]
     fn private_key_signer_never_accepts_zero_key() {
         assert!(PrivateKeySigner::from_private_key([0u8; 32]).is_err());
-        let signer =
-            PrivateKeySigner::from_hex_str("0x4646464646464646464646464646464646464646464646464646464646464646")
-                .unwrap();
+        let signer = PrivateKeySigner::from_hex_str(
+            "0x4646464646464646464646464646464646464646464646464646464646464646",
+        )
+        .unwrap();
         assert_eq!(
             signer.address_hex(),
             "0x9d8a62f656a8d1615c1294fd71e9cfb3e4855a4f"

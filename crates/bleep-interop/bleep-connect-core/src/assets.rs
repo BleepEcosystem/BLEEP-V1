@@ -29,9 +29,8 @@ use std::sync::{Arc, RwLock};
 use serde::{Deserialize, Serialize};
 
 use bleep_connect_types::{
-    convert_amount, AssetRegistry, AssetRepresentation, BleepConnectError, BleepConnectResult,
-    CanonicalAsset,
-    ChainId, UniversalAddress,
+    convert_amount, AssetRegistry, BleepConnectError, BleepConnectResult, CanonicalAsset, ChainId,
+    UniversalAddress,
 };
 
 use crate::explorer::{SecurityEventKind, SecurityMonitor};
@@ -164,7 +163,8 @@ impl AssetLedger {
 
     fn persist_treasury(&self) -> BleepConnectResult<()> {
         let t = self.treasury.read().map_err(|_| lock_err())?;
-        self.store.put(collections::TREASURY, b"state", &encode_value(&*t)?)
+        self.store
+            .put(collections::TREASURY, b"state", &encode_value(&*t)?)
     }
 
     fn mutate_position(
@@ -259,7 +259,13 @@ impl AssetLedger {
         })?;
         self.mark_settled(key);
         if !pos.is_solvent() {
-            self.alert(asset_id, now, "mint exceeds locked escrow backing", pos.escrow_held(), pos.outstanding_supply());
+            self.alert(
+                asset_id,
+                now,
+                "mint exceeds locked escrow backing",
+                pos.escrow_held(),
+                pos.outstanding_supply(),
+            );
         }
         Ok(())
     }
@@ -302,7 +308,13 @@ impl AssetLedger {
         })?;
         self.mark_settled(key);
         if canonical_amount > pos.burned_total {
-            self.alert(asset_id, now, "release exceeds total burns", pos.burned_total, canonical_amount);
+            self.alert(
+                asset_id,
+                now,
+                "release exceeds total burns",
+                pos.burned_total,
+                canonical_amount,
+            );
         }
         Ok(())
     }
@@ -335,7 +347,9 @@ impl AssetLedger {
         {
             let mut t = self.treasury.write().map_err(|_| lock_err())?;
             let bal = t.balances.entry(asset_id.to_string()).or_insert(0);
-            *bal = bal.checked_add(amount).ok_or(BleepConnectError::AmountOverflow)?;
+            *bal = bal
+                .checked_add(amount)
+                .ok_or(BleepConnectError::AmountOverflow)?;
             t.total_fees_collected = t
                 .total_fees_collected
                 .checked_add(amount)
@@ -346,11 +360,17 @@ impl AssetLedger {
     }
 
     pub fn treasury(&self) -> BleepConnectResult<TreasuryState> {
-        self.treasury.read().map(|t| t.clone()).map_err(|_| lock_err())
+        self.treasury
+            .read()
+            .map(|t| t.clone())
+            .map_err(|_| lock_err())
     }
 
     pub fn position(&self, asset_id: &str) -> Option<AssetPosition> {
-        self.positions.read().ok().and_then(|m| m.get(asset_id).cloned())
+        self.positions
+            .read()
+            .ok()
+            .and_then(|m| m.get(asset_id).cloned())
     }
 
     pub fn positions(&self) -> Vec<AssetPosition> {
@@ -371,7 +391,13 @@ impl AssetLedger {
             let solvent = pos.is_solvent();
             let discrepancy = held.max(outstanding) - held.min(outstanding);
             if !solvent {
-                self.alert(&pos.asset_id, now, "supply reconciliation divergence", held, outstanding);
+                self.alert(
+                    &pos.asset_id,
+                    now,
+                    "supply reconciliation divergence",
+                    held,
+                    outstanding,
+                );
             }
             reports.push(ReconciliationReport {
                 asset_id: pos.asset_id.clone(),
@@ -419,18 +445,27 @@ mod tests {
     use super::*;
     use crate::explorer::SecurityMonitor;
     use crate::store::InMemoryConnectStore;
+    use crate::AssetRepresentation;
     use bleep_connect_types::{AssetRegistry, BackingModel, ChainId};
 
     fn ledger() -> AssetLedger {
-        let mut reg = AssetRegistry::new();
+        let reg = AssetRegistry::new();
         reg.register(CanonicalAsset {
             canonical_id: "BLEEP".into(),
             symbol: "BLEEP".into(),
             backing: BackingModel::LockAndMint,
             origin_chain: ChainId::BLEEP,
             representations: vec![
-                AssetRepresentation { chain: ChainId::BLEEP, contract_address: None, decimals: 18 },
-                AssetRepresentation { chain: ChainId::Ethereum, contract_address: None, decimals: 18 },
+                AssetRepresentation {
+                    chain: ChainId::BLEEP,
+                    contract_address: None,
+                    decimals: 18,
+                },
+                AssetRepresentation {
+                    chain: ChainId::Ethereum,
+                    contract_address: None,
+                    decimals: 18,
+                },
             ],
         })
         .unwrap();
@@ -472,7 +507,7 @@ mod tests {
     #[test]
     fn unbacked_mint_is_detected_as_insolvent() {
         let monitor = Arc::new(SecurityMonitor::new());
-        let mut reg = AssetRegistry::new();
+        let reg = AssetRegistry::new();
         reg.register(CanonicalAsset {
             canonical_id: "BLEEP".into(),
             symbol: "BLEEP".into(),
@@ -493,7 +528,10 @@ mod tests {
         assert!(!report[0].solvent);
         assert_eq!(report[0].discrepancy, 500);
         // Security event recorded (twice: at mint + at reconcile).
-        assert!(monitor.events().iter().any(|e| e.kind == SecurityEventKind::ReconciliationFailure));
+        assert!(monitor
+            .events()
+            .iter()
+            .any(|e| e.kind == SecurityEventKind::ReconciliationFailure));
     }
 
     #[test]
@@ -513,7 +551,8 @@ mod tests {
         // BLEEP asset: canonical decimals are those of the origin chain
         // (BLEEP, 18). Ethereum representation is also 18 → identity.
         assert_eq!(
-            l.to_canonical("BLEEP", ChainId::Ethereum, 1_000_000_000_000).unwrap(),
+            l.to_canonical("BLEEP", ChainId::Ethereum, 1_000_000_000_000)
+                .unwrap(),
             1_000_000_000_000
         );
         // Unknown chain representation errors.
@@ -524,20 +563,32 @@ mod tests {
         // Down-scale conversion with dust must error, never truncate:
         // asset with 18-decimal BLEEP representation but 6-decimal
         // origin (Ethereum) canonical form.
-        let mut reg = AssetRegistry::new();
+        let reg = AssetRegistry::new();
         reg.register(CanonicalAsset {
             canonical_id: "DUST".into(),
             symbol: "DUST".into(),
             backing: BackingModel::LockAndMint,
             origin_chain: ChainId::Ethereum,
             representations: vec![
-                AssetRepresentation { chain: ChainId::BLEEP, contract_address: None, decimals: 18 },
-                AssetRepresentation { chain: ChainId::Ethereum, contract_address: None, decimals: 6 },
+                AssetRepresentation {
+                    chain: ChainId::BLEEP,
+                    contract_address: None,
+                    decimals: 18,
+                },
+                AssetRepresentation {
+                    chain: ChainId::Ethereum,
+                    contract_address: None,
+                    decimals: 6,
+                },
             ],
         })
         .unwrap();
         let l2 = AssetLedger::new(Arc::new(InMemoryConnectStore::new()), reg);
-        assert_eq!(l2.to_canonical("DUST", ChainId::BLEEP, 1_000_000_000_000).unwrap(), 1);
+        assert_eq!(
+            l2.to_canonical("DUST", ChainId::BLEEP, 1_000_000_000_000)
+                .unwrap(),
+            1
+        );
         assert!(l2.to_canonical("DUST", ChainId::BLEEP, 1).is_err());
     }
 

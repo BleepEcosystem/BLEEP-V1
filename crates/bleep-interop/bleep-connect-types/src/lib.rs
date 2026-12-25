@@ -17,12 +17,12 @@ pub mod message;
 pub mod state;
 
 pub use asset::{
-    convert_amount, AssetRegistry, AssetRepresentation, BackingModel, CanonicalAsset,
-    FeeBreakdown, FeeSchedule,
+    convert_amount, AssetRegistry, AssetRepresentation, BackingModel, CanonicalAsset, FeeBreakdown,
+    FeeSchedule,
 };
 pub use intent::{CrossChainIntent, IntentKind, INTENT_DOMAIN};
 pub use message::{
-    ConnectMessage, ExecutionCondition, MessageAck, MessageAuth, SignatureAlgorithm,
+    AuthVerifier, ConnectMessage, ExecutionCondition, MessageAck, MessageAuth, SignatureAlgorithm,
     MAX_MESSAGE_PAYLOAD_BYTES, MESSAGE_ACK_DOMAIN, MESSAGE_DOMAIN, MESSAGE_PROTOCOL_VERSION,
 };
 pub use state::{
@@ -92,7 +92,6 @@ impl std::fmt::Display for ChainId {
 }
 
 impl ChainId {
-
     pub fn from_name(name: &str) -> Option<Self> {
         match name.to_lowercase().as_str() {
             "ethereum" => Some(ChainId::Ethereum),

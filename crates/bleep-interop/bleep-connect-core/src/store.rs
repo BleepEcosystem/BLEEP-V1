@@ -240,9 +240,39 @@ mod tests {
     #[test]
     fn in_memory_roundtrip_and_prefix_scan() {
         let store = InMemoryConnectStore::new();
-        store.put("c", b"a1", &encode_value(&Rec { n: 1, s: "x".into() }).unwrap()).unwrap();
-        store.put("c", b"a2", &encode_value(&Rec { n: 2, s: "y".into() }).unwrap()).unwrap();
-        store.put("c", b"b1", &encode_value(&Rec { n: 3, s: "z".into() }).unwrap()).unwrap();
+        store
+            .put(
+                "c",
+                b"a1",
+                &encode_value(&Rec {
+                    n: 1,
+                    s: "x".into(),
+                })
+                .unwrap(),
+            )
+            .unwrap();
+        store
+            .put(
+                "c",
+                b"a2",
+                &encode_value(&Rec {
+                    n: 2,
+                    s: "y".into(),
+                })
+                .unwrap(),
+            )
+            .unwrap();
+        store
+            .put(
+                "c",
+                b"b1",
+                &encode_value(&Rec {
+                    n: 3,
+                    s: "z".into(),
+                })
+                .unwrap(),
+            )
+            .unwrap();
         store.put("other", b"a1", b"junk").unwrap();
 
         let got: Rec = decode_value(&store.get("c", b"a1").unwrap().unwrap()).unwrap();
@@ -264,12 +294,21 @@ mod tests {
         {
             let store = RocksDbConnectStore::open(&path).unwrap();
             store
-                .put("messages", &[9u8; 32], &encode_value(&Rec { n: 42, s: "persist".into() }).unwrap())
+                .put(
+                    "messages",
+                    &[9u8; 32],
+                    &encode_value(&Rec {
+                        n: 42,
+                        s: "persist".into(),
+                    })
+                    .unwrap(),
+                )
                 .unwrap();
             store.put("messages", &[8u8; 32], b"second").unwrap();
         }
         let reopened = RocksDbConnectStore::open(&path).unwrap();
-        let got: Rec = decode_value(&reopened.get("messages", &[9u8; 32]).unwrap().unwrap()).unwrap();
+        let got: Rec =
+            decode_value(&reopened.get("messages", &[9u8; 32]).unwrap().unwrap()).unwrap();
         assert_eq!(got.n, 42);
         assert_eq!(reopened.scan_prefix("messages", &[]).unwrap().len(), 2);
         // Prefix scan in key order.

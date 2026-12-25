@@ -46,9 +46,7 @@ use serde::Deserialize;
 use tokio::time::sleep;
 use tracing::{debug, error, info, warn};
 
-use bleep_interop::adapters::{
-    EvmDestinationExecutor, EvmExecutorConfig, PrivateKeySigner,
-};
+use bleep_interop::adapters::{EvmDestinationExecutor, EvmExecutorConfig, PrivateKeySigner};
 use bleep_interop::crypto::ClassicalKeyPair;
 use bleep_interop::executor::{ExecutionStrategy, ExecutorNode, RiskTolerance};
 use bleep_interop::types::{
@@ -107,7 +105,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // ── Config ────────────────────────────────────────────────────────────────
     let rpc_base =
         std::env::var("BLEEP_RPC").unwrap_or_else(|_| "http://127.0.0.1:8545".to_string());
-    let rpc_token = std::env::var("BLEEP_RPC_TOKEN").ok().filter(|t| !t.is_empty());
+    let rpc_token = std::env::var("BLEEP_RPC_TOKEN")
+        .ok()
+        .filter(|t| !t.is_empty());
     let capital_bleep = env_u128("BLEEP_EXECUTOR_CAPITAL_BLEEP", DEFAULT_CAPITAL_BLEEP);
     let capital_eth = env_u128("BLEEP_EXECUTOR_CAPITAL_ETH", DEFAULT_CAPITAL_ETH);
     let poll_ms = env_u64("BLEEP_EXECUTOR_POLL_MS", DEFAULT_POLL_MS);
@@ -198,7 +198,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()?;
-    let intents_url = format!("{}/rpc/connect/intents/pending", rpc_base.trim_end_matches('/'));
+    let intents_url = format!(
+        "{}/rpc/connect/intents/pending",
+        rpc_base.trim_end_matches('/')
+    );
     let bid_url = format!("{}/rpc/connect/bid", rpc_base.trim_end_matches('/'));
     let proof_url = format!(
         "{}/rpc/connect/execution-proof",
@@ -324,14 +327,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             );
 
             // Wait to be awarded the auction on the node.
-            let won = wait_for_win(
-                &http,
-                &rpc_base,
-                &rpc_token,
-                &intent,
-                &pub_hex,
-            )
-            .await;
+            let won = wait_for_win(&http, &rpc_base, &rpc_token, &intent, &pub_hex).await;
             if !won {
                 debug!(
                     "Auction for {} not won by this executor (or expired)",

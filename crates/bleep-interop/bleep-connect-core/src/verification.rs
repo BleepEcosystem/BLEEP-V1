@@ -97,7 +97,10 @@ impl VerificationEngine {
     }
 
     pub fn verifier(&self, chain: ChainId) -> Option<Arc<dyn SourceChainVerifier>> {
-        self.verifiers.read().ok().and_then(|m| m.get(&chain.to_u32()).cloned())
+        self.verifiers
+            .read()
+            .ok()
+            .and_then(|m| m.get(&chain.to_u32()).cloned())
     }
 
     pub fn supported_chains(&self) -> Vec<ChainId> {
@@ -132,8 +135,7 @@ impl VerificationEngine {
     }
 
     pub fn security_assumptions(&self, chain: ChainId) -> Option<&'static str> {
-        self.verifier(chain)
-            .map(|v| v.security_assumptions())
+        self.verifier(chain).map(|v| v.security_assumptions())
     }
 
     /// Fail-closed error for a chain with no registered verifier. The
@@ -159,17 +161,11 @@ impl VerificationEngine {
         err: VerificationError,
     ) -> BleepConnectError {
         let kind = match &err {
-            VerificationError::InclusionProofFailed(_) => {
-                SecurityEventKind::InvalidProofAttempt
-            }
+            VerificationError::InclusionProofFailed(_) => SecurityEventKind::InvalidProofAttempt,
             _ => SecurityEventKind::VerificationFailure,
         };
-        self.monitor.record(
-            kind,
-            now,
-            format!("{context} on {chain:?}: {err}"),
-            None,
-        );
+        self.monitor
+            .record(kind, now, format!("{context} on {chain:?}: {err}"), None);
         BleepConnectError::ProofVerificationFailed(format!("{context}: {err}"))
     }
 
@@ -179,7 +175,9 @@ impl VerificationEngine {
         proof: &TxInclusionProof,
         now: u64,
     ) -> BleepConnectResult<()> {
-        let verifier = self.verifier(chain).ok_or_else(|| self.no_verifier(chain, now, "tx inclusion"))?;
+        let verifier = self
+            .verifier(chain)
+            .ok_or_else(|| self.no_verifier(chain, now, "tx inclusion"))?;
         verifier
             .verify_tx_inclusion(proof)
             .map_err(|e| self.map_err(chain, now, "tx inclusion", e))
@@ -191,7 +189,9 @@ impl VerificationEngine {
         headers: &[ChainHeader],
         now: u64,
     ) -> BleepConnectResult<()> {
-        let verifier = self.verifier(chain).ok_or_else(|| self.no_verifier(chain, now, "header chain"))?;
+        let verifier = self
+            .verifier(chain)
+            .ok_or_else(|| self.no_verifier(chain, now, "header chain"))?;
         verifier
             .verify_header_chain(headers)
             .map_err(|e| self.map_err(chain, now, "header chain", e))
@@ -204,7 +204,9 @@ impl VerificationEngine {
         head_number: u64,
         now: u64,
     ) -> BleepConnectResult<()> {
-        let verifier = self.verifier(chain).ok_or_else(|| self.no_verifier(chain, now, "finality"))?;
+        let verifier = self
+            .verifier(chain)
+            .ok_or_else(|| self.no_verifier(chain, now, "finality"))?;
         verifier
             .verify_finality(block_number, head_number)
             .map_err(|e| self.map_err(chain, now, "finality", e))
@@ -215,9 +217,7 @@ impl VerificationEngine {
 mod tests {
     use super::*;
     use crate::explorer::SecurityMonitor;
-    use bleep_connect_adapters::verification::{
-        EvmBlockHeader, TxInclusionProof,
-    };
+    use bleep_connect_adapters::verification::{EvmBlockHeader, TxInclusionProof};
 
     fn header(number: u64, parent: [u8; 32]) -> EvmBlockHeader {
         EvmBlockHeader {
@@ -257,7 +257,9 @@ mod tests {
 
         // Fail-closed chain rejects finality checks loudly.
         let now = 1_700_000_000;
-        assert!(engine.verify_finality(ChainId::Solana, 1, 100, now).is_err());
+        assert!(engine
+            .verify_finality(ChainId::Solana, 1, 100, now)
+            .is_err());
         // Unknown chain (no verifier) rejects too.
         assert!(engine.verify_finality(ChainId::BLEEP, 1, 100, now).is_err());
         // Security events were recorded for both failures.
@@ -271,11 +273,20 @@ mod tests {
         let now = 1_700_000_000;
         let h0 = header(100, [0u8; 32]);
         let h1 = header(101, h0.hash());
-        let headers = vec![ChainHeader::Evm(h0), ChainHeader::Evm(h1)];
-        assert!(engine.verify_header_chain(ChainId::Ethereum, &headers, now).is_ok());
+        let headers = vec![
+            ChainHeader::Evm(Box::new(h0)),
+            ChainHeader::Evm(Box::new(h1)),
+        ];
+        assert!(engine
+            .verify_header_chain(ChainId::Ethereum, &headers, now)
+            .is_ok());
         // Sepolia-style config via mainnet Ethereum verifier: 12 confs.
-        assert!(engine.verify_finality(ChainId::Ethereum, 100, 111, now).is_ok());
-        assert!(engine.verify_finality(ChainId::Ethereum, 100, 105, now).is_err());
+        assert!(engine
+            .verify_finality(ChainId::Ethereum, 100, 111, now)
+            .is_ok());
+        assert!(engine
+            .verify_finality(ChainId::Ethereum, 100, 105, now)
+            .is_err());
     }
 
     #[test]

@@ -8,10 +8,8 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bleep_connect_core::relayers::DEFAULT_MIN_RELAYER_BOND;
-use bleep_connect_core::{
-    BleepConnectConfig, DefaultMessageAuthVerifier, InMemoryConnectStore,
-};
 use bleep_connect_core::BleepConnectOrchestrator;
+use bleep_connect_core::{BleepConnectConfig, DefaultMessageAuthVerifier, InMemoryConnectStore};
 use bleep_connect_crypto::ClassicalKeyPair;
 use bleep_connect_types::{ChainId, UniversalAddress};
 
@@ -52,7 +50,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         DEFAULT_MIN_RELAYER_BOND,
         now(),
     )?;
-    println!("registered relayer: {} (bond {})", profile.relayer_id, profile.bond_amount);
+    println!(
+        "registered relayer: {} (bond {})",
+        profile.relayer_id, profile.bond_amount
+    );
 
     let scan = orc.blescan().await;
     let dashboard = scan.dashboard(now());
@@ -66,7 +67,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             r.relayer_id, r.status, r.reputation_bps, r.delivered
         );
     }
-    println!("reconciliation reports: {}", scan.reconciliation_reports(now()).len());
-    println!("security events: {}", scan.security_events(0, 10).items.len());
+    println!(
+        "reconciliation reports: {}",
+        scan.reconciliation_reports(now()).len()
+    );
+    println!(
+        "security events: {}",
+        scan.security_events(0, 10).items.len()
+    );
     Ok(())
 }

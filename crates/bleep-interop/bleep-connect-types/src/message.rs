@@ -28,6 +28,15 @@ use sha2::{Digest, Sha256};
 
 use super::{BleepConnectError, BleepConnectResult, ChainId, UniversalAddress};
 
+/// Caller-supplied signature check used by [`ConnectMessage::verify_auth`]
+/// and [`crate::CrossChainIntent::verify_auth`]: receives
+/// `(algorithm, signer, signing_bytes, signature)` and returns whether the
+/// signature is valid. Supplying the check from the caller keeps this crate
+/// free of a cryptographic backend dependency while making it impossible to
+/// "verify" against the wrong preimage.
+pub type AuthVerifier<'a> =
+    dyn Fn(SignatureAlgorithm, &UniversalAddress, &[u8], &[u8]) -> bool + 'a;
+
 /// Current generalized-message protocol version.
 pub const MESSAGE_PROTOCOL_VERSION: u16 = 1;
 
@@ -261,10 +270,7 @@ impl ConnectMessage {
     /// the signature is valid. Supplying the check from the caller keeps
     /// this crate free of a cryptographic backend dependency while making
     /// it impossible to "verify" against the wrong preimage.
-    pub fn verify_auth(
-        &self,
-        verifier: &dyn Fn(SignatureAlgorithm, &UniversalAddress, &[u8], &[u8]) -> bool,
-    ) -> BleepConnectResult<()> {
+    pub fn verify_auth(&self, verifier: &AuthVerifier<'_>) -> BleepConnectResult<()> {
         let auth = self
             .auth
             .as_ref()
@@ -322,7 +328,10 @@ impl ConnectMessage {
 
     /// Hex form of the message ID, for explorers/APIs.
     pub fn id_hex(&self) -> String {
-        self.calculate_id().iter().map(|b| format!("{b:02x}")).collect()
+        self.calculate_id()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
     }
 }
 
@@ -341,10 +350,7 @@ impl MessageAck {
 
     /// Verify the acknowledgement signature with a caller-supplied
     /// algorithm-specific verifier (see [`ConnectMessage::verify_auth`]).
-    pub fn verify_auth(
-        &self,
-        verifier: &dyn Fn(SignatureAlgorithm, &UniversalAddress, &[u8], &[u8]) -> bool,
-    ) -> BleepConnectResult<()> {
+    pub fn verify_auth(&self, verifier: &AuthVerifier<'_>) -> BleepConnectResult<()> {
         if self.protocol_version != MESSAGE_PROTOCOL_VERSION {
             return Err(BleepConnectError::UnsupportedProtocolVersion(
                 self.protocol_version,
@@ -380,9 +386,7 @@ mod tests {
             dest_chain: ChainId::Ethereum,
             source_tx_ref: "0xabc123".into(),
             sender: UniversalAddress::new(ChainId::BLEEP, "bleep1sender".into()),
-            recipient: UniversalAddress::ethereum(
-                "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
-            ),
+            recipient: UniversalAddress::ethereum("0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"),
             payload: b"hello-sepolia".to_vec(),
             nonce: 7,
             expires_at: 2_000_000_000,
@@ -461,10 +465,11 @@ mod tests {
         // Verifier that only accepts the exact signature [9,9,9] over the
         // canonical signing bytes.
         let expected = m.signing_bytes();
-        let ok = m.verify_auth(&|alg, signer, bytes, sig| {
+        let expected_ok = expected.clone();
+        let ok = m.verify_auth(&move |alg, signer, bytes, sig| {
             alg == SignatureAlgorithm::SphincsPlusShake256f
                 && signer.address == "bleep1sender"
-                && bytes == expected
+                && bytes == expected_ok
                 && sig == [9u8, 9, 9]
         });
         assert!(ok.is_ok());
@@ -473,7 +478,7 @@ mod tests {
         let mut tampered = m.clone();
         tampered.payload = b"evil".to_vec();
         assert!(tampered
-            .verify_auth(&|_, _, bytes, _| bytes == expected)
+            .verify_auth(&move |_, _, bytes, _| bytes == expected)
             .is_err());
 
         // Signer mismatch is rejected even if the closure would accept.
@@ -494,8 +499,9 @@ mod tests {
         assert!(m.check_conditions(1_700_000_000).is_ok());
 
         let mut m2 = m.clone();
-        m2.conditions
-            .push(ExecutionCondition::NotBefore { timestamp: 1_800_000_000 });
+        m2.conditions.push(ExecutionCondition::NotBefore {
+            timestamp: 1_800_000_000,
+        });
         assert!(m2.check_conditions(1_700_000_000).is_err());
         assert!(m2.check_conditions(1_900_000_000).is_ok());
 

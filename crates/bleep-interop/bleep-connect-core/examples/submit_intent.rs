@@ -47,10 +47,7 @@ impl EscrowVerifier for FixtureEscrowVerifier {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = PathBuf::from(format!(
-        "/tmp/bleep-connect-example-{}",
-        std::process::id()
-    ));
+    let dir = PathBuf::from(format!("/tmp/bleep-connect-example-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let config = BleepConnectConfig {
         data_directory: dir,
@@ -79,9 +76,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         source_amount: 1_000_000_000,
         min_dest_amount: 950_000_000,
         sender: UniversalAddress::new(ChainId::BLEEP, "bleep1sender".into()),
-        recipient: UniversalAddress::ethereum(
-            "0x00000000000000000000000000000000000000aa",
-        ),
+        recipient: UniversalAddress::ethereum("0x00000000000000000000000000000000000000aa"),
         max_solver_reward_bps: 50,
         slippage_tolerance_bps: 100,
         nonce: 1,
@@ -107,7 +102,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for view in &intents.items {
         println!(
             "  intent {} status={} asset={} amount={}",
-            &view.intent_id[..12], view.status, view.asset_id, view.amount
+            &view.intent_id[..12],
+            view.status,
+            view.asset_id,
+            view.amount
         );
     }
     Ok(())
