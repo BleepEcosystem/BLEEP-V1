@@ -1,3 +1,5 @@
+#![recursion_limit = "512"]
+
 //! # BLEEP RPC Server — Sprint 2
 //!
 //! Standalone binary that serves the BLEEP JSON-RPC API over HTTP.

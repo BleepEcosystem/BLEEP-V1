@@ -1,4 +1,4 @@
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 //! # bleep-rpc
 //! `RpcState` so the node can update live counters.
