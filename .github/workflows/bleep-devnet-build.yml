@@ -31,9 +31,14 @@ jobs:
             protobuf-compiler libssl-dev pkg-config perl nasm
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # pinned action
-        with:
-          toolchain: 1.98.1
+        run: |
+          set -o pipefail
+          rustup toolchain install 1.98.1 --profile minimal -c rustfmt -c clippy 2>&1 | tee toolchain.log || {
+            echo "::error title=rustup install failed::$(tail -30 toolchain.log | sed $'s/\x1b\\[[0-9;]*m//g' | awk '{printf "%s%%0A", $0}' | sed 's/%0A$//')"
+            exit 1
+          }
+          rustup default 1.98.1
+          rustc --version
 
       - name: Cache cargo
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -53,10 +58,7 @@ jobs:
             cargo build --release --locked -p bleep-root --bin bleep --bin bleep-validator-keygen --bin bleep-admin-sign
             cargo build --release --locked -p bleep-cli --bin bleep-cli
           } 2>&1 | tee build.log || {
-            echo "::error title=cargo build failed::first error lines follow"
-            grep -E "^(error|error\[|warning: unused)" build.log | head -40 | while IFS= read -r l; do
-              echo "::error::$l"
-            done
+            echo "::error title=cargo build failed::$(tail -40 build.log | sed $'s/\x1b\\[[0-9;]*m//g' | awk '{printf "%s%%0A", $0}' | sed 's/%0A$//')"
             exit 1
           }
 

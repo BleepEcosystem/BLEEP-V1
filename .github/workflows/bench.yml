@@ -52,10 +52,7 @@ jobs:
         run: |
           set -o pipefail
           cargo bench --locked --workspace --no-fail-fast 2>&1 | tee bench-results.txt || {
-            echo "::error title=cargo bench failed::first error lines follow"
-            grep -E "^(error|error\[|panicked|test .* FAILED|warning: unused)" bench-results.txt | head -40 | while IFS= read -r l; do
-              echo "::error::$l"
-            done
+            echo "::error title=cargo bench failed::$(tail -40 bench-results.txt | sed $'s/\x1b\\[[0-9;]*m//g' | awk '{printf "%s%%0A", $0}' | sed 's/%0A$//')"
             exit 1
           }
 
