@@ -638,6 +638,7 @@ mod tests {
         assert_eq!(dash.supported_chains, vec!["Ethereum".to_string()]);
 
         // Real activity appears.
+        // lgtm[rust/hard-coded-cryptographic-value]
         messages.submit(msg(1), now).unwrap();
         assets.record_lock("BLEEP", "i1", 100, now).unwrap();
         // A lock alone is in-transit escrow; solvency (escrow == outstanding
@@ -716,6 +717,7 @@ mod tests {
     fn get_message_roundtrip() {
         let (messages, assets, relayers, monitor) = setup();
         let now = 1_700_000_000;
+        // lgtm[rust/hard-coded-cryptographic-value]
         let id = messages.submit(msg(9), now).unwrap();
         let scan = BleepScan::new(&messages, &assets, &relayers, &monitor);
         let view = scan.get_message(&hex::encode(id)).unwrap();

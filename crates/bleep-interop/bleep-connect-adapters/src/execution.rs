@@ -280,7 +280,9 @@ impl EvmDestinationExecutor {
     fn parse_hex_u128(value: &str) -> ExecutionResult<u128> {
         let cleaned = value.strip_prefix("0x").unwrap_or(value);
         if cleaned.is_empty() {
-            return Ok(0);
+            return Err(ExecutionError::Rpc(
+                "empty hex quantity from RPC".to_string(),
+            ));
         }
         u128::from_str_radix(cleaned, 16)
             .map_err(|_| ExecutionError::Rpc(format!("bad hex quantity {value}")))
@@ -290,7 +292,10 @@ impl EvmDestinationExecutor {
         let result = self.rpc(method, params)?;
         match result {
             Value::String(s) => Self::parse_hex_u128(&s),
-            Value::Number(n) => Ok(n.as_u64().unwrap_or(0) as u128),
+            Value::Number(n) => n
+                .as_u64()
+                .map(u128::from)
+                .ok_or_else(|| ExecutionError::Rpc(format!("{method} quantity out of range"))),
             _ => Err(ExecutionError::Rpc(format!("{method} unexpected result"))),
         }
     }
