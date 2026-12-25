@@ -325,25 +325,41 @@ impl VerifierNetwork {
     }
 
     /// Check if attestations meet consensus (90% agreement on same state root).
+    ///
+    /// The denominator is the *registered* verifier set, not merely
+    /// the nodes that happened to respond: 90% of three respondents
+    /// agreeing while seven registered verifiers are silent is not
+    /// consensus. Each node counts once (duplicate attestations from
+    /// the same node are ignored after the first).
     pub fn check_consensus(&self, attestations: &[VerifierAttestation]) -> Option<[u8; 32]> {
         if attestations.is_empty() {
             return None;
         }
 
-        // Count votes per state root
-        let mut votes: HashMap<[u8; 32], usize> = HashMap::new();
+        // One vote per verifier node (first attestation wins).
+        let mut seen: HashMap<[u8; 32], [u8; 32]> = HashMap::new();
         for att in attestations {
-            *votes.entry(att.state_root).or_insert(0) += 1;
+            seen.entry(att.node_id).or_insert(att.state_root);
         }
 
-        let total = attestations.len();
+        // Count votes per state root
+        let mut votes: HashMap<[u8; 32], usize> = HashMap::new();
+        for root in seen.values() {
+            *votes.entry(*root).or_insert(0) += 1;
+        }
+
+        // Registered-set denominator (try_read fallback mirrors existing
+        // in-file practice; falling back to distinct respondents is
+        // never weaker than the previous behaviour).
+        let registered = self.nodes.try_read().map(|n| n.len()).unwrap_or(0);
+        let total = registered.max(seen.len());
         let required = (total as f64 * self.consensus_threshold).ceil() as usize;
 
         // Find root with sufficient votes
         for (root, count) in &votes {
             if *count >= required {
                 info!(
-                    "Consensus reached: {}/{} nodes agree on root {}",
+                    "Consensus reached: {}/{} registered nodes agree on root {}",
                     count,
                     total,
                     hex::encode(root)

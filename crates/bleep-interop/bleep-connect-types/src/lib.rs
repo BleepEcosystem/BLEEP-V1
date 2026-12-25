@@ -10,6 +10,26 @@ use sha2::{Digest, Sha256};
 use std::fmt;
 use thiserror::Error;
 
+// ── Full-protocol modules (§3 messages, §4 intents, §7 assets, §9 state) ──
+pub mod asset;
+pub mod intent;
+pub mod message;
+pub mod state;
+
+pub use asset::{
+    convert_amount, AssetRegistry, AssetRepresentation, BackingModel, CanonicalAsset, FeeBreakdown,
+    FeeSchedule,
+};
+pub use intent::{CrossChainIntent, IntentKind, INTENT_DOMAIN};
+pub use message::{
+    AuthVerifier, ConnectMessage, ExecutionCondition, MessageAck, MessageAuth, SignatureAlgorithm,
+    MAX_MESSAGE_PAYLOAD_BYTES, MESSAGE_ACK_DOMAIN, MESSAGE_DOMAIN, MESSAGE_PROTOCOL_VERSION,
+};
+pub use state::{
+    can_message_transition, message_transition, refund_authorized, transfer_status_name,
+    transfer_transition, MessageStatus, StateCheckpoint,
+};
+
 // ═══════════════════════════════════════════════════════════════════════════
 //  CHAIN IDENTIFIERS
 // ═══════════════════════════════════════════════════════════════════════════
@@ -63,7 +83,15 @@ impl ChainId {
             ChainId::Custom(id) => Box::leak(format!("custom-{}", id).into_boxed_str()),
         }
     }
+}
 
+impl std::fmt::Display for ChainId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.canonical_name())
+    }
+}
+
+impl ChainId {
     pub fn from_name(name: &str) -> Option<Self> {
         match name.to_lowercase().as_str() {
             "ethereum" => Some(ChainId::Ethereum),
@@ -722,6 +750,27 @@ pub enum BleepConnectError {
 
     #[error("Internal error: {0}")]
     InternalError(String),
+
+    #[error("Invalid state transition: {from} -> {to}")]
+    InvalidStateTransition { from: String, to: String },
+
+    #[error("Amount overflow")]
+    AmountOverflow,
+
+    #[error("Unsupported protocol version: {0}")]
+    UnsupportedProtocolVersion(u16),
+
+    #[error("Unsupported signature algorithm: {0}")]
+    UnsupportedSignatureAlgorithm(u8),
+
+    #[error("Message expired at {0}")]
+    MessageExpired(u64),
+
+    #[error("Replay detected: {0}")]
+    ReplayDetected(String),
+
+    #[error("Unknown asset: {0}")]
+    UnknownAsset(String),
 }
 
 pub type BleepConnectResult<T> = Result<T, BleepConnectError>;
